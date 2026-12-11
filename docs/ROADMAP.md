@@ -47,7 +47,7 @@ in `tests/golden/private/` (git-ignored) must come back unchanged from Quill.
 
 | Host | Status |
 | --- | --- |
-| SSMS 17-22 (`src/Quill.Ssms`) | Builds; **not yet run inside SSMS** |
+| SSMS 17-22 (`src/Quill.Ssms`) | Loads in SSMS 19 (the Quill menu appears); features not yet confirmed there |
 | VS Code / Azure Data Studio (`src/Quill.LanguageServer`, `hosts/vscode`) | Protocol smoke test passes; not yet loaded in a real editor |
 | CLI (`src/Quill.Cli`) | Done |
 | Installer (`src/Quill.Setup`, `artifacts\Quill-Setup.exe`) | Builds; detection and file operations checked against a fake SSMS folder; not yet run elevated |
