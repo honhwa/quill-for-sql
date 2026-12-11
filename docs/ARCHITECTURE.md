@@ -83,7 +83,7 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
 
 ### SSMS (src/Quill.Ssms)
 
-- One AnyCPU net472 assembly for SSMS 17 (VS 2015 shell) through SSMS 22 (VS 2022 shell, 64-bit).
+- One AnyCPU net472 assembly for SSMS 17 (VS 2015 shell) through SSMS 22 (SSMS 21 uses the VS 2022 shell, SSMS 22 the VS 2026 shell; both 64-bit).
   It is compiled against the v14 editor assemblies; SSMS 18+ redirect them to their own versions.
   It does not use the MPF `Microsoft.VisualStudio.Shell.xx.0` assemblies, whose names change per VS
   version: the package implements `IVsPackage`/`IOleCommandTarget` directly.
