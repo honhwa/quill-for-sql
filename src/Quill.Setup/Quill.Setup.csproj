@@ -55,7 +55,7 @@
       <EmbeddedResource Include="@(_QuillVsix)" LogicalName="Payload/vscode/%(Filename)%(Extension)" />
     </ItemGroup>
     <Error Condition="'@(_QuillSsmsFile)' == ''" Text="No SSMS extension layout in $(QuillArtifactsDir)ssms\Quill. Build src\Quill.Ssms first." />
-    <Warning Condition="'@(_QuillVsix)' == ''" Text="No VS Code package in $(QuillArtifactsDir)vscode; the installer will offer SSMS only. Build it with 'npm run package' in hosts\vscode." />
+    <Message Importance="high" Condition="'@(_QuillVsix)' == ''" Text="Quill Setup: no VS Code package in $(QuillArtifactsDir)vscode, so the installer will offer SSMS only. Build it with 'npm run package' in hosts\vscode." />
   </Target>
 
   <Target Name="QuillCopySetup" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
