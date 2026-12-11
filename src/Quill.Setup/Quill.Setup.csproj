@@ -1,0 +1,65 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Quill Setup: one double-clickable exe that installs Quill into SSMS (and VS Code / Azure Data
+    Studio when they are present), removes it again, and lists itself in Windows' Installed apps.
+
+    - net472 WinForms: runs on any Windows without installing a .NET runtime.
+    - The SSMS extension folder (artifacts\ssms\Quill, laid out by building Quill.Ssms) and the VS Code
+      package (artifacts\vscode\*.vsix, built with "npm run package" in hosts\vscode) are embedded as
+      resources, so the exe is the whole installer.
+    - Release builds copy the exe to artifacts\Quill-Setup.exe.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>Quill.Setup</RootNamespace>
+    <AssemblyName>QuillSetup</AssemblyName>
+    <AssemblyTitle>Quill Setup</AssemblyTitle>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Quill.ico</ApplicationIcon>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <QuillArtifactsDir>$(MSBuildThisFileDirectory)..\..\artifacts\</QuillArtifactsDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Xml.Linq" />
+    <EmbeddedResource Include="Quill.ico" LogicalName="Quill.ico" />
+    <EmbeddedResource Include="QuillLogo.png" LogicalName="QuillLogo.png" />
+    <!-- make-icon.py draws Quill.ico and QuillLogo.png (Python with Pillow). -->
+    <None Include="make-icon.py" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Build order only: the SSMS extension must be laid out before its files are embedded. -->
+    <ProjectReference Include="..\Quill.Ssms\Quill.Ssms.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>BuildTime</_Parameter1>
+      <_Parameter2>$([System.DateTime]::Now.ToString("yyyy-MM-dd HH:mm"))</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <!-- Items are added here, not at evaluation time, because the SSMS layout does not exist until Quill.Ssms has built. -->
+  <Target Name="QuillEmbedPayload" AfterTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <_QuillSsmsFile Include="$(QuillArtifactsDir)ssms\Quill\*.*" />
+      <_QuillVsix Include="$(QuillArtifactsDir)vscode\*.vsix" />
+      <EmbeddedResource Include="@(_QuillSsmsFile)" LogicalName="Payload/ssms/%(Filename)%(Extension)" />
+      <EmbeddedResource Include="@(_QuillVsix)" LogicalName="Payload/vscode/%(Filename)%(Extension)" />
+    </ItemGroup>
+    <Error Condition="'@(_QuillSsmsFile)' == ''" Text="No SSMS extension layout in $(QuillArtifactsDir)ssms\Quill. Build src\Quill.Ssms first." />
+    <Warning Condition="'@(_QuillVsix)' == ''" Text="No VS Code package in $(QuillArtifactsDir)vscode; the installer will offer SSMS only. Build it with 'npm run package' in hosts\vscode." />
+  </Target>
+
+  <Target Name="QuillCopySetup" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(QuillArtifactsDir)Quill-Setup.exe" />
+    <Message Importance="high" Text="Quill Setup -> $([System.IO.Path]::GetFullPath('$(QuillArtifactsDir)Quill-Setup.exe'))" />
+  </Target>
+</Project>

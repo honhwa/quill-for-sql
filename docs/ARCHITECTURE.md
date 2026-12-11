@@ -12,6 +12,7 @@ src/Quill.Core            netstandard2.0. All logic. Depends on ScriptDom only.
 src/Quill.Cli             net8.0 console: quill format | check | complete | import-devart
 src/Quill.LanguageServer  net8.0 LSP server over stdio, used by VS Code (and ADS)
 src/Quill.Ssms            net472 VSIX for SSMS 17 through 22 (one binary)
+src/Quill.Setup           net472 WinForms installer (artifacts\Quill-Setup.exe) with the SSMS and VS Code packages embedded
 hosts/vscode              VS Code / Azure Data Studio extension (TypeScript LSP client)
 tests/Quill.Core.Tests    golden-file tests for the formatter
 profiles/                 formatting profiles shipped with the repo (Ian.json imported from SQL Complete)
@@ -112,7 +113,26 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   database from the window caption (or a USE in the script); metadata loads on Quill's own pooled
   connections in the background. SSMS's own "Auto list members" should be off (Text Editor >
   Transact-SQL > General) so only one list appears.
-- Installed by copying the extension folder into each SSMS's `Common7\IDE\Extensions` (`install.ps1`).
+- Installed by copying the extension folder into each SSMS's `Common7\IDE\Extensions`: either
+  `artifacts\Quill-Setup.exe` (below) or `install.ps1` for scripting.
+
+### Installer (`src/Quill.Setup`)
+
+- One exe, built with the solution in Release (`artifacts\Quill-Setup.exe`). It embeds the SSMS layout
+  (`artifacts\ssms\Quill`) and the VS Code package (`artifacts\vscode\*.vsix`); rebuild the .vsix with
+  `npm run package` in `hosts/vscode` when the language server changes.
+- Finds SSMS the same way `install.ps1` does (fixed paths for 17-20, vswhere and Program Files for 21+),
+  plus VS Code and Azure Data Studio by their `bin\*.cmd`. Shows Quill's state per target (not installed,
+  this build, another build: compared by hash) and whether SQL Complete is on there.
+- Install/Uninstall act on the ticked targets: copy or remove `Extensions\Quill`, touch
+  `extensions.configurationchanged`, clear the per-user MEF cache; VS Code/ADS through
+  `--install-extension` / `--uninstall-extension`. Optionally switches SQL Complete off in the SSMS
+  versions Quill goes into by renaming its `extension.vsixmanifest` and `.pkgdef` to `*.quill-disabled`
+  (the suffix `SSMS19-Setup.ps1` used), then runs `Ssms.exe /setup`; uninstalling Quill renames them back.
+- Waits for the affected SSMS to close (checked every second). Copies itself to `Program Files\Quill`
+  and registers under `HKLM\...\Uninstall\Quill`, so Installed apps can run it with `/uninstall`;
+  removes both when Quill is gone from everywhere. Log: `%APPDATA%\Quill\logs\setup.log`.
+- `Quill.ico` / `QuillLogo.png` are drawn by `make-icon.py`.
 
 ### VS Code / Azure Data Studio (hosts/vscode + src/Quill.LanguageServer)
 

@@ -30,7 +30,7 @@ in `tests/golden/private/` (git-ignored) must come back unchanged from Quill.
 | Completion: tables, views, procedures, functions, columns (through aliases, CTEs, derived tables, #temp, @table), schemas, databases, variables, EXEC parameters, keywords | Done in Core (tests + `quill complete` against a live server); SSMS host written, **not yet run inside SSMS** |
 | JOIN suggestions from foreign keys (after JOIN, and after ON), reverse-order setting | Done (same status) |
 | Alias generation on commit (initials, ignored prefixes, custom rules, AS, bracketed keywords) | Done (same status) |
-| Tab: `*` / `alias.*` to the column list, one column per line in the profile's list style | Done (same status) |
+| Tab: `*` / `alias.*` to the column list; the statement is then formatted with the profile (stacked by hand if it does not parse yet) | Done (same status) |
 | Tab: `alter procedure name` (also function, view, trigger) to the stored definition | Done (same status) |
 | Database metadata cache (background load, refresh on schema change, Refresh Suggestions command) | Done in SSMS; VS Code not started |
 | Snippets, parameter info, highlight occurrences | Not started |
@@ -50,3 +50,4 @@ in `tests/golden/private/` (git-ignored) must come back unchanged from Quill.
 | SSMS 17-22 (`src/Quill.Ssms`) | Builds; **not yet run inside SSMS** |
 | VS Code / Azure Data Studio (`src/Quill.LanguageServer`, `hosts/vscode`) | Protocol smoke test passes; not yet loaded in a real editor |
 | CLI (`src/Quill.Cli`) | Done |
+| Installer (`src/Quill.Setup`, `artifacts\Quill-Setup.exe`) | Builds; detection and file operations checked against a fake SSMS folder; not yet run elevated |

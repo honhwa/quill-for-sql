@@ -17,6 +17,9 @@
 
     Must run elevated (the SSMS folders are under Program Files) and with SSMS closed.
 
+    For a point-and-click install, use artifacts\Quill-Setup.exe instead (built by src\Quill.Setup); this
+    script is for scripting and for installing a build straight from artifacts\ssms\Quill.
+
 .PARAMETER Version
     Only install into these SSMS major versions, e.g. -Version 19 or -Version 17,21. Default: every SSMS found.
 
