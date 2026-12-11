@@ -184,7 +184,9 @@ function Clear-MefCache([int] $major) {
     )
     foreach ($root in $roots) {
         if (-not (Test-Path $root)) { continue }
-        foreach ($dir in Get-ChildItem -Path $root -Directory -Filter "$major.0*" -ErrorAction SilentlyContinue) {
+        # SSMS 17 keeps its per-user data under its shell version (14.0), later versions under their own (19.0_IsoShell).
+        $folder = if ($major -eq 17) { '14.0' } else { "$major.0*" }
+        foreach ($dir in Get-ChildItem -Path $root -Directory -Filter $folder -ErrorAction SilentlyContinue) {
             $cache = Join-Path $dir.FullName 'ComponentModelCache'
             if (Test-Path $cache) {
                 try {
