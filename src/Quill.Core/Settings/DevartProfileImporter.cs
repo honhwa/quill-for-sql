@@ -252,6 +252,7 @@ namespace Quill.Core.Settings
             p.Misc.BlankLineAfterGo = r.Bool("Misc_AddEmptyLineAfterPackageDelimiter", p.Misc.BlankLineAfterGo);
 
             if (r.Count == 0) r.Notes.Add("No formatting options were found; is this a dbForge SQL Complete profile?");
+            r.Notes.Add("declare.keepFirstOnDeclareLine is on (Quill's default: 'declare @a int' stays on one line, more variables line up under the first). SQL Complete always broke after DECLARE; turn it off to match.");
             r.Notes.Add("Tab size, indent size, tabs vs spaces and the right margin are editor settings, not profile options; they keep Quill's defaults (tabs, 4, 80).");
             result.Profile = p;
             result.Notes.AddRange(r.Notes);

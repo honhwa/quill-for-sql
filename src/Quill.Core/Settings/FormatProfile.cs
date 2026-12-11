@@ -402,6 +402,12 @@ namespace Quill.Core.Settings
 
     public sealed class DeclareOptions
     {
+        /// <summary>
+        /// Keep the first declaration on the DECLARE line and line the rest up under it
+        /// ("declare @a int" / "        ,@b int"). Overrides BreakAfterDeclare and IndentDeclarations.
+        /// Quill's own option; SQL Complete always used BreakAfterDeclare.
+        /// </summary>
+        public bool KeepFirstOnDeclareLine { get; set; } = true;
         public bool BreakAfterDeclare { get; set; } = true;
         public Indent IndentDeclarations { get; set; } = Indent.On;
         public bool BreakBeforeTableKeyword { get; set; }

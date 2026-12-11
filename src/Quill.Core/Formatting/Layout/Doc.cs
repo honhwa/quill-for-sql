@@ -60,11 +60,21 @@ namespace Quill.Core.Formatting.Layout
         public List<Doc> Parts { get; } = new List<Doc>();
     }
 
-    /// <summary>Content whose line breaks are indented by Columns more than the surrounding text.</summary>
+    /// <summary>
+    /// Content whose line breaks are indented by Columns more than the surrounding text. An aligning
+    /// indent (Align = true) is always written as spaces after the tab indentation, so text lined up
+    /// under a column stays lined up whatever the reader's tab width.
+    /// </summary>
     internal sealed class IndentDoc : Doc
     {
-        public IndentDoc(int columns) { Columns = columns; }
+        public IndentDoc(int columns, bool align = false)
+        {
+            Columns = columns;
+            Align = align;
+        }
+
         public int Columns { get; }
+        public bool Align { get; }
         public ConcatDoc Content { get; } = new ConcatDoc();
     }
 

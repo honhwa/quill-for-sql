@@ -171,6 +171,14 @@ namespace Quill.Core.Formatting
             var d = s.Declarations;
             if (d.Count == 0) return;
             EmitTo(d[0].FirstTokenIndex);
+            if (o.KeepFirstOnDeclareLine)
+            {
+                // declare @a int = 1
+                //         ,@b int = 2      (the list lines up under the first variable)
+                using (B.Indent(T[s.FirstTokenIndex].Text.Length + 1, align: true))
+                    EmitList(d, o.Stack, DeclareCells);
+                return;
+            }
             using (Ind(o.IndentDeclarations))
             {
                 if (o.BreakAfterDeclare) Soft();
@@ -194,9 +202,9 @@ namespace Quill.Core.Formatting
             var body = s.Body;
             if (body?.VariableName == null) return;
             EmitTo(body.VariableName.FirstTokenIndex);
-            using (Ind(o.IndentDeclarations))
+            using (o.KeepFirstOnDeclareLine ? default : Ind(o.IndentDeclarations))
             {
-                if (o.BreakAfterDeclare) Soft();
+                if (o.BreakAfterDeclare && !o.KeepFirstOnDeclareLine) Soft();
                 Emit(body.VariableName);
                 TableVariableBody(body, o.BreakBeforeTableKeyword);
             }

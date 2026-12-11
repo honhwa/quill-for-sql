@@ -641,10 +641,10 @@ namespace Quill.Core.Formatting
             if (d != null) _stack.Peek().Parts.Add(d);
         }
 
-        public Scope Indent(int columns)
+        public Scope Indent(int columns, bool align = false)
         {
             if (columns == 0) return default;
-            var d = new IndentDoc(columns);
+            var d = new IndentDoc(columns, align);
             Add(d);
             _stack.Push(d.Content);
             return new Scope(this);

@@ -16,14 +16,17 @@ namespace Quill.Core.Formatting.Layout
 
         private struct Cmd
         {
-            public Cmd(int indent, Mode mode, Doc doc)
+            public Cmd(int indent, int align, Mode mode, Doc doc)
             {
                 Indent = indent;
+                Align = align;
                 Mode = mode;
                 Doc = doc;
             }
 
             public readonly int Indent;
+            /// <summary>Alignment spaces written after the indentation.</summary>
+            public readonly int Align;
             public readonly Mode Mode;
             public readonly Doc Doc;
         }
@@ -35,6 +38,7 @@ namespace Quill.Core.Formatting.Layout
         private bool _lineHasContent;
         private bool _blankEmitted;
         private int _pendingIndent;
+        private int _pendingAlign;
         private int _protectedLength;
 
         public Renderer(TextOptions text, string newline)
@@ -49,7 +53,8 @@ namespace Quill.Core.Formatting.Layout
         public string Render(Doc root, int baseIndent = 0)
         {
             _pendingIndent = baseIndent;
-            Run(new Cmd(baseIndent, Mode.Break, root));
+            _pendingAlign = 0;
+            Run(new Cmd(baseIndent, 0, Mode.Break, root));
             TrimTrailingSpaces();
             return _sb.ToString();
         }
@@ -69,19 +74,21 @@ namespace Quill.Core.Formatting.Layout
                         Write(t.Text, t.TokenIndex);
                         break;
                     case ConcatDoc c:
-                        for (int i = c.Parts.Count - 1; i >= 0; i--) stack.Add(new Cmd(cmd.Indent, cmd.Mode, c.Parts[i]));
+                        for (int i = c.Parts.Count - 1; i >= 0; i--) stack.Add(new Cmd(cmd.Indent, cmd.Align, cmd.Mode, c.Parts[i]));
                         break;
                     case IndentDoc ind:
-                        stack.Add(new Cmd(cmd.Indent + ind.Columns, cmd.Mode, ind.Content));
+                        stack.Add(ind.Align
+                            ? new Cmd(cmd.Indent, cmd.Align + ind.Columns, cmd.Mode, ind.Content)
+                            : new Cmd(cmd.Indent + ind.Columns, cmd.Align, cmd.Mode, ind.Content));
                         break;
                     case GroupDoc g:
                         {
                             var mode = cmd.Mode == Mode.Flat || ShouldFlatten(g, stack) ? Mode.Flat : Mode.Break;
-                            stack.Add(new Cmd(cmd.Indent, mode, g.Content));
+                            stack.Add(new Cmd(cmd.Indent, cmd.Align, mode, g.Content));
                             break;
                         }
                     case IfBreakDoc ib:
-                        stack.Add(new Cmd(cmd.Indent, cmd.Mode, cmd.Mode == Mode.Break ? ib.Broken : ib.Flat));
+                        stack.Add(new Cmd(cmd.Indent, cmd.Align, cmd.Mode, cmd.Mode == Mode.Break ? ib.Broken : ib.Flat));
                         break;
                     case LineDoc l:
                         if (cmd.Mode == Mode.Flat && l.Level == BreakLevel.Soft)
@@ -90,7 +97,7 @@ namespace Quill.Core.Formatting.Layout
                         }
                         else
                         {
-                            NewLine(l.Level, cmd.Indent);
+                            NewLine(l.Level, cmd.Indent, cmd.Align);
                         }
                         break;
                     case FillDoc f:
@@ -104,8 +111,8 @@ namespace Quill.Core.Formatting.Layout
                             // Keep the separator flat only if it and the next item's first line fit on this line.
                             var sep = Flatten(fc.Separator);
                             bool fits = sep != null && CurrentColumn + sep.Text.Length + FirstLineWidth(fc.Rest.Items[0]) <= _text.RightMargin;
-                            stack.Add(new Cmd(cmd.Indent, Mode.Break, fc.Rest));
-                            stack.Add(new Cmd(cmd.Indent, fits ? Mode.Flat : Mode.Break, fc.Separator));
+                            stack.Add(new Cmd(cmd.Indent, cmd.Align, Mode.Break, fc.Rest));
+                            stack.Add(new Cmd(cmd.Indent, cmd.Align, fits ? Mode.Flat : Mode.Break, fc.Separator));
                             break;
                         }
                     case PreRendered pr:
@@ -132,7 +139,7 @@ namespace Quill.Core.Formatting.Layout
                     if (i > 0) all.Parts.Add(f.Separators[i - 1]);
                     all.Parts.Add(f.Items[i]);
                 }
-                stack.Add(new Cmd(cmd.Indent, Mode.Flat, all));
+                stack.Add(new Cmd(cmd.Indent, cmd.Align, Mode.Flat, all));
                 return;
             }
 
@@ -145,9 +152,9 @@ namespace Quill.Core.Formatting.Layout
                 var rest = new FillDoc();
                 rest.Items.AddRange(f.Items.GetRange(1, f.Items.Count - 1));
                 rest.Separators.AddRange(f.Separators.GetRange(1, f.Separators.Count - 1));
-                stack.Add(new Cmd(cmd.Indent, Mode.Break, new FillContinuation(rest, f.Separators[0])));
+                stack.Add(new Cmd(cmd.Indent, cmd.Align, Mode.Break, new FillContinuation(rest, f.Separators[0])));
             }
-            stack.Add(new Cmd(cmd.Indent, firstMode, first));
+            stack.Add(new Cmd(cmd.Indent, cmd.Align, firstMode, first));
         }
 
         /// <summary>Internal marker: "decide separator, then continue the fill".</summary>
@@ -177,7 +184,7 @@ namespace Quill.Core.Formatting.Layout
             }
             if (cmd.Mode == Mode.Flat)
             {
-                stack.Add(new Cmd(cmd.Indent, Mode.Flat, plain));
+                stack.Add(new Cmd(cmd.Indent, cmd.Align, Mode.Flat, plain));
                 return;
             }
 
@@ -191,7 +198,7 @@ namespace Quill.Core.Formatting.Layout
                     var ft = Flatten(cell);
                     if (ft == null)
                     {
-                        stack.Add(new Cmd(cmd.Indent, Mode.Break, plain));
+                        stack.Add(new Cmd(cmd.Indent, cmd.Align, Mode.Break, plain));
                         return;
                     }
                     flatRow.Add(ft);
@@ -221,7 +228,7 @@ namespace Quill.Core.Formatting.Layout
                         aligned.Parts.Add(new TextDoc(new string(' ', widths[c] - row[c].Text.Length + 1)));
                 }
             }
-            stack.Add(new Cmd(cmd.Indent, Mode.Break, aligned));
+            stack.Add(new Cmd(cmd.Indent, cmd.Align, Mode.Break, aligned));
         }
 
         private sealed class FlatText
@@ -403,7 +410,7 @@ namespace Quill.Core.Formatting.Layout
 
         // ------------------------------------------------------------------ output primitives
 
-        private int CurrentColumn => _lineHasContent ? _col : _pendingIndent;
+        private int CurrentColumn => _lineHasContent ? _col : _pendingIndent + _pendingAlign;
 
         /// <summary>Appends text (writing the line's indentation first if needed); returns where the text starts.</summary>
         private int Write(string text, int tokenIndex)
@@ -421,6 +428,11 @@ namespace Quill.Core.Formatting.Layout
             if (!_lineHasContent)
             {
                 WriteIndent(_pendingIndent);
+                if (_pendingAlign > 0)
+                {
+                    _sb.Append(' ', _pendingAlign);
+                    _col += _pendingAlign;
+                }
                 _lineHasContent = true;
                 _blankEmitted = false;
             }
@@ -456,11 +468,12 @@ namespace Quill.Core.Formatting.Layout
             _col++;
         }
 
-        private void NewLine(BreakLevel level, int indent)
+        private void NewLine(BreakLevel level, int indent, int align)
         {
             if (_sb.Length == 0)
             {
                 _pendingIndent = indent;
+                _pendingAlign = align;
                 return;
             }
             if (_lineHasContent)
@@ -476,6 +489,7 @@ namespace Quill.Core.Formatting.Layout
                 _blankEmitted = true;
             }
             _pendingIndent = indent;
+            _pendingAlign = align;
             _col = 0;
         }
 
