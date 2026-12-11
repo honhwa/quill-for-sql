@@ -1,0 +1,10 @@
+bin/
+obj/
+*.user
+.vs/
+node_modules/
+out/
+dist/
+*.vsix
+hosts/vscode/server/
+artifacts/

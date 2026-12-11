@@ -1,0 +1,186 @@
+using System.Collections.Generic;
+
+namespace Quill.Core.Settings
+{
+    // Global settings shared by every host. Stored as settings.json in the Quill settings directory
+    // (see SettingsStore). Formatting profiles live next to it in profiles/<name>.json.
+    // Sections for features that are not built yet are kept here so the file shape is stable; hosts
+    // simply ignore what they do not implement.
+
+    public sealed class QuillSettings
+    {
+        public FormattingSettings Formatting { get; set; } = new FormattingSettings();
+        public CompletionSettings Completion { get; set; } = new CompletionSettings();
+        public ExecutionWarningSettings ExecutionWarnings { get; set; } = new ExecutionWarningSettings();
+        public List<EnvironmentDefinition> Environments { get; set; } = EnvironmentDefinition.Defaults();
+        public List<EnvironmentRule> EnvironmentRules { get; set; } = new List<EnvironmentRule>();
+        public NotificationSettings Notifications { get; set; } = new NotificationSettings();
+        public HistorySettings History { get; set; } = new HistorySettings();
+        public CaptionSettings Caption { get; set; } = new CaptionSettings();
+        public ResultGridSettings ResultGrid { get; set; } = new ResultGridSettings();
+        public CsvExportSettings CsvExport { get; set; } = new CsvExportSettings();
+    }
+
+    public enum SyntaxErrorBehavior
+    {
+        /// <summary>Format every batch that parses; leave batches with errors untouched and report them.</summary>
+        SkipBatch,
+        /// <summary>Leave the whole document untouched if any batch has an error.</summary>
+        Abort,
+    }
+
+    public enum RangeFormatMode
+    {
+        /// <summary>Format whole statements touching the selection (vim: == formats the statement under the cursor).</summary>
+        Statement,
+        /// <summary>Only re-indent the selected lines to where the formatter would put them (vim-like =).</summary>
+        Reindent,
+    }
+
+    public sealed class FormattingSettings
+    {
+        /// <summary>Name of the active profile (profiles/&lt;name&gt;.json). "Default" uses the built-in profile.</summary>
+        public string ActiveProfile { get; set; } = "Default";
+        public bool FormatOnPaste { get; set; }
+        /// <summary>Format a statement as soon as its terminating ; is typed.</summary>
+        public bool FormatOnSemicolon { get; set; }
+        /// <summary>Fix keyword case as you type.</summary>
+        public bool FormatWordsWhileTyping { get; set; } = true;
+        public SyntaxErrorBehavior OnSyntaxError { get; set; } = SyntaxErrorBehavior.SkipBatch;
+        /// <summary>What Format Selection (and therefore vim's = operator) does with a partial selection.</summary>
+        public RangeFormatMode RangeMode { get; set; } = RangeFormatMode.Statement;
+        /// <summary>T-SQL grammar version: 100 (2008) .. 170 (2025), 180 (next).</summary>
+        public int SqlVersion { get; set; } = 170;
+        public bool ReportSyntaxErrors { get; set; } = true;
+    }
+
+    public enum IdentifierBracketing { Always, IfKeyword, IfRequired }
+
+    public sealed class CompletionSettings
+    {
+        public bool Enabled { get; set; } = true;
+        public bool AutoListMembers { get; set; } = true;
+        public bool AutoParameterInfo { get; set; } = true;
+        public bool HighlightOccurrences { get; set; } = true;
+        public int TriggerDelayMs { get; set; } = 100;
+        public bool QualifyColumnsWithAlias { get; set; } = true;
+        public bool IncludeDefaultSchema { get; set; }
+        public bool ReverseJoinCondition { get; set; } = true;
+        public bool AddParenthesesToFunctions { get; set; } = true;
+        public IdentifierBracketing Bracketing { get; set; } = IdentifierBracketing.IfRequired;
+        public bool SortByRelevance { get; set; } = true;
+        public bool CyclicNavigation { get; set; } = true;
+        public bool CamelCaseFiltering { get; set; } = true;
+        public bool CommitOnTab { get; set; } = true;
+        public bool CommitOnSpace { get; set; }
+        public string CommitCharacters { get; set; } = "";
+        public bool NewLineOnEnterAfterFullWord { get; set; } = true;
+        public bool PreselectWhenInputExpected { get; set; }
+        public AliasSettings Aliases { get; set; } = new AliasSettings();
+        public List<string> ExcludedDatabases { get; set; } = new List<string> { "tempdb" };
+        public int MetadataRefreshMinutes { get; set; } = 3;
+        public bool DetectSchemaChanges { get; set; } = true;
+    }
+
+    public sealed class AliasSettings
+    {
+        public bool GenerateOnCommit { get; set; } = true;
+        public bool UpperCase { get; set; }
+        public bool UseAsKeyword { get; set; } = true;
+        /// <summary>Prefixes ignored when building an alias (tblCustomer -> c).</summary>
+        public List<string> IgnoredPrefixes { get; set; } = new List<string> { "tbl", "vw", "v", "fn", "fnc", "prc", "usp", "sp", "tmp" };
+        /// <summary>Custom rules: a name mask (* and ? wildcards) and the alias to use.</summary>
+        public List<AliasRule> Rules { get; set; } = new List<AliasRule>();
+    }
+
+    public sealed class AliasRule
+    {
+        public string Mask { get; set; } = "";
+        public string Alias { get; set; } = "";
+    }
+
+    public sealed class ExecutionWarningSettings
+    {
+        public bool Enabled { get; set; } = true;
+        public int MaxScriptSizeKb { get; set; } = 5000;
+        public string NoWarnStartTag { get; set; } = "nowarn";
+        public string NoWarnEndTag { get; set; } = "endnowarn";
+    }
+
+    public sealed class EnvironmentDefinition
+    {
+        public string Name { get; set; } = "";
+        /// <summary>CSS color name or #rrggbb.</summary>
+        public string Color { get; set; } = "";
+        public bool WarnOnDelete { get; set; }
+        public bool WarnOnDrop { get; set; }
+        public bool WarnOnTruncate { get; set; }
+        public bool WarnOnUpdate { get; set; }
+
+        /// <summary>Name used for servers that no rule matches.</summary>
+        public const string NotSpecified = "(Not specified)";
+
+        public static List<EnvironmentDefinition> Defaults() => new List<EnvironmentDefinition>
+        {
+            new EnvironmentDefinition { Name = "Production", Color = "Tomato", WarnOnDelete = true, WarnOnDrop = true, WarnOnTruncate = true, WarnOnUpdate = true },
+            new EnvironmentDefinition { Name = "Sandbox", Color = "DodgerBlue", WarnOnDelete = true, WarnOnDrop = true, WarnOnTruncate = true, WarnOnUpdate = true },
+            new EnvironmentDefinition { Name = "Development", Color = "LimeGreen" },
+            new EnvironmentDefinition { Name = "Test", Color = "Orange" },
+            new EnvironmentDefinition { Name = NotSpecified, Color = "", WarnOnDelete = true, WarnOnDrop = true, WarnOnTruncate = true, WarnOnUpdate = true },
+        };
+    }
+
+    public sealed class EnvironmentRule
+    {
+        /// <summary>Server name, or * for any.</summary>
+        public string Server { get; set; } = "*";
+        /// <summary>Database name, or * for any.</summary>
+        public string Database { get; set; } = "*";
+        public string Environment { get; set; } = "";
+    }
+
+    public sealed class NotificationSettings
+    {
+        public bool LongQueryEnabled { get; set; } = true;
+        public int LongQuerySeconds { get; set; } = 10;
+        public bool OpenTransactionReminder { get; set; } = true;
+        public int DurationSeconds { get; set; } = 7;
+    }
+
+    public sealed class HistorySettings
+    {
+        public bool Enabled { get; set; } = true;
+        public int RetentionDays { get; set; } = 365;
+        public int MaxScriptSizeKb { get; set; } = 2048;
+        /// <summary>Empty = &lt;settings dir&gt;/history.</summary>
+        public string Folder { get; set; } = "";
+        public string DefaultFilter { get; set; } = "lastWeek";
+    }
+
+    public sealed class CaptionSettings
+    {
+        public bool ChangeMainWindowTitle { get; set; } = true;
+        public string MainWindowTemplate { get; set; } = "[$Project$ - ]$File$[ - $Server$.$Database$ ($User$)]";
+        public bool ChangeTabCaption { get; set; } = true;
+        public string TabTemplate { get; set; } = "$File$[ - $Server$.$Database$ ($User$)]";
+        public bool AdjustTabWidth { get; set; }
+    }
+
+    public enum SummaryPanelVisibility { Never, Always, WhenMultipleCellsSelected }
+
+    public sealed class ResultGridSettings
+    {
+        public SummaryPanelVisibility SummaryPanel { get; set; } = SummaryPanelVisibility.Always;
+        public int DecimalPlaces { get; set; } = 2;
+    }
+
+    public sealed class CsvExportSettings
+    {
+        public bool Unicode { get; set; } = true;
+        public bool Header { get; set; } = true;
+        public string Quote { get; set; } = "\"";
+        public bool ForceQuote { get; set; }
+        /// <summary>",", ";", "\t" or " ".</summary>
+        public string Separator { get; set; } = ",";
+    }
+}

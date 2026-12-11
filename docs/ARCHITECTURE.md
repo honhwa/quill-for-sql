@@ -1,0 +1,103 @@
+# Quill architecture
+
+Quill replaces the parts of dbForge SQL Complete that matter here: the T-SQL formatter (with the
+same profile options), statement-aware formatting for ViEmu/VSCodeVim `=`, execution warnings,
+environment tab colors, and later completion, history, notifications and the rest of the
+features listed in `docs/ROADMAP.md`.
+
+## Layout
+
+```
+src/Quill.Core            netstandard2.0. All logic. Depends on ScriptDom only.
+src/Quill.Cli             net8.0 console: quill format | check | import-devart
+src/Quill.LanguageServer  net8.0 LSP server over stdio, used by VS Code (and ADS)
+src/Quill.Ssms            net472 VSIX for SSMS 17 through 22 (one binary)
+hosts/vscode              VS Code / Azure Data Studio extension (TypeScript LSP client)
+tests/Quill.Core.Tests    golden-file tests for the formatter
+profiles/                 formatting profiles shipped with the repo (Ian.json imported from SQL Complete)
+```
+
+Every host is a thin adapter: it gets text from its editor, calls `QuillEngine`, and applies the
+`TextEdit` it gets back. Nothing host-specific lives in Core, and nothing formatting-specific lives in
+a host.
+
+## Core API (`Quill.Core`)
+
+```csharp
+var engine = QuillEngine.Load(new SettingsStore());     // settings.json + active profile
+FormatResult r = engine.FormatDocument(text);           // Ctrl+K,Ctrl+D, vim gg=G
+FormatResult r = engine.FormatRange(text, start, len);  // Ctrl+K,Ctrl+F, vim = / == / =ap
+FormatResult r = engine.FormatStatementAt(text, caret); // Ctrl+K,Ctrl+J
+FormatResult r = engine.FormatCompletedStatement(text, semicolonOffset); // format on ';'
+TextSpan? s    = engine.FindStatementAt(text, caret);
+engine.CheckExecution(sql, server, database)            // UPDATE/DELETE without WHERE, TRUNCATE, DROP
+engine.ResolveEnvironment(server, database)             // Production/Sandbox/... + color
+```
+
+`FormatResult`: `Success`, `Edit` (one minimal `TextEdit {Start, Length, NewText}` or null when the
+text is already formatted), `Diagnostics` (syntax errors, 1-based line/column), `Message` (one line
+for a status bar), `MapOffset(int)` (keeps the caret on the same token after the edit).
+
+`QuillEngine` is immutable and thread-safe. When settings change, build a new one and swap it.
+
+### Range formatting semantics (the vim `=` contract)
+
+A range is widened to whole statements:
+
+- the range touches one statement: the innermost statement containing it is formatted (so `==` on a
+  line inside a procedure formats just that SELECT, indented for its context);
+- the range spans several statements: each statement it touches is formatted;
+- `gg=G` selects everything, which is the same as Format Document.
+
+The batch is always formatted as a whole and only the target statements are spliced back, so a
+statement formatted with `==` comes out exactly as Format Document would produce it.
+
+## Settings
+
+One directory shared by all hosts: `%APPDATA%\Quill` (override with `QUILL_HOME`).
+
+```
+settings.json          QuillSettings: formatting switches, environments, warnings, ...
+profiles/<name>.json   FormatProfile, selected by settings.formatting.activeProfile
+```
+
+JSON allows comments and trailing commas. `SettingsStore.EnableWatching()` raises `Changed` when
+any of these files change; hosts reload the engine on that event.
+
+Core deliberately has no JSON library dependency (`Quill.Core.Json`): SSMS loads its own copies of
+System.Text.Json and Newtonsoft.Json and a second version in-process fails to bind.
+
+## Formatter design
+
+1. Split the document into batches on `GO` (and SQLCMD `:` lines) using the lexer.
+2. Parse each batch with ScriptDom. A batch with syntax errors is left untouched and reported.
+3. Walk the AST with a token cursor. Every original token, comments included, is emitted exactly
+   once and in order; the AST only decides the whitespace between tokens. Node types without a
+   dedicated layout fall back to "tokens with normal spacing", so unknown syntax is never lost.
+4. Layout is a small document IR (text, soft/hard line breaks, indent, groups with "single line"
+   policies, fill for wrapped lists, tables for aligned columns) rendered against the right margin.
+5. Safety net: the output is re-lexed and its tokens compared with the input (ignoring whitespace
+   and case where case does not matter). Any difference aborts that batch and leaves it untouched.
+
+## Hosts
+
+### SSMS (src/Quill.Ssms)
+
+- One AnyCPU net472 assembly for SSMS 17 (VS 2015 shell) through SSMS 22 (VS 2022 shell, 64-bit).
+  It is compiled against the v14 editor assemblies; SSMS 18+ redirect them to their own versions.
+  It does not use the MPF `Microsoft.VisualStudio.Shell.xx.0` assemblies, whose names change per VS
+  version: the package implements `IVsPackage`/`IOleCommandTarget` directly.
+- A text-view command filter handles the standard `Edit.FormatDocument` and `Edit.FormatSelection`
+  commands in SQL editors. This is what makes ViEmu work: ViEmu's `=` operator selects the lines and
+  executes `Edit.FormatSelection`, which SSMS normally leaves unhandled.
+- Custom commands (Format Current Statement, settings) come from a .vsct menu.
+- Installed by copying the extension folder into each SSMS's `Common7\IDE\Extensions` (`install.ps1`).
+
+### VS Code / Azure Data Studio (hosts/vscode + src/Quill.LanguageServer)
+
+- The extension starts the .NET language server and registers it for the `sql` language
+  (the mssql extension's language id).
+- Formatting is standard LSP (`textDocument/formatting`, `rangeFormatting`, `onTypeFormatting` on `;`),
+  so VSCodeVim's `=` (which calls Format Selection) gets the same statement semantics as SSMS.
+- Azure Data Studio was retired in February 2026; the extension uses only the plain `vscode` API so
+  it still loads there.

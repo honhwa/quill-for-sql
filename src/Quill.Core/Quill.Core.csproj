@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Shared engine used by every host (SSMS VSIX, language server, CLI).
+       netstandard2.0 so it loads in .NET Framework 4.7.2+ (SSMS 17-22) and .NET 8+.
+       Keep dependencies to ScriptDom only: SSMS ships its own System.Text.Json/Newtonsoft
+       versions and a second copy would collide, so JSON is handled by Quill.Core.Json. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>Quill.Core</RootNamespace>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.SqlServer.TransactSql.ScriptDom" Version="180.154.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Quill.Core.Tests" />
+  </ItemGroup>
+</Project>
