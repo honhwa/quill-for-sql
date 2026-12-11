@@ -6,6 +6,7 @@ using System.Text;
 using Microsoft.Data.SqlClient;
 using Quill.Core;
 using Quill.Core.Completion;
+using Quill.Core.History;
 using Quill.Core.Json;
 using Quill.Core.Settings;
 
@@ -29,6 +30,10 @@ Usage:
                                         Print the completion list at the caret ('|' in the text marks it,
                                         or --at), then the Tab expansion there, using live metadata
       --user <login> --password <pw>    SQL login (default: Windows authentication)
+  quill import-history [ExecutedQueries.db] [--history-folder <dir>]
+                                        Import dbForge SQL Complete's execution history (default:
+                                        %APPDATA%\Devart\dbForge SQL Complete\ExecutedQueries\ExecutedQueries.db)
+                                        into Quill's history folder; entries already there are skipped
   quill profile                         Print the active profile as JSON
   quill settings-dir                    Print the settings directory
 
@@ -56,6 +61,7 @@ Common options:
                     case "check": return Check(opts);
                     case "import-devart": return ImportDevart(opts);
                     case "complete": return Complete(opts);
+                    case "import-history": return ImportHistory(opts);
                     case "profile":
                         Console.WriteLine(JsonBinder.Write(LoadEngine(opts).Profile));
                         return 0;
@@ -275,6 +281,28 @@ Common options:
             }
             File.WriteAllText(output, json + Environment.NewLine);
             Console.Error.WriteLine("Wrote " + output);
+            return 0;
+        }
+
+        private static int ImportHistory(Options o)
+        {
+            var settings = o.Has("defaults") ? new QuillSettings() : Store(o).LoadSettings();
+            var source = o.Positional.Count > 0 ? o.Positional[0] : SqlCompleteHistory.DefaultPath;
+            var engine = new QuillEngine(settings, new FormatProfile());
+            var store = HistoryStore.FromSettings(settings.History, Store(o).Directory);
+            if (o.Has("history-folder")) store = new HistoryStore(o.Get("history-folder")) { MaxScriptSizeKb = settings.History.MaxScriptSizeKb };
+
+            // Counts only: the history holds the user's queries, which are never printed.
+            var entries = SqlCompleteHistory.Read(source, (server, database) =>
+            {
+                var name = engine.ResolveEnvironment(server, database).Name;
+                return name == EnvironmentDefinition.NotSpecified ? "" : name;
+            }, out var stats);
+            Console.Error.WriteLine($"Read {stats.Queries} executed queries from {source}" +
+                (stats.PreviewOnly > 0 ? $" ({stats.PreviewOnly} have only SQL Complete's 200-character preview)" : "") +
+                (stats.Unreadable > 0 ? $", skipped {stats.Unreadable} without a date or text" : ""));
+            int added = store.Import(entries, out int duplicates);
+            Console.Error.WriteLine($"Imported {added} entries into {store.Folder}" + (duplicates > 0 ? $" ({duplicates} were already there)" : ""));
             return 0;
         }
 

@@ -1,0 +1,703 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.VisualStudio.Shell.Interop;
+using Quill.Core.History;
+
+namespace Quill.Ssms.Features.History
+{
+    /// <summary>
+    /// Quill > Execution History: one non-modal window (owned by the SSMS main window) listing executed scripts,
+    /// newest first, with a text search, a date range, server and database filters, a preview of the selected SQL,
+    /// and Copy / Open in New Query / Delete. Queries run on a worker thread; the list follows new executions.
+    /// Built in code (no XAML) with the system colors, so it looks the same in every SSMS version.
+    /// </summary>
+    internal sealed class HistoryWindow : Window
+    {
+        private const int MaxRows = 2000;
+        private const string AllServers = "(all servers)";
+        private const string AllDatabases = "(all databases)";
+
+        private static HistoryWindow _instance;
+
+        private readonly TextBox _search = new TextBox { Width = 260, VerticalContentAlignment = VerticalAlignment.Center };
+        private readonly ComboBox _range = new ComboBox { Width = 120 };
+        private readonly DatePicker _from = new DatePicker { Width = 120, Visibility = Visibility.Collapsed };
+        private readonly DatePicker _to = new DatePicker { Width = 120, Visibility = Visibility.Collapsed };
+        private readonly ComboBox _server = new ComboBox { MinWidth = 170 };
+        private readonly ComboBox _database = new ComboBox { MinWidth = 150 };
+        private readonly ListView _list = new ListView();
+        private readonly TextBox _empty = new TextBox();
+        private readonly TextBlock _details = new TextBlock { Margin = new Thickness(0, 6, 0, 4), TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TextBox _preview = new TextBox();
+        private readonly TextBlock _status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly Button _copy = MakeButton("_Copy");
+        private readonly Button _open = MakeButton("_Open in New Query");
+        private readonly Button _delete = MakeButton("_Delete");
+        private readonly Button _clear = MakeButton("C_lear History...");
+        private readonly DispatcherTimer _debounce;
+
+        private CancellationTokenSource _running;
+        private int _version;
+        private bool _updatingFilters;
+        private string _previewId;
+        private string _previewText;
+
+        private HistoryWindow()
+        {
+            Title = "Quill - Execution History";
+            var work = SystemParameters.WorkArea;
+            Width = Math.Max(640, Math.Min(1100, work.Width * 0.9));
+            Height = Math.Max(400, Math.Min(700, work.Height * 0.9));
+            MinWidth = 640;
+            MinHeight = 400;
+            ShowInTaskbar = false;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            SetResourceReference(BackgroundProperty, SystemColors.ControlBrushKey);
+            SetResourceReference(ForegroundProperty, SystemColors.ControlTextBrushKey);
+
+            _debounce = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(250) };
+            _debounce.Tick += (s, e) =>
+            {
+                _debounce.Stop();
+                Requery();
+            };
+
+            Content = BuildLayout();
+
+            foreach (var name in new[] { "Today", "Last week", "Last month", "All", "Custom range" }) _range.Items.Add(name);
+            _range.SelectedIndex = (int)HistoryQuery.ParseRange(SafeSettings()?.DefaultFilter);
+            _from.SelectedDate = DateTime.Today.AddDays(-7);
+            _to.SelectedDate = DateTime.Today;
+            _server.Items.Add(AllServers);
+            _server.SelectedIndex = 0;
+            _database.Items.Add(AllDatabases);
+            _database.SelectedIndex = 0;
+
+            _search.TextChanged += (s, e) => Schedule();
+            _range.SelectionChanged += (s, e) =>
+            {
+                var custom = _range.SelectedIndex == (int)HistoryRange.Custom ? Visibility.Visible : Visibility.Collapsed;
+                _from.Visibility = custom;
+                _to.Visibility = custom;
+                Schedule();
+            };
+            _from.SelectedDateChanged += (s, e) => Schedule();
+            _to.SelectedDateChanged += (s, e) => Schedule();
+            _server.SelectionChanged += (s, e) =>
+            {
+                if (_updatingFilters) return;
+                // Databases depend on the server: start over with all of them.
+                _updatingFilters = true;
+                _database.SelectedIndex = 0;
+                _updatingFilters = false;
+                Schedule();
+            };
+            _database.SelectionChanged += (s, e) =>
+            {
+                if (!_updatingFilters) Schedule();
+            };
+            _list.SelectionChanged += (s, e) => ShowSelected();
+            _list.KeyDown += OnListKeyDown;
+            _copy.Click += (s, e) => CopySelected();
+            _open.Click += (s, e) => OpenSelected();
+            _delete.Click += (s, e) => DeleteSelected();
+            _clear.Click += (s, e) => ClearAll();
+            PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+                {
+                    e.Handled = true;
+                    _search.Focus();
+                    _search.SelectAll();
+                }
+            };
+            // Bubbling, so an open drop-down or calendar gets Escape first.
+            KeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Escape)
+                {
+                    e.Handled = true;
+                    Close();
+                }
+            };
+
+            HistoryFeature.Changed += OnHistoryChanged;
+            Closed += (s, e) =>
+            {
+                HistoryFeature.Changed -= OnHistoryChanged;
+                _running?.Cancel();
+                _debounce.Stop();
+                if (ReferenceEquals(_instance, this)) _instance = null;
+            };
+            Loaded += (s, e) =>
+            {
+                _search.Focus();
+                Requery();
+            };
+            UpdateButtons();
+        }
+
+        /// <summary>Shows the window, or brings the open one to the front.</summary>
+        public static void ShowOrActivate()
+        {
+            if (_instance != null)
+            {
+                if (_instance.WindowState == WindowState.Minimized) _instance.WindowState = WindowState.Normal;
+                _instance.Activate();
+                _instance._search.Focus();
+                _instance.Requery();
+                return;
+            }
+            var window = new HistoryWindow();
+            SetOwner(window);
+            _instance = window;
+            window.Show();
+        }
+
+        // ------------------------------------------------------------------ layout
+
+        private UIElement BuildLayout()
+        {
+            var root = new Grid { Margin = new Thickness(10) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(3, GridUnitType.Star), MinHeight = 80 });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star), MinHeight = 60 });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var filters = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+            filters.Children.Add(MakeLabel("_Search:", _search));
+            filters.Children.Add(_search);
+            filters.Children.Add(MakeLabel("Da_te:", _range, 14));
+            filters.Children.Add(_range);
+            filters.Children.Add(Spaced(_from, 6));
+            filters.Children.Add(Spaced(_to, 6));
+            filters.Children.Add(MakeLabel("Se_rver:", _server, 14));
+            filters.Children.Add(_server);
+            filters.Children.Add(MakeLabel("Data_base:", _database, 14));
+            filters.Children.Add(_database);
+            Grid.SetRow(filters, 0);
+            root.Children.Add(filters);
+
+            BuildList();
+            var listArea = new Grid();
+            listArea.Children.Add(_list);
+            _empty.IsReadOnly = true;
+            _empty.BorderThickness = new Thickness(0);
+            _empty.Background = Brushes.Transparent;
+            _empty.TextWrapping = TextWrapping.Wrap;
+            _empty.TextAlignment = TextAlignment.Center;
+            _empty.HorizontalAlignment = HorizontalAlignment.Center;
+            _empty.VerticalAlignment = VerticalAlignment.Center;
+            _empty.MaxWidth = 620;
+            _empty.Visibility = Visibility.Collapsed;
+            _empty.SetResourceReference(ForegroundProperty, SystemColors.GrayTextBrushKey);
+            listArea.Children.Add(_empty);
+            Grid.SetRow(listArea, 1);
+            root.Children.Add(listArea);
+
+            var splitter = new GridSplitter
+            {
+                Height = 6,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Center,
+                ResizeDirection = GridResizeDirection.Rows,
+                Background = Brushes.Transparent,
+            };
+            Grid.SetRow(splitter, 2);
+            root.Children.Add(splitter);
+
+            var previewArea = new DockPanel();
+            DockPanel.SetDock(_details, Dock.Top);
+            previewArea.Children.Add(_details);
+            _preview.IsReadOnly = true;
+            _preview.IsReadOnlyCaretVisible = true;
+            _preview.AcceptsReturn = true;
+            _preview.AcceptsTab = true;
+            _preview.TextWrapping = TextWrapping.NoWrap;
+            _preview.FontFamily = new FontFamily("Consolas, Courier New");
+            _preview.FontSize = 13;
+            _preview.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
+            _preview.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            previewArea.Children.Add(_preview);
+            Grid.SetRow(previewArea, 3);
+            root.Children.Add(previewArea);
+
+            var bottom = new DockPanel { Margin = new Thickness(0, 8, 0, 0), LastChildFill = true };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            buttons.Children.Add(_copy);
+            buttons.Children.Add(_open);
+            buttons.Children.Add(_delete);
+            buttons.Children.Add(_clear);
+            DockPanel.SetDock(buttons, Dock.Right);
+            bottom.Children.Add(buttons);
+            bottom.Children.Add(_status);
+            Grid.SetRow(bottom, 4);
+            root.Children.Add(bottom);
+            return root;
+        }
+
+        private void BuildList()
+        {
+            var grid = new GridView();
+            grid.Columns.Add(Column("Time", nameof(Row.Time), 135));
+            grid.Columns.Add(Column("Duration", nameof(Row.DurationText), 70));
+            grid.Columns.Add(Column("Status", nameof(Row.Status), 70));
+            grid.Columns.Add(Column("Server.Database", nameof(Row.Location), 190));
+            grid.Columns.Add(Column("Document", nameof(Row.Document), 150));
+            grid.Columns.Add(Column("SQL", nameof(Row.Sql), 480));
+            _list.View = grid;
+            _list.SelectionMode = SelectionMode.Single;
+            VirtualizingPanel.SetIsVirtualizing(_list, true);
+            VirtualizingPanel.SetVirtualizationMode(_list, VirtualizationMode.Recycling);
+
+            var style = new Style(typeof(ListViewItem));
+            style.Setters.Add(new Setter(ToolTipProperty, new Binding(nameof(Row.Error))));
+            style.Setters.Add(new EventSetter(MouseDoubleClickEvent, new MouseButtonEventHandler((s, e) => OpenSelected())));
+            var failed = new DataTrigger { Binding = new Binding(nameof(Row.Failed)), Value = true };
+            failed.Setters.Add(new Setter(ForegroundProperty, Brushes.Firebrick));
+            style.Triggers.Add(failed);
+            _list.ItemContainerStyle = style;
+        }
+
+        private static GridViewColumn Column(string header, string path, double width) =>
+            new GridViewColumn { Header = header, DisplayMemberBinding = new Binding(path), Width = width };
+
+        private static Label MakeLabel(string text, UIElement target, double left = 0) =>
+            new Label { Content = text, Target = target, Padding = new Thickness(0, 0, 4, 0), Margin = new Thickness(left, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+
+        private static FrameworkElement Spaced(FrameworkElement e, double left)
+        {
+            e.Margin = new Thickness(left, 0, 0, 0);
+            return e;
+        }
+
+        private static Button MakeButton(string text) =>
+            new Button { Content = text, Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0), MinWidth = 70 };
+
+        private static void SetOwner(Window window)
+        {
+            try
+            {
+                var shell = QuillHost.Services?.Get<IVsUIShell>(typeof(SVsUIShell));
+                if (shell != null && shell.GetDialogOwnerHwnd(out IntPtr hwnd) >= 0 && hwnd != IntPtr.Zero)
+                {
+                    new WindowInteropHelper(window).Owner = hwnd;
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("History window owner", ex);
+            }
+            var main = Application.Current?.MainWindow;
+            if (main != null && !ReferenceEquals(main, window)) window.Owner = main;
+        }
+
+        // ------------------------------------------------------------------ querying
+
+        private void Schedule()
+        {
+            _debounce.Stop();
+            _debounce.Start();
+        }
+
+        private void OnHistoryChanged()
+        {
+            // Worker thread: hop to the UI and fold bursts of executions into one refresh.
+            Dispatcher.BeginInvoke((Action)Schedule);
+        }
+
+        private sealed class QueryResult
+        {
+            public HistoryPage Page;
+            public int Stored;
+            public IReadOnlyList<string> Servers;
+            public IReadOnlyList<string> Databases;
+        }
+
+        private void Requery()
+        {
+            HistoryStore store;
+            try
+            {
+                store = HistoryFeature.Store;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("History store", ex);
+                _status.Text = "Execution history is not available: " + ex.Message;
+                return;
+            }
+            _running?.Cancel();
+            var cancel = _running = new CancellationTokenSource();
+            int version = ++_version;
+            var query = BuildQuery();
+            string server = query.Server;
+
+            Task.Run(() =>
+            {
+                var page = store.Query(query, cancel.Token);
+                return new QueryResult
+                {
+                    Page = page,
+                    Stored = page.Total > 0 ? page.Total : store.Count,
+                    Servers = store.Servers(),
+                    Databases = store.Databases(server),
+                };
+            }, cancel.Token).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (version != _version || t.IsCanceled) return;
+                if (t.IsFaulted)
+                {
+                    var ex = t.Exception?.GetBaseException();
+                    if (ex is OperationCanceledException) return;
+                    Log.Error("History query", ex);
+                    _status.Text = "Could not read the history: " + ex?.Message;
+                    return;
+                }
+                Apply(t.Result, store);
+            })), TaskScheduler.Default);
+        }
+
+        private HistoryQuery BuildQuery()
+        {
+            var q = new HistoryQuery
+            {
+                Range = (HistoryRange)Math.Max(0, _range.SelectedIndex),
+                Text = _search.Text.Length == 0 ? null : _search.Text,
+                Server = _server.SelectedIndex > 0 ? _server.SelectedItem as string : null,
+                Database = _database.SelectedIndex > 0 ? _database.SelectedItem as string : null,
+                Take = MaxRows,
+            };
+            if (q.Range == HistoryRange.Custom)
+            {
+                if (_from.SelectedDate.HasValue) q.FromUtc = DateTime.SpecifyKind(_from.SelectedDate.Value.Date, DateTimeKind.Local).ToUniversalTime();
+                if (_to.SelectedDate.HasValue) q.ToUtc = DateTime.SpecifyKind(_to.SelectedDate.Value.Date.AddDays(1), DateTimeKind.Local).ToUniversalTime();
+            }
+            return q;
+        }
+
+        private void Apply(QueryResult result, HistoryStore store)
+        {
+            var keep = (_list.SelectedItem as Row)?.Entry.Id;
+            UpdateFilterLists(result);
+
+            var rows = result.Page.Entries.Select(e => new Row(e)).ToList();
+            _list.ItemsSource = rows;
+            var again = keep == null ? null : rows.FirstOrDefault(r => r.Entry.Id == keep);
+            if (again != null)
+            {
+                _list.SelectedItem = again;
+                _list.ScrollIntoView(again);
+            }
+            else
+            {
+                ShowSelected();
+            }
+
+            int total = result.Page.Total;
+            _status.Text = total == 0 ? ""
+                : total > rows.Count ? string.Format(CultureInfo.CurrentCulture, "Showing the newest {0:N0} of {1:N0} entries; narrow the search to see the rest", rows.Count, total)
+                : string.Format(CultureInfo.CurrentCulture, total == 1 ? "{0:N0} entry" : "{0:N0} entries", total);
+            if (!HistoryFeature.Enabled) _status.Text = "Recording is off (history.enabled in settings.json). " + _status.Text;
+
+            if (rows.Count > 0)
+            {
+                _empty.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                _empty.Text = result.Stored > 0
+                    ? "No executions match these filters."
+                    : "No execution history yet. Queries you run in SSMS are recorded here (folder: " + store.Folder + ").\n\n" +
+                      "To bring over dbForge SQL Complete's history, run Quill's command-line tool:\n\n" +
+                      "quill import-history\n\n" +
+                      "It reads %APPDATA%\\Devart\\dbForge SQL Complete\\ExecutedQueries\\ExecutedQueries.db (or a path you give it) " +
+                      "and skips entries that are already here.";
+                _empty.Visibility = Visibility.Visible;
+            }
+        }
+
+        private void UpdateFilterLists(QueryResult result)
+        {
+            _updatingFilters = true;
+            try
+            {
+                Refill(_server, AllServers, result.Servers);
+                Refill(_database, AllDatabases, result.Databases);
+            }
+            finally
+            {
+                _updatingFilters = false;
+            }
+        }
+
+        /// <summary>Replaces a filter's choices, keeping the current choice (even when it has no entries any more).</summary>
+        private static void Refill(ComboBox box, string all, IReadOnlyList<string> values)
+        {
+            var current = box.SelectedIndex > 0 ? box.SelectedItem as string : null;
+            var wanted = new List<string> { all };
+            wanted.AddRange(values);
+            if (current != null && !values.Contains(current, StringComparer.OrdinalIgnoreCase)) wanted.Add(current);
+            if (box.Items.Cast<object>().Select(o => o as string).SequenceEqual(wanted)) return;
+            box.Items.Clear();
+            foreach (var v in wanted) box.Items.Add(v);
+            box.SelectedIndex = current == null ? 0 : wanted.FindIndex(v => string.Equals(v, current, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // ------------------------------------------------------------------ selection and actions
+
+        private Row Selected => _list.SelectedItem as Row;
+
+        private void ShowSelected()
+        {
+            var row = Selected;
+            UpdateButtons();
+            if (row == null)
+            {
+                _previewId = null;
+                _previewText = null;
+                _preview.Text = "";
+                _details.Text = "";
+                return;
+            }
+            if (row.Entry.Id == _previewId) return;
+            _previewId = row.Entry.Id;
+            var e = row.Entry;
+            var parts = new List<string> { row.LocalTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture) };
+            if (e.Location.Length > 0) parts.Add(e.Location);
+            if (e.User.Length > 0) parts.Add(e.User);
+            if (e.Environment.Length > 0) parts.Add(e.Environment);
+            if (row.DurationText.Length > 0) parts.Add(row.DurationText);
+            parts.Add(row.Status + (string.IsNullOrEmpty(e.Error) ? "" : ": " + OneLine(e.Error)));
+            if (e.Truncated)
+                parts.Add(string.Format(CultureInfo.CurrentCulture, "only the start of {0:N0} characters was kept", e.TextLength));
+            _details.Text = string.Join("   |   ", parts);
+            _details.ToolTip = string.IsNullOrEmpty(e.Error) ? null : e.Error;
+
+            string text = null;
+            try
+            {
+                text = HistoryFeature.Store.LoadText(e);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("History: loading the SQL", ex);
+            }
+            _previewText = text;
+            _preview.Text = text ?? "(This entry was deleted.)";
+            _preview.ScrollToHome();
+        }
+
+        private void UpdateButtons()
+        {
+            bool any = Selected != null;
+            _copy.IsEnabled = any;
+            _open.IsEnabled = any;
+            _delete.IsEnabled = any;
+        }
+
+        private string SelectedText()
+        {
+            var row = Selected;
+            if (row == null) return null;
+            if (row.Entry.Id == _previewId) return _previewText;
+            return HistoryFeature.Store.LoadText(row.Entry);
+        }
+
+        private void OnListKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                OpenSelected();
+            }
+            else if (e.Key == Key.Delete)
+            {
+                e.Handled = true;
+                DeleteSelected();
+            }
+            else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                e.Handled = true;
+                CopySelected();
+            }
+        }
+
+        private void CopySelected()
+        {
+            try
+            {
+                var text = SelectedText();
+                if (text == null) return;
+                _status.Text = QueryWindowOpener.SetClipboard(text) ? "Copied the SQL to the clipboard." : "Could not use the clipboard.";
+            }
+            catch (Exception ex)
+            {
+                Report("copy", ex);
+            }
+        }
+
+        private void OpenSelected()
+        {
+            var row = Selected;
+            if (row == null) return;
+            try
+            {
+                var text = SelectedText();
+                if (text == null) return;
+                var message = QueryWindowOpener.Open(text, row.Entry.Server, row.Entry.Database);
+                QuillHost.SetStatus(message);
+                _status.Text = message.StartsWith("Quill: ", StringComparison.Ordinal) ? message.Substring(7) : message;
+            }
+            catch (Exception ex)
+            {
+                Report("open", ex);
+            }
+        }
+
+        private void DeleteSelected()
+        {
+            var row = Selected;
+            if (row == null) return;
+            int index = _list.SelectedIndex;
+            var store = HistoryFeature.Store;
+            var id = row.Entry.Id;
+            Task.Run(() => store.Delete(id)).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (t.IsFaulted)
+                {
+                    Report("delete", t.Exception?.GetBaseException());
+                    return;
+                }
+                // Select the next row so Delete can be pressed repeatedly.
+                if (_list.ItemsSource is List<Row> rows)
+                {
+                    rows.Remove(row);
+                    _list.Items.Refresh();
+                    if (rows.Count > 0) _list.SelectedIndex = Math.Min(index, rows.Count - 1);
+                    var item = _list.ItemContainerGenerator.ContainerFromIndex(_list.SelectedIndex) as ListViewItem;
+                    item?.Focus();
+                }
+                Schedule();
+            })), TaskScheduler.Default);
+        }
+
+        private void ClearAll()
+        {
+            var store = HistoryFeature.Store;
+            int count;
+            try
+            {
+                count = store.Count;
+            }
+            catch (Exception ex)
+            {
+                Report("clear", ex);
+                return;
+            }
+            if (count == 0) return;
+            var answer = MessageBox.Show(this,
+                string.Format(CultureInfo.CurrentCulture, "Delete all {0:N0} entries of the execution history in\n{1}?\n\nThis cannot be undone.", count, store.Folder),
+                "Quill", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes) return;
+            Task.Run(() => store.Clear()).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (t.IsFaulted) Report("clear", t.Exception?.GetBaseException());
+                Requery();
+            })), TaskScheduler.Default);
+        }
+
+        private void Report(string what, Exception ex)
+        {
+            Log.Error("History: " + what, ex);
+            _status.Text = "Could not " + what + ": " + ex?.Message;
+        }
+
+        private static Core.Settings.HistorySettings SafeSettings()
+        {
+            try
+            {
+                return QuillHost.Engine.Settings.History;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("History settings", ex);
+                return null;
+            }
+        }
+
+        private static string OneLine(string s)
+        {
+            s = (s ?? "").Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
+            return s.Length > 300 ? s.Substring(0, 300) + "..." : s;
+        }
+
+        /// <summary>One list row: display strings for an entry.</summary>
+        private sealed class Row
+        {
+            public Row(HistoryEntry e)
+            {
+                Entry = e;
+                LocalTime = e.TimestampUtc.ToLocalTime();
+                Time = LocalTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture);
+                DurationText = FormatDuration(e.Duration);
+                Status = e.Outcome == HistoryOutcome.Succeeded ? "OK"
+                    : e.Outcome == HistoryOutcome.Failed ? "Error"
+                    : e.Outcome == HistoryOutcome.Cancelled ? "Cancelled" : "";
+                Location = e.Location;
+                Document = DocumentName(e.Document);
+                Sql = e.Preview;
+                Error = string.IsNullOrEmpty(e.Error) ? null : e.Error;
+                Failed = e.Outcome == HistoryOutcome.Failed;
+            }
+
+            public HistoryEntry Entry { get; }
+            public DateTime LocalTime { get; }
+            public string Time { get; }
+            public string DurationText { get; }
+            public string Status { get; }
+            public string Location { get; }
+            public string Document { get; }
+            public string Sql { get; }
+            public string Error { get; }
+            public bool Failed { get; }
+
+            private static string DocumentName(string document)
+            {
+                if (string.IsNullOrEmpty(document)) return "";
+                try
+                {
+                    return document.IndexOfAny(Path.GetInvalidPathChars()) < 0 && Path.IsPathRooted(document) ? Path.GetFileName(document) : document;
+                }
+                catch (ArgumentException)
+                {
+                    return document;
+                }
+            }
+
+            internal static string FormatDuration(TimeSpan? d)
+            {
+                if (d == null) return "";
+                var t = d.Value;
+                if (t.TotalSeconds < 1) return string.Format(CultureInfo.CurrentCulture, "{0:0} ms", t.TotalMilliseconds);
+                if (t.TotalSeconds < 60) return string.Format(CultureInfo.CurrentCulture, "{0:0.0} s", t.TotalSeconds);
+                if (t.TotalHours < 1) return string.Format(CultureInfo.InvariantCulture, "{0}:{1:00} min", (int)t.TotalMinutes, t.Seconds);
+                return string.Format(CultureInfo.InvariantCulture, "{0}:{1:00}:{2:00} h", (int)t.TotalHours, t.Minutes, t.Seconds);
+            }
+        }
+    }
+}
