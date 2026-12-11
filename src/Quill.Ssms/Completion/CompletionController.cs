@@ -372,42 +372,8 @@ namespace Quill.Ssms.CodeCompletion
 
         // ---------------------------------------------------------------- metadata
 
-        private ICompletionMetadata Metadata(Quill.Core.QuillEngine engine, string text, int caret)
-        {
-            var c = SsmsConnection.Current() ?? _connection;
-            if (c == null) return null;
-            _connection = c;
-            if (!c.Supported)
-            {
-                QuillHost.LogOnce("auth" + c.AuthenticationType, $"Completion: {c} - this authentication type is not supported yet; only keywords and script names are listed");
-                return null;
-            }
-            string db = engine.DatabaseInUse(text, caret) ?? CurrentDatabase(c) ?? c.InitialDatabase;
-            if (string.IsNullOrEmpty(db)) db = "master";
-            return MetadataService.For(c, db);
-        }
-
-        /// <summary>The database selected for the window (from its caption, which follows the toolbar database box).</summary>
-        private string CurrentDatabase(SsmsConnection c)
-        {
-            try
-            {
-                var dte = SsmsConnection.Dte();
-                var window = SsmsConnection.Prop(dte, "ActiveWindow");
-                var caption = SsmsConnection.Prop(window, "Caption") as string;
-                if (caption != null && caption != _caption)
-                {
-                    _caption = caption;
-                    QuillHost.LogOnce("caption:" + caption, "Completion: window caption '" + caption + "'");
-                }
-                return SsmsConnection.DatabaseFromCaption(caption, c.Server);
-            }
-            catch (Exception ex)
-            {
-                QuillHost.LogOnce("caption-err", "Completion: reading the window caption failed: " + ex.Message);
-                return null;
-            }
-        }
+        private ICompletionMetadata Metadata(Quill.Core.QuillEngine engine, string text, int caret) =>
+            QueryWindowMetadata.Resolve(engine, text, caret, ref _connection, ref _caption, out _);
 
         private void Prefetch()
         {
