@@ -76,6 +76,8 @@ namespace Quill.Core.Settings
         public string CommitCharacters { get; set; } = "";
         public bool NewLineOnEnterAfterFullWord { get; set; } = true;
         public bool PreselectWhenInputExpected { get; set; }
+        /// <summary>Tab right after a complete snippet shortcut expands it without waiting for the list.</summary>
+        public bool CommitSnippetsImmediately { get; set; }
         public AliasSettings Aliases { get; set; } = new AliasSettings();
         public List<string> ExcludedDatabases { get; set; } = new List<string> { "tempdb" };
         public int MetadataRefreshMinutes { get; set; } = 3;

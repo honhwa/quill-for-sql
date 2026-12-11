@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Threading;
+using Quill.Core.Completion;
 using Quill.Core.Json;
 
 namespace Quill.Core.Settings
@@ -17,6 +19,7 @@ namespace Quill.Core.Settings
         public const string SettingsFileName = "settings.json";
         public const string ProfilesFolderName = "profiles";
         public const string BuiltInProfileName = "Default";
+        public const string SnippetsFileName = "snippets.json";
 
         private FileSystemWatcher _watcher;
         private Timer _debounce;
@@ -42,8 +45,9 @@ namespace Quill.Core.Settings
         public string Directory { get; }
         public string SettingsPath => Path.Combine(Directory, SettingsFileName);
         public string ProfilesDirectory => Path.Combine(Directory, ProfilesFolderName);
+        public string SnippetsPath => Path.Combine(Directory, SnippetsFileName);
 
-        /// <summary>Raised (debounced, on a thread-pool thread) when settings.json or a profile changes on disk.</summary>
+        /// <summary>Raised (debounced, on a thread-pool thread) when settings.json, snippets.json or a profile changes on disk.</summary>
         public event EventHandler Changed;
 
         /// <summary>Last load error, if the file exists but could not be parsed.</summary>
@@ -107,6 +111,34 @@ namespace Quill.Core.Settings
         {
             if (!File.Exists(SettingsPath)) SaveSettings(new QuillSettings());
             return SettingsPath;
+        }
+
+        /// <summary>snippets.json, or the built-in snippets while it does not exist (or cannot be read: see <see cref="LastError"/>).</summary>
+        public List<Snippet> LoadSnippets()
+        {
+            try
+            {
+                if (File.Exists(SnippetsPath))
+                    return SnippetFile.Parse(ReadAllTextShared(SnippetsPath));
+            }
+            catch (Exception ex)
+            {
+                LastError = $"{SnippetsPath}: {ex.Message}";
+            }
+            return SnippetLibrary.CreateDefaults();
+        }
+
+        public void SaveSnippets(IEnumerable<Snippet> snippets)
+        {
+            System.IO.Directory.CreateDirectory(Directory);
+            File.WriteAllText(SnippetsPath, SnippetFile.Write(snippets));
+        }
+
+        /// <summary>Writes snippets.json with the built-in snippets if it does not exist yet. Returns its path.</summary>
+        public string EnsureSnippetsFile()
+        {
+            if (!File.Exists(SnippetsPath)) SaveSnippets(SnippetLibrary.CreateDefaults());
+            return SnippetsPath;
         }
 
         /// <summary>Starts raising <see cref="Changed"/> when files in the settings directory change.</summary>

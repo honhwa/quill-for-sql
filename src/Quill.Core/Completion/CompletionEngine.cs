@@ -29,6 +29,7 @@ namespace Quill.Core.Completion
         Cte,
         TempTable,
         Join,
+        Snippet,
     }
 
     public sealed class CompletionItem
@@ -50,6 +51,11 @@ namespace Quill.Core.Completion
         public bool ExpandsDefinition { get; set; }
         /// <summary>Order within its group when nothing is typed yet (parameters keep their declared order).</summary>
         public int Order { get; set; }
+        /// <summary>
+        /// For <see cref="CompletionKind.Snippet"/> items: the snippet. InsertText is its expansion with the placeholders
+        /// filled in; hosts that can select placeholders expand it themselves (QuillEngine.ExpandSnippet).
+        /// </summary>
+        public Snippet Snippet { get; set; }
 
         public string Match => FilterText ?? Label;
         public override string ToString() => $"{Kind} {Label}";
@@ -92,14 +98,17 @@ namespace Quill.Core.Completion
         private readonly FormatProfile _profile;
         private readonly int _version;
         private readonly SqlFormatter _formatter;
+        private readonly IReadOnlyList<Snippet> _snippets;
 
         /// <param name="formatting">
         /// When given, a Tab expansion of "*" is laid out by formatting the statement it is in, so the column
         /// list follows the profile exactly. Without it (or when the statement does not parse yet) the columns
         /// are stacked one per line using the profile's list settings.
         /// </param>
-        public CompletionEngine(CompletionSettings settings, FormatProfile profile, int sqlVersion, FormattingSettings formatting = null)
+        /// <param name="snippets">Snippets offered where they fit (none when null).</param>
+        public CompletionEngine(CompletionSettings settings, FormatProfile profile, int sqlVersion, FormattingSettings formatting = null, IReadOnlyList<Snippet> snippets = null)
         {
+            _snippets = snippets;
             _s = settings ?? new CompletionSettings();
             _profile = profile ?? new FormatProfile();
             _version = sqlVersion <= 0 ? 170 : sqlVersion;
@@ -163,6 +172,7 @@ namespace Quill.Core.Completion
             var items = new List<CompletionItem>();
             var b = new Builder(this, c, items, metadata);
             b.Build();
+            SnippetCompletion.AddItems(c, items, _snippets, _profile);
             return new CompletionList
             {
                 ReplaceStart = c.ReplaceStart,
@@ -275,6 +285,10 @@ namespace Quill.Core.Completion
                         return;
                     case Clause.Database:
                         if (!_c.HasQualifier) AddDatabases(0);
+                        return;
+                    case Clause.None:
+                        // After BEGIN + new line, ELSE, BEGIN TRY, "declare @x int" + new line, ...
+                        if (SnippetCompletion.StatementCanStart(_c)) AddKeywords(StatementKeywords, 0);
                         return;
                     default:
                         return;

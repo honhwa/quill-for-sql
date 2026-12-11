@@ -81,6 +81,7 @@ Common options:
         {
             QuillSettings settings;
             FormatProfile profile;
+            List<Snippet> snippets = null;
             if (o.Has("defaults"))
             {
                 settings = new QuillSettings();
@@ -91,6 +92,7 @@ Common options:
                 var store = Store(o);
                 settings = store.LoadSettings();
                 profile = store.LoadActiveProfile(settings);
+                snippets = store.LoadSnippets();
             }
             var p = o.Get("profile");
             if (!string.IsNullOrEmpty(p))
@@ -98,7 +100,7 @@ Common options:
                 if (File.Exists(p)) profile = JsonBinder.Read<FormatProfile>(File.ReadAllText(p));
                 else profile = Store(o).LoadProfile(p);
             }
-            return new QuillEngine(settings, profile);
+            return new QuillEngine(settings, profile, snippets);
         }
 
         private static int Format(Options o)
@@ -180,6 +182,13 @@ Common options:
             {
                 Console.WriteLine($"-- Tab expands [{edit.Start}+{edit.Length}] to:");
                 Console.WriteLine(edit.NewText);
+            }
+            var snippet = engine.ExpandSnippetAtCaret(text, caret);
+            if (snippet != null)
+            {
+                string fields = string.Join(", ", snippet.Fields.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase));
+                Console.WriteLine($"-- snippet at the caret{(engine.Settings.Completion.CommitSnippetsImmediately ? " (Tab expands it)" : "")}: [{snippet.Start}+{snippet.Length}], caret {snippet.Caret}{(snippet.SelectionLength > 0 ? " selecting " + snippet.SelectionLength : "")}{(fields.Length > 0 ? ", fields: " + fields : "")}");
+                Console.WriteLine(snippet.NewText);
             }
             return 0;
         }
