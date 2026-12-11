@@ -417,6 +417,75 @@ namespace Quill.Core.Tests
             Assert.Null(quill.ExpandSnippetAtCaret(text, caret));
         }
 
+        // ---------------------------------------------------------------- importing .snippet files
+
+        [Fact]
+        public void Import_SqlCompleteSnippet()
+        {
+            string xml = @"<?xml version=""1.0"" encoding=""utf-8""?>
+<CodeSnippets>
+  <CodeSnippet Format=""1.0.0"">
+    <Header>
+      <Title>OrdersByCustomer</Title>
+      <Shortcut>obc</Shortcut>
+      <Description>Orders of one customer</Description>
+    </Header>
+    <Snippet>
+      <Declarations>
+        <Literal><ID>schema</ID><Default>Sales</Default></Literal>
+        <Literal><ID>customer_id</ID><Default>customer_id</Default></Literal>
+      </Declarations>
+      <Code Language=""SQL Server""><![CDATA[SELECT *
+FROM $schema$.SalesOrderHeader
+WHERE CustomerID = $customer_id$
+	AND $schema$ = $$x
+$CARET$
+]]></Code>
+    </Snippet>
+  </CodeSnippet>
+</CodeSnippets>";
+            var s = Assert.Single(SnippetImporter.Import(xml));
+            Assert.Equal("obc", s.Shortcut);
+            Assert.Equal("Orders of one customer", s.Description);
+            Assert.Equal("SELECT *\nFROM $schema:Sales$.SalesOrderHeader\nWHERE CustomerID = $customer_id$\n\tAND $schema$ = $$x\n$end$", s.Body);
+            var e = SnippetExpander.Expand(s, "", 0, 0, new FormatProfile());
+            Assert.Equal("SELECT *\r\nFROM Sales.SalesOrderHeader\r\nWHERE CustomerID = customer_id\r\n\tAND Sales = $x\r\n", e.NewText);
+        }
+
+        [Fact]
+        public void Import_VisualStudioNamespaceAndTitleAsShortcut()
+        {
+            string xml = @"<CodeSnippets xmlns=""http://schemas.microsoft.com/VisualStudio/2005/CodeSnippet"">
+  <CodeSnippet Format=""1.0.0"">
+    <Header><Title>Wrap in tran</Title></Header>
+    <Snippet><Code Language=""SQL""><![CDATA[begin tran
+$selected$$end$
+commit]]></Code></Snippet>
+  </CodeSnippet>
+  <CodeSnippet Format=""1.0.0"">
+    <Header><Title>No code</Title></Header>
+  </CodeSnippet>
+</CodeSnippets>";
+            var s = Assert.Single(SnippetImporter.Import(xml));
+            Assert.Equal("Wrapintran", s.Shortcut);
+            Assert.Equal("Wrap in tran", s.Description);
+            Assert.Equal("begin tran\n$selected$$end$\ncommit", s.Body);
+            Assert.Throws<System.Xml.XmlException>(() => SnippetImporter.Import("<CodeSnippets>"));
+        }
+
+        [Fact]
+        public void Import_MergeReplacesSameShortcut()
+        {
+            var all = SnippetLibrary.CreateDefaults();
+            int count = all.Count;
+            int replaced = SnippetImporter.Merge(all, new[] { new Snippet("SSF", "mine", "SELECT * FROM "), new Snippet("zz", "new", "select 1") });
+            Assert.Equal(1, replaced);
+            Assert.Equal(count + 1, all.Count);
+            Assert.Equal("mine", all.Single(s => s.Shortcut == "SSF").Description);
+            Assert.DoesNotContain(all, s => s.Shortcut == "ssf");
+            Assert.Equal("zz", all.Last().Shortcut);
+        }
+
         [Fact]
         public void Engine_ExpandSnippetForACommittedItem()
         {

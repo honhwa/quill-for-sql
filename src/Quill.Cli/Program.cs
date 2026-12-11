@@ -25,6 +25,10 @@ Usage:
                                         List destructive statements (execution warnings)
   quill import-devart <profile.xml> [--name <name>] [--out <file.json>]
                                         Convert a dbForge SQL Complete profile to a Quill profile
+  quill import-snippets <file.snippet|folder>... [--write]
+                                        Convert SQL Complete .snippet files (your own are in
+                                        %ProgramData%\Devart\dbForge SQL Complete\Snippets\My Snippets) and
+                                        print them; --write adds them to snippets.json (same shortcut: replaced)
   quill complete [file] --server <s> --database <d> [--at <offset>] [--top <n>]
                                         Print the completion list at the caret ('|' in the text marks it,
                                         or --at), then the Tab expansion there, using live metadata
@@ -55,6 +59,7 @@ Common options:
                     case "format": return Format(opts);
                     case "check": return Check(opts);
                     case "import-devart": return ImportDevart(opts);
+                    case "import-snippets": return ImportSnippets(opts);
                     case "complete": return Complete(opts);
                     case "profile":
                         Console.WriteLine(JsonBinder.Write(LoadEngine(opts).Profile));
@@ -284,6 +289,42 @@ Common options:
             }
             File.WriteAllText(output, json + Environment.NewLine);
             Console.Error.WriteLine("Wrote " + output);
+            return 0;
+        }
+
+        private static int ImportSnippets(Options o)
+        {
+            if (o.Positional.Count == 0) throw new ArgumentException("import-snippets needs .snippet files or a folder");
+            var imported = new List<Snippet>();
+            foreach (var p in o.Positional)
+            {
+                var files = Directory.Exists(p) ? Directory.GetFiles(p, "*.snippet", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray() : new[] { p };
+                foreach (var f in files)
+                {
+                    try
+                    {
+                        var list = SnippetImporter.Import(File.ReadAllText(f));
+                        if (list.Count == 0) Console.Error.WriteLine("note: no snippet in " + f);
+                        imported.AddRange(list);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"skipped {f}: {ex.Message}");
+                    }
+                }
+            }
+            if (!o.Has("write"))
+            {
+                Console.Write(SnippetFile.Write(imported));
+                return 0;
+            }
+            var store = Store(o);
+            var all = store.LoadSnippets();
+            // Never overwrite a snippets.json that does not parse: it would lose the user's snippets.
+            if (store.LastError != null) throw new InvalidOperationException(store.LastError);
+            int replaced = SnippetImporter.Merge(all, imported);
+            store.SaveSnippets(all);
+            Console.Error.WriteLine($"Imported {imported.Count} snippets into {store.SnippetsPath} ({replaced} replaced, {all.Count} in total)");
             return 0;
         }
 
