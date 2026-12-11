@@ -1,0 +1,130 @@
+{
+  "name": "quill-sql",
+  "displayName": "Quill SQL",
+  "description": "T-SQL formatting with Quill profiles (the SQL Complete replacement), shared with the SSMS add-in.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "private": true,
+  "engines": {
+    "vscode": "^1.80.0",
+    "azdata": "*"
+  },
+  "categories": [
+    "Formatters",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "sql",
+    "t-sql",
+    "tsql",
+    "formatter",
+    "mssql"
+  ],
+  "activationEvents": [
+    "onLanguage:sql",
+    "onCommand:quill.formatStatement",
+    "onCommand:quill.openSettings",
+    "onCommand:quill.openProfile",
+    "onCommand:quill.reload",
+    "onCommand:quill.showLog"
+  ],
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "quill.formatStatement",
+        "title": "Format Current Statement",
+        "category": "Quill"
+      },
+      {
+        "command": "quill.openSettings",
+        "title": "Open Settings (settings.json)",
+        "category": "Quill"
+      },
+      {
+        "command": "quill.openProfile",
+        "title": "Open Active Formatting Profile",
+        "category": "Quill"
+      },
+      {
+        "command": "quill.reload",
+        "title": "Reload Settings",
+        "category": "Quill"
+      },
+      {
+        "command": "quill.showLog",
+        "title": "Show Log",
+        "category": "Quill"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "quill.formatStatement",
+          "when": "editorLangId == sql"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "quill.formatStatement",
+          "when": "editorLangId == sql",
+          "group": "1_modification"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "quill.formatStatement",
+        "key": "ctrl+k ctrl+j",
+        "mac": "cmd+k cmd+j",
+        "when": "editorTextFocus && editorLangId == sql"
+      }
+    ],
+    "configuration": {
+      "title": "Quill SQL",
+      "properties": {
+        "quill.settingsDirectory": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Folder that holds Quill's `settings.json` and `profiles/`. Empty uses the `QUILL_HOME` environment variable, or `%APPDATA%\\Quill` (shared with the SSMS add-in). `~` and `%VARS%` are expanded."
+        },
+        "quill.serverPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path to `Quill.LanguageServer.dll` (started with `#quill.dotnetPath#`) or to a server executable. Empty uses the server bundled with the extension."
+        },
+        "quill.dotnetPath": {
+          "type": "string",
+          "default": "dotnet",
+          "scope": "machine",
+          "markdownDescription": "The `dotnet` executable used to run the language server (.NET 8 or newer)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "build": "npm run typecheck && node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "build:server": "dotnet publish ../../src/Quill.LanguageServer/Quill.LanguageServer.csproj -c Release -o server --nologo",
+    "vscode:prepublish": "npm run build",
+    "package": "npm run build:server && node -e \"require('fs').mkdirSync('../../artifacts/vscode',{recursive:true})\" && vsce package --no-dependencies --allow-missing-repository --skip-license --out ../../artifacts/vscode/",
+    "test:smoke": "node test/smoke.mjs"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "@types/vscode": "~1.80.0",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.28.0",
+    "typescript": "~5.9.3"
+  }
+}

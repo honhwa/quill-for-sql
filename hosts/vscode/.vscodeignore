@@ -1,0 +1,11 @@
+# Only dist/ (the bundled extension) and server/ (the published .NET server) ship in the .vsix,
+# plus package.json and README.md, which vsce always includes.
+src/**
+test/**
+node_modules/**
+.vscode/**
+esbuild.mjs
+tsconfig.json
+.gitignore
+**/*.ts
+**/*.map

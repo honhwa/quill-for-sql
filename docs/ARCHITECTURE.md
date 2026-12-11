@@ -99,5 +99,12 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   (the mssql extension's language id).
 - Formatting is standard LSP (`textDocument/formatting`, `rangeFormatting`, `onTypeFormatting` on `;`),
   so VSCodeVim's `=` (which calls Format Selection) gets the same statement semantics as SSMS.
+- The server is hand-written JSON-RPC over stdio (System.Text.Json, no LSP library): `LspServer`
+  dispatches one handler per method, and each feature (`ILspFeature`: text sync, formatting, settings)
+  registers its handlers and capabilities. Full document sync; positions are UTF-16, like .NET strings.
+- Quill messages: `quill/formatStatement` {textDocument, position} -> TextEdit[]; `quill/settingsInfo`,
+  `quill/ensureSettingsFile` and `quill/reload` -> {directory, settingsPath, profilePath, activeProfile,
+  lastError}; server-to-client `quill/status` {message, success} after each format and settings reload.
+  `initializationOptions.settingsDirectory` overrides the settings directory.
 - Azure Data Studio was retired in February 2026; the extension uses only the plain `vscode` API so
   it still loads there.

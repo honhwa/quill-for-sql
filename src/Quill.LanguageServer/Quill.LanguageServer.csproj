@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- LSP server over stdio for the VS Code / Azure Data Studio host (hosts/vscode).
+       Hand-written JSON-RPC on System.Text.Json; no third-party LSP library.
+       Published framework-dependent into hosts/vscode/server and started as `dotnet Quill.LanguageServer.dll`. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Quill.LanguageServer</RootNamespace>
+    <AssemblyName>Quill.LanguageServer</AssemblyName>
+    <!-- Always launched through the dotnet muxer, so no platform-specific apphost (.exe). -->
+    <UseAppHost>false</UseAppHost>
+    <!-- Run on whatever .NET is installed, 8 or newer. -->
+    <RollForward>Major</RollForward>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Quill.Core\Quill.Core.csproj" />
+  </ItemGroup>
+</Project>
