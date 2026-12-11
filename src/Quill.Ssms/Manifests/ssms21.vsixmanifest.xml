@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifest for SSMS 21 (VS 2022 shell) and SSMS 22 (VS 2026 shell), both 64-bit.
+  install.ps1 copies this file as extension.vsixmanifest into those installs. SSMS 21+ report the
+  product id Microsoft.VisualStudio.Ssms with their own version (21.x, 22.x), and 64-bit shells
+  only load extensions that declare a matching ProductArchitecture.
+-->
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
+  <Metadata>
+    <Identity Id="Quill.Ssms.588362b8-63e1-4e63-b87e-eab7679b8d5f" Version="$QuillVersion$" Language="en-US" Publisher="Quill" />
+    <DisplayName>Quill</DisplayName>
+    <Description xml:space="preserve">T-SQL formatting for SSMS: Format Document, Format Selection (vim = through ViEmu), Format Current Statement.</Description>
+  </Metadata>
+  <Installation AllUsers="true">
+    <InstallationTarget Id="Microsoft.VisualStudio.Ssms" Version="[21.0,)">
+      <ProductArchitecture>amd64</ProductArchitecture>
+    </InstallationTarget>
+    <InstallationTarget Id="Microsoft.VisualStudio.Ssms" Version="[21.0,)">
+      <ProductArchitecture>arm64</ProductArchitecture>
+    </InstallationTarget>
+  </Installation>
+  <Dependencies>
+    <Dependency Id="Microsoft.Framework.NDP" DisplayName="Microsoft .NET Framework" d:Source="Manual" Version="[4.7.2,)" />
+  </Dependencies>
+  <Prerequisites>
+    <Prerequisite Id="Microsoft.VisualStudio.Component.CoreEditor" Version="[17.0,)" DisplayName="Visual Studio core editor" />
+  </Prerequisites>
+  <Assets>
+    <Asset Type="Microsoft.VisualStudio.VsPackage" d:Source="File" Path="Quill.Ssms.pkgdef" />
+    <Asset Type="Microsoft.VisualStudio.MefComponent" d:Source="File" Path="Quill.Ssms.dll" />
+  </Assets>
+</PackageManifest>

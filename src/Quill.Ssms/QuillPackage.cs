@@ -1,0 +1,227 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.VisualStudio.OLE.Interop;
+using Microsoft.VisualStudio.Shell.Interop;
+using Microsoft.VisualStudio.Text.Editor;
+using Microsoft.VisualStudio.TextManager.Interop;
+using Quill.Core.Settings;
+using Quill.Ssms.Interop;
+using OleServiceProvider = Microsoft.VisualStudio.OLE.Interop.IServiceProvider;
+
+namespace Quill.Ssms
+{
+    /// <summary>
+    /// The VS package, implemented directly on IVsPackage/IOleCommandTarget (no MPF, whose assembly names change
+    /// with every VS version). Registered by Quill.Ssms.pkgdef; owns the commands in Quill.vsct. Not auto-loaded:
+    /// the shell loads it the first time a Quill command runs (VS 2022-based SSMS blocks synchronous auto-load,
+    /// and the editor integration lives in the MEF part, which loads with the editor anyway).
+    /// </summary>
+    [ComVisible(true)]
+    [Guid(Guids.PackageString)]
+    public sealed class QuillPackage : IVsPackage, IOleCommandTarget
+    {
+        public QuillPackage()
+        {
+            AssemblyResolver.Register();
+        }
+
+        public int SetSite(OleServiceProvider psp)
+        {
+            try
+            {
+                QuillHost.OfferServices(ServiceSource.FromOle(psp), fromPackage: true);
+                QuillHost.EnsureInitialized();
+                Log.Write("QuillPackage loaded");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("QuillPackage.SetSite", ex);
+            }
+            return HResult.S_OK;
+        }
+
+        public int QueryClose(out int pfCanClose)
+        {
+            pfCanClose = 1;
+            return HResult.S_OK;
+        }
+
+        public int Close()
+        {
+            QuillHost.Shutdown();
+            return HResult.S_OK;
+        }
+
+        public int GetAutomationObject(string pszPropName, out object ppDisp)
+        {
+            ppDisp = null;
+            return HResult.E_NOTIMPL;
+        }
+
+        public int CreateTool(ref Guid rguidPersistenceSlot) => HResult.E_NOTIMPL;
+
+        public int ResetDefaults(uint grfFlags) => HResult.S_OK;
+
+        public int GetPropertyPage(ref Guid rguidPage, VSPROPSHEETPAGE[] ppage) => HResult.E_NOTIMPL;
+
+        // ------------------------------------------------------------------ commands
+
+        public int QueryStatus(ref Guid pguidCmdGroup, uint cCmds, OLECMD[] prgCmds, IntPtr pCmdText)
+        {
+            if (pguidCmdGroup != Guids.CmdSet) return HResult.OLECMDERR_E_UNKNOWNGROUP;
+            for (int i = 0; i < cCmds && i < prgCmds.Length; i++)
+            {
+                if (!IsQuillCommand(prgCmds[i].cmdID)) return HResult.OLECMDERR_E_NOTSUPPORTED;
+                prgCmds[i].cmdf = OleCmdFlags.Supported | OleCmdFlags.Enabled;
+            }
+            return HResult.S_OK;
+        }
+
+        public int Exec(ref Guid pguidCmdGroup, uint nCmdID, uint nCmdexecopt, IntPtr pvaIn, IntPtr pvaOut)
+        {
+            if (pguidCmdGroup != Guids.CmdSet) return HResult.OLECMDERR_E_UNKNOWNGROUP;
+            if (!IsQuillCommand(nCmdID)) return HResult.OLECMDERR_E_NOTSUPPORTED;
+            if (OleCmdExecOpt.IsQueryParameterList(nCmdexecopt)) return HResult.S_OK;
+            try
+            {
+                switch (nCmdID)
+                {
+                    case QuillCmd.FormatDocument:
+                        RunStandardCommand(Std2KCmd.FormatDocument);
+                        break;
+                    case QuillCmd.FormatSelection:
+                        RunStandardCommand(Std2KCmd.FormatSelection);
+                        break;
+                    case QuillCmd.FormatStatement:
+                        FormatCurrentStatement();
+                        break;
+                    case QuillCmd.OpenSettings:
+                        OpenDocument(QuillHost.Store.EnsureSettingsFile());
+                        break;
+                    case QuillCmd.OpenProfile:
+                        OpenDocument(EnsureActiveProfileFile());
+                        break;
+                    case QuillCmd.ReloadSettings:
+                        QuillHost.Reload(manual: true);
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"command 0x{nCmdID:X4}", ex);
+                QuillHost.SetStatus("Quill: " + ex.Message);
+            }
+            return HResult.S_OK;
+        }
+
+        private static bool IsQuillCommand(uint id) =>
+            id == QuillCmd.FormatDocument || id == QuillCmd.FormatSelection || id == QuillCmd.FormatStatement ||
+            id == QuillCmd.OpenSettings || id == QuillCmd.OpenProfile || id == QuillCmd.ReloadSettings;
+
+        /// <summary>
+        /// Runs Edit.FormatDocument / Edit.FormatSelection on the active editor through its command chain, exactly
+        /// as the keyboard shortcut would (Quill's filter handles it in SQL editors).
+        /// </summary>
+        private static void RunStandardCommand(uint std2KCommand)
+        {
+            var adapter = GetActiveTextView();
+            if (adapter == null)
+            {
+                QuillHost.SetStatus("Quill: no active editor");
+                return;
+            }
+            if (adapter is IOleCommandTarget target)
+            {
+                var group = Guids.VSStd2K;
+                int hr = target.Exec(ref group, std2KCommand, 0, IntPtr.Zero, IntPtr.Zero);
+                if (hr >= 0) return;
+                Log.Write($"Standard command {std2KCommand} on the active view returned 0x{hr:X8}");
+            }
+            // Fall back to calling the filter directly if the view is one of ours.
+            var filter = GetFilter(adapter);
+            if (filter == null)
+            {
+                QuillHost.SetStatus("Quill: the active editor is not a SQL editor");
+                return;
+            }
+            if (std2KCommand == Std2KCmd.FormatDocument) EditorFormatter.FormatDocument(filter.View, filter.File);
+            else EditorFormatter.FormatSelection(filter.View, filter.File);
+        }
+
+        private static void FormatCurrentStatement()
+        {
+            var filter = GetFilter(GetActiveTextView());
+            if (filter == null)
+            {
+                QuillHost.SetStatus("Quill: the active editor is not a SQL editor");
+                return;
+            }
+            EditorFormatter.FormatStatement(filter.View, filter.File);
+        }
+
+        private static IVsTextView GetActiveTextView()
+        {
+            var textManager = QuillHost.Services?.Get<IVsTextManager>(typeof(SVsTextManager));
+            if (textManager == null) return null;
+            if (textManager.GetActiveView(1, null, out IVsTextView view) >= 0 && view != null) return view;
+            if (textManager.GetActiveView(0, null, out view) >= 0 && view != null) return view;
+            return null;
+        }
+
+        private static SqlCommandFilter GetFilter(IVsTextView adapter)
+        {
+            if (adapter == null) return null;
+            IWpfTextView view = null;
+            try
+            {
+                view = QuillHost.AdaptersFactory?.GetWpfTextView(adapter);
+                if (view == null && adapter is IVsUserData userData)
+                {
+                    var key = Guids.WpfTextViewHost;
+                    if (userData.GetData(ref key, out object host) >= 0 && host is IWpfTextViewHost wpfHost) view = wpfHost.TextView;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("active view", ex);
+            }
+            if (view == null) return null;
+            return view.Properties.TryGetProperty(typeof(SqlCommandFilter), out SqlCommandFilter filter) ? filter : null;
+        }
+
+        /// <summary>profiles/&lt;active&gt;.json, created from the built-in profile when it does not exist yet.</summary>
+        private static string EnsureActiveProfileFile()
+        {
+            var store = QuillHost.Store;
+            var settings = store.LoadSettings();
+            var name = settings.Formatting.ActiveProfile;
+            if (string.IsNullOrWhiteSpace(name)) name = SettingsStore.BuiltInProfileName;
+            var path = store.ProfilePath(name);
+            if (!File.Exists(path))
+            {
+                store.SaveProfile(new FormatProfile { Name = name });
+                Log.Write("Created profile " + path);
+            }
+            return path;
+        }
+
+        private static void OpenDocument(string path)
+        {
+            var openDocument = QuillHost.Services?.Get<IVsUIShellOpenDocument>(typeof(SVsUIShellOpenDocument));
+            if (openDocument != null)
+            {
+                var logicalView = Guids.LogicalViewTextView;
+                int hr = openDocument.OpenDocumentViaProject(path, ref logicalView, out OleServiceProvider _, out IVsUIHierarchy _, out uint _, out IVsWindowFrame frame);
+                if (hr >= 0 && frame != null)
+                {
+                    frame.Show();
+                    return;
+                }
+                Log.Write($"OpenDocumentViaProject('{path}') returned 0x{hr:X8}; opening with the shell instead");
+            }
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+    }
+}

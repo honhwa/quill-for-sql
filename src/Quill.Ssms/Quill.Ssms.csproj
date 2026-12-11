@@ -1,0 +1,129 @@
+<Project>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <!--
+    SSMS host for Quill: one AnyCPU net472 assembly that loads in SSMS 17 (VS 2015 isolated shell,
+    32-bit), SSMS 18/19/20 (VS 2017 shell, 32-bit) and SSMS 21/22 (VS 2022/2026 shell, 64-bit).
+
+    - Compiled against the v14 editor assemblies. SSMS 18+ redirect them to their own versions
+      (Ssms.exe.config / devenv-style config), so they are compile-only and never copied.
+    - The 7.1 COM interop assemblies (Shell/TextManager/OLE.Interop 7.1.40304.0) cannot be embedded
+      (they are not marked as PIAs) and are referenced as-is: SSMS 17 finds them in the GAC, SSMS 18-20
+      ship them in PublicAssemblies, and VS 2022-based shells redirect 7.1.40304.0 to their 17.0 facades.
+    - No MPF (Microsoft.VisualStudio.Shell.xx.0) and no ComponentModelHost: their assembly versions
+      differ per SSMS release and are not redirected everywhere (SSMS 19 ships ComponentModelHost
+      15.0 without a 14.0 redirect, and Shell.Immutable.10.0 as a 15.0 assembly).
+    - The .vsct is compiled by Microsoft.VSSDK.BuildTools and merged into VSPackage.resources as
+      "Menus.ctmenu". Builds with either dotnet or Visual Studio's MSBuild (Windows only: vsct.exe):
+        dotnet build src\Quill.Ssms\Quill.Ssms.csproj -c Release
+    - The ready-to-copy extension folder is written to artifacts\ssms\Quill.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>Quill.Ssms</RootNamespace>
+    <AssemblyName>Quill.Ssms</AssemblyName>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- Only the VSCT compiler and the CTO merge are used from the VS SDK targets. -->
+    <GeneratePkgDefFile>false</GeneratePkgDefFile>
+    <CreateVsixContainer>false</CreateVsixContainer>
+    <DeployExtension>false</DeployExtension>
+    <CopyVsixExtensionFiles>false</CopyVsixExtensionFiles>
+    <CopyVsixManifestToOutput>false</CopyVsixManifestToOutput>
+    <IncludeAssemblyInVSIXContainer>false</IncludeAssemblyInVSIXContainer>
+    <QuillArtifactsDir>$(MSBuildThisFileDirectory)..\..\artifacts\ssms\Quill\</QuillArtifactsDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Quill.Core\Quill.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Compile-only references: SSMS provides these at runtime. -->
+    <PackageReference Include="Microsoft.VisualStudio.Editor" Version="14.3.25407" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VisualStudio.Text.Data" Version="14.3.25407" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VisualStudio.Text.Logic" Version="14.3.25407" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VisualStudio.Text.UI" Version="14.3.25407" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VisualStudio.Text.UI.Wpf" Version="14.3.25407" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VisualStudio.CoreUtility" Version="14.3.25407" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VisualStudio.OLE.Interop" Version="7.10.6070" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VisualStudio.Shell.Interop" Version="7.10.6071" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VisualStudio.TextManager.Interop" Version="7.10.6070" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.14.2142" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.ComponentModel.Composition" />
+    <Reference Include="System.Design" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="System.Xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <VSCTCompile Include="Quill.vsct">
+      <ResourceName>Menus.ctmenu</ResourceName>
+    </VSCTCompile>
+    <EmbeddedResource Update="VSPackage.resx">
+      <MergeWithCTO>true</MergeWithCTO>
+      <ManifestResourceName>VSPackage</ManifestResourceName>
+      <GenerateSource>false</GenerateSource>
+    </EmbeddedResource>
+    <None Include="Quill.Ssms.pkgdef" />
+    <None Include="Manifests\*" />
+    <None Include="install.ps1" />
+  </ItemGroup>
+
+  <!-- Explicit SDK import so the VS SDK targets see IntermediateOutputPath and the common targets. -->
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+  <Import Project="$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets" Condition="'$(VSToolsPath)' != '' And Exists('$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets')" />
+
+  <!--
+    pkgdef files are read as UTF-16 LE or UTF-8 with BOM (SSMS's own are UTF-8 BOM, ViEmu and SQL Search
+    ship UTF-16 LE). The source file is kept as plain text for diffs; the layout gets UTF-16 LE + CRLF.
+  -->
+  <UsingTask TaskName="QuillDetokenize" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+      <Version ParameterType="System.String" Required="true" />
+      <Utf16 ParameterType="System.Boolean" />
+      <MenuFile ParameterType="System.String" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var text = System.IO.File.ReadAllText(Source).Replace("\r\n", "\n").Replace("\n", "\r\n").Replace("$QuillVersion$", Version);
+        if (!string.IsNullOrEmpty(MenuFile))
+        {
+            // The shell re-merges a package's menus when this number changes: derive it from the .vsct
+            // edit time (minutes since 2025-01-01) so menu changes reach SSMS without a manual bump.
+            var minutes = (long)(System.IO.File.GetLastWriteTimeUtc(MenuFile) - new System.DateTime(2025, 1, 1, 0, 0, 0, System.DateTimeKind.Utc)).TotalMinutes;
+            text = text.Replace("$QuillMenuVersion$", System.Math.Max(1, minutes).ToString());
+        }
+        System.Text.Encoding enc = Utf16 ? (System.Text.Encoding)new System.Text.UnicodeEncoding(false, true) : new System.Text.UTF8Encoding(true);
+        System.IO.File.WriteAllText(Destination, text, enc);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <!-- Lay out the ready-to-copy extension folder: artifacts/ssms/Quill. -->
+  <Target Name="QuillLayoutExtension" AfterTargets="Build">
+    <ItemGroup>
+      <_QuillLayoutFile Include="$(TargetDir)Quill.Ssms.dll" />
+      <_QuillLayoutFile Include="$(TargetDir)Quill.Ssms.pdb" Condition="Exists('$(TargetDir)Quill.Ssms.pdb')" />
+      <_QuillLayoutFile Include="$(TargetDir)Quill.Core.dll" />
+      <_QuillLayoutFile Include="$(TargetDir)Microsoft.SqlServer.TransactSql.ScriptDom.dll" />
+    </ItemGroup>
+    <RemoveDir Directories="$(QuillArtifactsDir)" />
+    <MakeDir Directories="$(QuillArtifactsDir)" />
+    <Copy SourceFiles="@(_QuillLayoutFile)" DestinationFolder="$(QuillArtifactsDir)" />
+    <QuillDetokenize Source="$(MSBuildThisFileDirectory)Quill.Ssms.pkgdef" Destination="$(QuillArtifactsDir)Quill.Ssms.pkgdef" Version="$(Version)" Utf16="true" MenuFile="$(MSBuildThisFileDirectory)Quill.vsct" />
+    <!-- SSMS 17-20 manifest (Vsix 2010 schema, IsolatedShell "ssms"), the one loaded by default. -->
+    <QuillDetokenize Source="$(MSBuildThisFileDirectory)Manifests\extension.vsixmanifest" Destination="$(QuillArtifactsDir)extension.vsixmanifest" Version="$(Version)" />
+    <!-- SSMS 21+ manifest (2011 schema, Microsoft.VisualStudio.Ssms, amd64/arm64). install.ps1 copies it as
+         extension.vsixmanifest for those versions. Not named *.vsixmanifest so it is never picked up as a second manifest. -->
+    <QuillDetokenize Source="$(MSBuildThisFileDirectory)Manifests\ssms21.vsixmanifest.xml" Destination="$(QuillArtifactsDir)ssms21.vsixmanifest.xml" Version="$(Version)" />
+    <Message Importance="high" Text="Quill.Ssms extension folder: $([System.IO.Path]::GetFullPath('$(QuillArtifactsDir)'))" />
+  </Target>
+</Project>

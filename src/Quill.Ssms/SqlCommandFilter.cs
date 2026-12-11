@@ -1,0 +1,230 @@
+using System;
+using System.Runtime.InteropServices;
+using Microsoft.VisualStudio.OLE.Interop;
+using Microsoft.VisualStudio.Text;
+using Microsoft.VisualStudio.Text.Editor;
+using Quill.Ssms.Interop;
+
+namespace Quill.Ssms
+{
+    /// <summary>
+    /// Command filter in a SQL editor's command chain.
+    ///
+    /// - Edit.FormatDocument / Edit.FormatSelection (VSStd2K FORMATDOCUMENT / FORMATSELECTION) are reported
+    ///   enabled and handled by Quill. ViEmu implements vim's = (gg=G, ==, =ap) by selecting the lines and
+    ///   executing Edit.FormatSelection, so this is what makes = format T-SQL.
+    /// - ';' typed (formatting.formatOnSemicolon) and Paste (formatting.formatOnPaste) run first, then the
+    ///   statement / pasted span is formatted.
+    /// - Everything else goes to the next target. Nothing is ever thrown out of here.
+    /// </summary>
+    [ComVisible(true)]
+    internal sealed class SqlCommandFilter : IOleCommandTarget
+    {
+        private readonly IWpfTextView _view;
+
+        public SqlCommandFilter(IWpfTextView view, string file)
+        {
+            _view = view;
+            File = file;
+        }
+
+        /// <summary>The next command target in the view's chain (set right after AddCommandFilter).</summary>
+        internal IOleCommandTarget Next { get; set; }
+
+        /// <summary>Document name for messages.</summary>
+        internal string File { get; }
+
+        internal ITextView View => _view;
+
+        public int QueryStatus(ref Guid pguidCmdGroup, uint cCmds, OLECMD[] prgCmds, IntPtr pCmdText)
+        {
+            try
+            {
+                if (pguidCmdGroup == Guids.VSStd2K && prgCmds != null && IsFormatCommand(prgCmds, cCmds, out bool all))
+                {
+                    if (!all && Next != null) Next.QueryStatus(ref pguidCmdGroup, cCmds, prgCmds, pCmdText);
+                    for (int i = 0; i < cCmds && i < prgCmds.Length; i++)
+                    {
+                        if (IsFormatCommand(prgCmds[i].cmdID)) prgCmds[i].cmdf = OleCmdFlags.Supported | OleCmdFlags.Enabled;
+                    }
+                    return HResult.S_OK;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("QueryStatus", ex);
+            }
+            return NextQueryStatus(ref pguidCmdGroup, cCmds, prgCmds, pCmdText);
+        }
+
+        public int Exec(ref Guid pguidCmdGroup, uint nCmdID, uint nCmdexecopt, IntPtr pvaIn, IntPtr pvaOut)
+        {
+            try
+            {
+                if (pguidCmdGroup == Guids.VSStd2K)
+                {
+                    switch (nCmdID)
+                    {
+                        case Std2KCmd.FormatDocument:
+                            if (OleCmdExecOpt.IsQueryParameterList(nCmdexecopt)) return HResult.S_OK;
+                            EditorFormatter.FormatDocument(_view, File);
+                            return HResult.S_OK;
+
+                        case Std2KCmd.FormatSelection:
+                            if (OleCmdExecOpt.IsQueryParameterList(nCmdexecopt)) return HResult.S_OK;
+                            EditorFormatter.FormatSelection(_view, File);
+                            return HResult.S_OK;
+
+                        case Std2KCmd.TypeChar:
+                            if (QuillHost.Engine.Settings.Formatting.FormatOnSemicolon && TypedChar(pvaIn) == ';')
+                                return ExecThenFormat(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut, pasted: false);
+                            break;
+
+                        case Std2KCmd.Paste:
+                            if (QuillHost.Engine.Settings.Formatting.FormatOnPaste)
+                                return ExecThenFormat(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut, pasted: true);
+                            break;
+                    }
+                }
+                else if (pguidCmdGroup == Guids.VSStd97 && nCmdID == Std97Cmd.Paste)
+                {
+                    if (QuillHost.Engine.Settings.Formatting.FormatOnPaste)
+                        return ExecThenFormat(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut, pasted: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Format commands are fully handled above; anything that fails before reaching the next target
+                // falls through so the command still runs normally.
+                Log.Error($"Exec {pguidCmdGroup}:{nCmdID}", ex);
+                if (pguidCmdGroup == Guids.VSStd2K && IsFormatCommand(nCmdID))
+                {
+                    QuillHost.SetStatus("Quill: " + ex.Message);
+                    return HResult.S_OK;
+                }
+            }
+            return NextExec(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut);
+        }
+
+        /// <summary>Lets the command (typing ';' or Paste) run, then formats what it produced.</summary>
+        private int ExecThenFormat(ref Guid group, uint id, uint opt, IntPtr pvaIn, IntPtr pvaOut, bool pasted)
+        {
+            ITextSnapshot before = null;
+            try
+            {
+                before = _view.TextBuffer.CurrentSnapshot;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("snapshot", ex);
+            }
+
+            int hr = NextExec(ref group, id, opt, pvaIn, pvaOut);
+
+            try
+            {
+                if (hr >= 0 && before != null)
+                {
+                    if (pasted) AfterPaste(before);
+                    else AfterSemicolon(before);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(pasted ? "format on paste" : "format on semicolon", ex);
+            }
+            return hr;
+        }
+
+        private void AfterSemicolon(ITextSnapshot before)
+        {
+            var after = _view.TextBuffer.CurrentSnapshot;
+            // Nothing inserted: e.g. ViEmu in normal mode, where ';' is a motion.
+            if (after.Version.VersionNumber == before.Version.VersionNumber) return;
+            int caret = _view.Caret.Position.BufferPosition.Position;
+            int semicolon = caret - 1;
+            if (semicolon < 0 || semicolon >= after.Length || after[semicolon] != ';') return;
+            EditorFormatter.FormatCompletedStatement(_view, File, semicolon);
+        }
+
+        private void AfterPaste(ITextSnapshot before)
+        {
+            var after = _view.TextBuffer.CurrentSnapshot;
+            if (after.Version.VersionNumber == before.Version.VersionNumber) return;
+
+            // The pasted span is whatever differs between the two texts (common prefix / suffix trimmed).
+            string a = before.GetText();
+            string b = after.GetText();
+            int max = Math.Min(a.Length, b.Length);
+            int prefix = 0;
+            while (prefix < max && a[prefix] == b[prefix]) prefix++;
+            int suffix = 0;
+            while (suffix < max - prefix && a[a.Length - 1 - suffix] == b[b.Length - 1 - suffix]) suffix++;
+            int length = b.Length - prefix - suffix;
+            if (length <= 0) return;
+            EditorFormatter.FormatPasted(_view, File, prefix, length);
+        }
+
+        private static char TypedChar(IntPtr pvaIn)
+        {
+            if (pvaIn == IntPtr.Zero) return '\0';
+            try
+            {
+                var value = Marshal.GetObjectForNativeVariant(pvaIn);
+                if (value is char c) return c;
+                if (value is ushort u) return (char)u;
+                if (value is short s) return (char)s;
+                if (value is int i) return (char)i;
+            }
+            catch (Exception ex)
+            {
+                Log.Write("TYPECHAR argument: " + ex.Message);
+            }
+            return '\0';
+        }
+
+        private static bool IsFormatCommand(uint id) => id == Std2KCmd.FormatDocument || id == Std2KCmd.FormatSelection;
+
+        private static bool IsFormatCommand(OLECMD[] cmds, uint count, out bool all)
+        {
+            bool any = false;
+            all = true;
+            for (int i = 0; i < count && i < cmds.Length; i++)
+            {
+                if (IsFormatCommand(cmds[i].cmdID)) any = true;
+                else all = false;
+            }
+            return any;
+        }
+
+        private int NextQueryStatus(ref Guid group, uint cCmds, OLECMD[] cmds, IntPtr text)
+        {
+            var next = Next;
+            if (next == null) return HResult.OLECMDERR_E_NOTSUPPORTED;
+            try
+            {
+                return next.QueryStatus(ref group, cCmds, cmds, text);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("next QueryStatus", ex);
+                return Marshal.GetHRForException(ex);
+            }
+        }
+
+        private int NextExec(ref Guid group, uint id, uint opt, IntPtr pvaIn, IntPtr pvaOut)
+        {
+            var next = Next;
+            if (next == null) return HResult.OLECMDERR_E_NOTSUPPORTED;
+            try
+            {
+                return next.Exec(ref group, id, opt, pvaIn, pvaOut);
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"next Exec {group}:{id}", ex);
+                return Marshal.GetHRForException(ex);
+            }
+        }
+    }
+}

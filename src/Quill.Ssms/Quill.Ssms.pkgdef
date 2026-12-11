@@ -1,0 +1,14 @@
+[$RootKey$\InstalledProducts\QuillPackage]
+@="#110"
+"Package"="{e52d275c-2270-4801-8ba3-fe941b54a768}"
+"PID"="$QuillVersion$"
+"ProductDetails"="#112"
+[$RootKey$\Packages\{e52d275c-2270-4801-8ba3-fe941b54a768}]
+@="QuillPackage"
+"InprocServer32"="$WinDir$\SYSTEM32\MSCOREE.DLL"
+"Class"="Quill.Ssms.QuillPackage"
+"CodeBase"="$PackageFolder$\Quill.Ssms.dll"
+[$RootKey$\Menus]
+"{e52d275c-2270-4801-8ba3-fe941b54a768}"=", Menus.ctmenu, $QuillMenuVersion$"
+[$RootKey$\BindingPaths\{e52d275c-2270-4801-8ba3-fe941b54a768}]
+"$PackageFolder$"=""
