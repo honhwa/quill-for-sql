@@ -106,6 +106,11 @@ namespace Quill.Ssms
                     case QuillCmd.ReloadSettings:
                         QuillHost.Reload(manual: true);
                         break;
+                    case QuillCmd.RefreshSuggestions:
+                        CodeCompletion.MetadataService.Clear();
+                        QuillHost.SetStatus("Quill: suggestions will reload from the database on next use");
+                        Log.Write("Completion: metadata cache cleared (Refresh Suggestions)");
+                        break;
                 }
             }
             catch (Exception ex)
@@ -118,7 +123,8 @@ namespace Quill.Ssms
 
         private static bool IsQuillCommand(uint id) =>
             id == QuillCmd.FormatDocument || id == QuillCmd.FormatSelection || id == QuillCmd.FormatStatement ||
-            id == QuillCmd.OpenSettings || id == QuillCmd.OpenProfile || id == QuillCmd.ReloadSettings;
+            id == QuillCmd.OpenSettings || id == QuillCmd.OpenProfile || id == QuillCmd.ReloadSettings ||
+            id == QuillCmd.RefreshSuggestions;
 
         /// <summary>
         /// Runs Edit.FormatDocument / Edit.FormatSelection on the active editor through its command chain, exactly

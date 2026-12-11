@@ -9,7 +9,7 @@ features listed in `docs/ROADMAP.md`.
 
 ```
 src/Quill.Core            netstandard2.0. All logic. Depends on ScriptDom only.
-src/Quill.Cli             net8.0 console: quill format | check | import-devart
+src/Quill.Cli             net8.0 console: quill format | check | complete | import-devart
 src/Quill.LanguageServer  net8.0 LSP server over stdio, used by VS Code (and ADS)
 src/Quill.Ssms            net472 VSIX for SSMS 17 through 22 (one binary)
 hosts/vscode              VS Code / Azure Data Studio extension (TypeScript LSP client)
@@ -32,7 +32,22 @@ FormatResult r = engine.FormatCompletedStatement(text, semicolonOffset); // form
 TextSpan? s    = engine.FindStatementAt(text, caret);
 engine.CheckExecution(sql, server, database)            // UPDATE/DELETE without WHERE, TRUNCATE, DROP
 engine.ResolveEnvironment(server, database)             // Production/Sandbox/... + color
+CompletionList l = engine.Complete(text, caret, metadata);    // items + the span they replace
+ExpansionEdit e  = engine.ExpandAtCaret(text, caret, metadata); // Tab: * -> columns, alter proc x -> definition
 ```
+
+### Completion (`Quill.Core.Completion`)
+
+- `MetadataLoader` reads a database in one round trip through any `DbConnection` (objects, columns,
+  parameters, keys, foreign keys, synonyms, table types) into a `DatabaseModel`. Hosts implement
+  `ICompletionMetadata` (current database, other databases on demand, definitions) and own caching.
+- `SqlContext` analyses the text around the caret from lexer tokens only, so half-typed SQL works:
+  batch, enclosing subquery, statement (with continuation rules such as `insert ... select`), the
+  query specification between UNION/EXCEPT, its row sources and aliases, CTEs, derived tables,
+  `@table` variables, `#temp` tables (CREATE TABLE and SELECT INTO), and the clause at the caret.
+- `CompletionEngine` turns that into items; `CompletionMatcher` filters and ranks them as the user
+  types (exact, prefix, camel humps such as `soh`, word start, contains).
+- `quill complete file.sql --server . --database Db` prints the list at a `|` marker, for testing.
 
 `FormatResult`: `Success`, `Edit` (one minimal `TextEdit {Start, Length, NewText}` or null when the
 text is already formatted), `Diagnostics` (syntax errors, 1-based line/column), `Message` (one line
@@ -90,7 +105,13 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
 - A text-view command filter handles the standard `Edit.FormatDocument` and `Edit.FormatSelection`
   commands in SQL editors. This is what makes ViEmu work: ViEmu's `=` operator selects the lines and
   executes `Edit.FormatSelection`, which SSMS normally leaves unhandled.
-- Custom commands (Format Current Statement, settings) come from a .vsct menu.
+- Custom commands (Format Current Statement, settings, Refresh Suggestions) come from a .vsct menu.
+- Completion uses the editor's legacy `ICompletionBroker` (present in every SSMS shell) with Quill's own
+  `CompletionSet`; the command filter drives it (typing, Tab, Enter, Esc, arrows, Ctrl+Space, Ctrl+J).
+  The window's connection is read by reflection from SSMS's `ServiceCache.ScriptFactory`, the current
+  database from the window caption (or a USE in the script); metadata loads on Quill's own pooled
+  connections in the background. SSMS's own "Auto list members" should be off (Text Editor >
+  Transact-SQL > General) so only one list appears.
 - Installed by copying the extension folder into each SSMS's `Common7\IDE\Extensions` (`install.ps1`).
 
 ### VS Code / Azure Data Studio (hosts/vscode + src/Quill.LanguageServer)

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Microsoft.VisualStudio.OLE.Interop;
 using Microsoft.VisualStudio.Text;
 using Microsoft.VisualStudio.Text.Editor;
+using Quill.Ssms.CodeCompletion;
 using Quill.Ssms.Interop;
 
 namespace Quill.Ssms
@@ -15,17 +16,21 @@ namespace Quill.Ssms
     ///   executing Edit.FormatSelection, so this is what makes = format T-SQL.
     /// - ';' typed (formatting.formatOnSemicolon) and Paste (formatting.formatOnPaste) run first, then the
     ///   statement / pasted span is formatted.
+    /// - Completion keys (typing, Tab, Enter, Esc, arrows, Ctrl+Space, Ctrl+J) go to the view's
+    ///   <see cref="CompletionController"/> first.
     /// - Everything else goes to the next target. Nothing is ever thrown out of here.
     /// </summary>
     [ComVisible(true)]
     internal sealed class SqlCommandFilter : IOleCommandTarget
     {
         private readonly IWpfTextView _view;
+        private readonly CompletionController _completion;
 
-        public SqlCommandFilter(IWpfTextView view, string file)
+        public SqlCommandFilter(IWpfTextView view, string file, CompletionController completion)
         {
             _view = view;
             File = file;
+            _completion = completion;
         }
 
         /// <summary>The next command target in the view's chain (set right after AddCommandFilter).</summary>
@@ -40,6 +45,17 @@ namespace Quill.Ssms
         {
             try
             {
+                if (pguidCmdGroup == Guids.VSStd2K && prgCmds != null && CompletionOn && IsCompletionCommand(prgCmds, cCmds))
+                {
+                    // Ctrl+Space / Ctrl+J are Quill's when completion is on (SSMS's own list stays out of the way).
+                    NextQueryStatus(ref pguidCmdGroup, cCmds, prgCmds, pCmdText);
+                    for (int i = 0; i < cCmds && i < prgCmds.Length; i++)
+                    {
+                        if (prgCmds[i].cmdID == Std2KCmd.CompleteWord || prgCmds[i].cmdID == Std2KCmd.ShowMemberList)
+                            prgCmds[i].cmdf = OleCmdFlags.Supported | OleCmdFlags.Enabled;
+                    }
+                    return HResult.S_OK;
+                }
                 if (pguidCmdGroup == Guids.VSStd2K && prgCmds != null && IsFormatCommand(prgCmds, cCmds, out bool all))
                 {
                     if (!all && Next != null) Next.QueryStatus(ref pguidCmdGroup, cCmds, prgCmds, pCmdText);
@@ -63,6 +79,12 @@ namespace Quill.Ssms
             {
                 if (pguidCmdGroup == Guids.VSStd2K)
                 {
+                    if (nCmdID != Std2KCmd.TypeChar && CompletionOn)
+                    {
+                        var group = pguidCmdGroup;
+                        if (_completion.TryHandle(nCmdID, () => NextExec(ref group, nCmdID, nCmdexecopt, pvaIn, pvaOut), out int handled))
+                            return handled;
+                    }
                     switch (nCmdID)
                     {
                         case Std2KCmd.FormatDocument:
@@ -76,9 +98,26 @@ namespace Quill.Ssms
                             return HResult.S_OK;
 
                         case Std2KCmd.TypeChar:
-                            if (QuillHost.Engine.Settings.Formatting.FormatOnSemicolon && TypedChar(pvaIn) == ';')
-                                return ExecThenFormat(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut, pasted: false);
-                            break;
+                        {
+                            char ch = TypedChar(pvaIn);
+                            bool completion = CompletionOn;
+                            if (completion) _completion.BeforeTypeChar(ch);
+                            int hr = QuillHost.Engine.Settings.Formatting.FormatOnSemicolon && ch == ';'
+                                ? ExecThenFormat(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut, pasted: false)
+                                : NextExec(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut);
+                            if (completion && hr >= 0)
+                            {
+                                try
+                                {
+                                    _completion.AfterTypeChar(ch);
+                                }
+                                catch (Exception ex)
+                                {
+                                    Log.Error("completion after typing", ex);
+                                }
+                            }
+                            return hr;
+                        }
 
                         case Std2KCmd.Paste:
                             if (QuillHost.Engine.Settings.Formatting.FormatOnPaste)
@@ -181,6 +220,15 @@ namespace Quill.Ssms
                 Log.Write("TYPECHAR argument: " + ex.Message);
             }
             return '\0';
+        }
+
+        private bool CompletionOn => _completion != null && _completion.Enabled;
+
+        private static bool IsCompletionCommand(OLECMD[] cmds, uint count)
+        {
+            for (int i = 0; i < count && i < cmds.Length; i++)
+                if (cmds[i].cmdID == Std2KCmd.CompleteWord || cmds[i].cmdID == Std2KCmd.ShowMemberList) return true;
+            return false;
         }
 
         private static bool IsFormatCommand(uint id) => id == Std2KCmd.FormatDocument || id == Std2KCmd.FormatSelection;

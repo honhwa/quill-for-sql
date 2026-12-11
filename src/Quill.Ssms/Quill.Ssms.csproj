@@ -46,6 +46,8 @@
     <PackageReference Include="Microsoft.VisualStudio.Text.UI" Version="14.3.25407" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VisualStudio.Text.UI.Wpf" Version="14.3.25407" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VisualStudio.CoreUtility" Version="14.3.25407" ExcludeAssets="runtime" PrivateAssets="all" />
+    <!-- Legacy completion API (ICompletionBroker / CompletionSet): SSMS 17 has 14.0, SSMS 18-20 redirect to 15.0. -->
+    <PackageReference Include="Microsoft.VisualStudio.Language.Intellisense" Version="14.3.25407" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VisualStudio.OLE.Interop" Version="7.10.6070" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VisualStudio.Shell.Interop" Version="7.10.6071" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VisualStudio.TextManager.Interop" Version="7.10.6070" ExcludeAssets="runtime" PrivateAssets="all" />
@@ -54,6 +56,7 @@
 
   <ItemGroup>
     <Reference Include="System.ComponentModel.Composition" />
+    <Reference Include="System.Data" />
     <Reference Include="System.Design" />
     <Reference Include="WindowsBase" />
     <Reference Include="PresentationCore" />

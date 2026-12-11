@@ -215,7 +215,7 @@ namespace Quill.Ssms
             return pane;
         }
 
-        private static void OnUiThread(Action action)
+        internal static void OnUiThread(Action action)
         {
             void Run()
             {

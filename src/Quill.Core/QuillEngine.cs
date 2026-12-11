@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Quill.Core.Analysis;
+using Quill.Core.Completion;
 using Quill.Core.Formatting;
 using Quill.Core.Settings;
 
@@ -13,12 +14,14 @@ namespace Quill.Core
     public sealed class QuillEngine
     {
         private readonly SqlFormatter _formatter;
+        private readonly CompletionEngine _completion;
 
         public QuillEngine(QuillSettings settings, FormatProfile profile)
         {
             Settings = settings ?? new QuillSettings();
             Profile = profile ?? new FormatProfile();
             _formatter = new SqlFormatter(Profile, Settings.Formatting);
+            _completion = new CompletionEngine(Settings.Completion, Profile, Settings.Formatting.SqlVersion);
         }
 
         public QuillSettings Settings { get; }
@@ -78,6 +81,48 @@ namespace Quill.Core
         /// <summary>The environment (Production, Sandbox, ...) a server/database belongs to, for tab colors and warnings.</summary>
         public EnvironmentDefinition ResolveEnvironment(string server, string database) =>
             EnvironmentResolver.Resolve(Settings, server, database);
+
+        /// <summary>The completion list at the caret. Never throws; an analysis error gives an empty list.</summary>
+        public CompletionList Complete(string text, int caret, ICompletionMetadata metadata)
+        {
+            try
+            {
+                return _completion.Complete(text ?? "", Clamp(text, caret), metadata);
+            }
+            catch (Exception)
+            {
+                return CompletionList.Empty;
+            }
+        }
+
+        /// <summary>
+        /// Tab expansion at the caret: "*" to the column list, "alter procedure name" to the definition.
+        /// Null when there is nothing to expand (the host then lets Tab through).
+        /// </summary>
+        public ExpansionEdit ExpandAtCaret(string text, int caret, ICompletionMetadata metadata)
+        {
+            try
+            {
+                return _completion.TryExpand(text ?? "", Clamp(text, caret), metadata);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>The database a USE before the caret switched to, or null.</summary>
+        public string DatabaseInUse(string text, int caret)
+        {
+            try
+            {
+                return _completion.DatabaseInUse(text, caret);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
 
         private static int Clamp(string text, int offset) => Math.Max(0, Math.Min(offset, text?.Length ?? 0));
 

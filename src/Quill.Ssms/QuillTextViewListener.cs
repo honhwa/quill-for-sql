@@ -1,12 +1,14 @@
 using System;
 using System.ComponentModel.Composition;
 using Microsoft.VisualStudio.Editor;
+using Microsoft.VisualStudio.Language.Intellisense;
 using Microsoft.VisualStudio.OLE.Interop;
 using Microsoft.VisualStudio.Text;
 using Microsoft.VisualStudio.Text.Editor;
 using Microsoft.VisualStudio.Text.Operations;
 using Microsoft.VisualStudio.TextManager.Interop;
 using Microsoft.VisualStudio.Utilities;
+using Quill.Ssms.CodeCompletion;
 using Quill.Ssms.Interop;
 
 namespace Quill.Ssms
@@ -33,6 +35,9 @@ namespace Quill.Ssms
         [Import(AllowDefault = true)]
         internal ITextDocumentFactoryService DocumentFactory = null;
 
+        [Import(AllowDefault = true)]
+        internal ICompletionBroker CompletionBroker = null;
+
         public QuillTextViewListener()
         {
             // Before anything touches Quill.Core (QuillHost does), so our ScriptDom wins over SSMS's copy.
@@ -52,7 +57,7 @@ namespace Quill.Ssms
                 var view = AdaptersFactory?.GetWpfTextView(textViewAdapter);
                 if (view == null) return;
 
-                if (TryAttach(view, textViewAdapter, "view created")) return;
+                if (TryAttach(view, textViewAdapter, "view created", CompletionBroker)) return;
 
                 // Not SQL (yet): re-check if the buffer's content type changes, until the view closes.
                 EventHandler<ContentTypeChangedEventArgs> onChanged = null;
@@ -61,7 +66,7 @@ namespace Quill.Ssms
                 {
                     try
                     {
-                        if (TryAttach(view, textViewAdapter, "content type changed")) view.TextBuffer.ContentTypeChanged -= onChanged;
+                        if (TryAttach(view, textViewAdapter, "content type changed", CompletionBroker)) view.TextBuffer.ContentTypeChanged -= onChanged;
                     }
                     catch (Exception ex)
                     {
@@ -82,7 +87,7 @@ namespace Quill.Ssms
             }
         }
 
-        private static bool TryAttach(IWpfTextView view, IVsTextView adapter, string when)
+        private static bool TryAttach(IWpfTextView view, IVsTextView adapter, string when, ICompletionBroker broker)
         {
             if (view.IsClosed) return false;
             if (view.Properties.ContainsProperty(typeof(SqlCommandFilter))) return true;
@@ -96,7 +101,18 @@ namespace Quill.Ssms
             if (!isSql) return false;
 
             QuillHost.EnsureInitialized();
-            var filter = new SqlCommandFilter(view, file);
+            CompletionController completion = null;
+            try
+            {
+                if (broker != null) completion = new CompletionController(view, broker);
+                else QuillHost.LogOnce("no-broker", "ICompletionBroker not available: completion is off");
+            }
+            catch (Exception ex)
+            {
+                // Completion must never stop formatting from attaching.
+                Log.Error("CompletionController", ex);
+            }
+            var filter = new SqlCommandFilter(view, file, completion);
             int hr = adapter.AddCommandFilter(filter, out IOleCommandTarget next);
             if (hr < 0 || next == null)
             {

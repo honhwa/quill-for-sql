@@ -83,6 +83,14 @@
           <LocCanonicalName>.Quill.OpenActiveProfile</LocCanonicalName>
         </Strings>
       </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidRefreshSuggestions" priority="0x0400" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
+        <Strings>
+          <ButtonText>Refresh &amp;Suggestions</ButtonText>
+          <CanonicalName>.Quill.RefreshSuggestions</CanonicalName>
+          <LocCanonicalName>.Quill.RefreshSuggestions</LocCanonicalName>
+        </Strings>
+      </Button>
       <Button guid="guidQuillCmdSet" id="cmdidReloadSettings" priority="0x0300" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
         <Strings>
@@ -122,6 +130,7 @@
       <IDSymbol name="cmdidOpenSettings" value="0x0200" />
       <IDSymbol name="cmdidOpenProfile" value="0x0201" />
       <IDSymbol name="cmdidReloadSettings" value="0x0202" />
+      <IDSymbol name="cmdidRefreshSuggestions" value="0x0203" />
     </GuidSymbol>
 
     <!-- SSMS: context menu of the SQL query editor window. -->

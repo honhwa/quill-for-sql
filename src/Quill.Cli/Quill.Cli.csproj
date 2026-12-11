@@ -12,4 +12,9 @@
     <ProjectReference Include="..\Quill.Core\Quill.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- quill complete: live metadata for testing completion outside SSMS. -->
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+  </ItemGroup>
+
 </Project>

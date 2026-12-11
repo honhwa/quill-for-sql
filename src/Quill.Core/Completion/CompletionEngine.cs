@@ -1,0 +1,1096 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using Microsoft.SqlServer.TransactSql.ScriptDom;
+using Quill.Core.Formatting;
+using Quill.Core.Settings;
+
+namespace Quill.Core.Completion
+{
+    public enum CompletionKind
+    {
+        Keyword,
+        Database,
+        Schema,
+        Table,
+        View,
+        Procedure,
+        ScalarFunction,
+        TableFunction,
+        BuiltinFunction,
+        Synonym,
+        TableType,
+        Trigger,
+        Column,
+        Variable,
+        Parameter,
+        Alias,
+        Cte,
+        TempTable,
+        Join,
+    }
+
+    public sealed class CompletionItem
+    {
+        /// <summary>Text shown in the list.</summary>
+        public string Label { get; set; } = "";
+        /// <summary>Text that replaces the typed word on commit. May span lines (join suggestions).</summary>
+        public string InsertText { get; set; } = "";
+        /// <summary>Text the typed word is matched against (defaults to the label).</summary>
+        public string FilterText { get; set; }
+        /// <summary>Tooltip: type, owner table, definition.</summary>
+        public string Description { get; set; } = "";
+        public CompletionKind Kind { get; set; }
+        /// <summary>Relevance group: lower groups list first.</summary>
+        public int Group { get; set; }
+        /// <summary>Caret position inside InsertText after commit (null = at the end), e.g. inside "()".</summary>
+        public int? CaretOffset { get; set; }
+        /// <summary>Committing this item should be followed by the ALTER definition expansion.</summary>
+        public bool ExpandsDefinition { get; set; }
+        /// <summary>Order within its group when nothing is typed yet (parameters keep their declared order).</summary>
+        public int Order { get; set; }
+
+        public string Match => FilterText ?? Label;
+        public override string ToString() => $"{Kind} {Label}";
+    }
+
+    public sealed class CompletionList
+    {
+        public static readonly CompletionList Empty = new CompletionList { Items = Array.Empty<CompletionItem>() };
+
+        /// <summary>Document span the committed item replaces (the word at the caret, possibly empty).</summary>
+        public int ReplaceStart { get; set; }
+        public int ReplaceLength { get; set; }
+        /// <summary>The part of the word before the caret.</summary>
+        public string Prefix { get; set; } = "";
+        public IReadOnlyList<CompletionItem> Items { get; set; } = Array.Empty<CompletionItem>();
+        /// <summary>The database's metadata is not loaded yet; the list only has keywords and local names.</summary>
+        public bool MetadataPending { get; set; }
+        /// <summary>Debug: the clause the caret was found in, with qualifier details.</summary>
+        public string Context { get; set; } = "";
+        /// <summary>The clause alone: TableName, JoinCondition, Expression, ExecTarget, AlterTarget, Database, ...</summary>
+        public string Clause { get; set; } = "";
+        public bool IsEmpty => Items.Count == 0;
+    }
+
+    /// <summary>A replacement in the document, with where the caret goes afterwards.</summary>
+    public sealed class ExpansionEdit
+    {
+        public int Start { get; set; }
+        public int Length { get; set; }
+        public string NewText { get; set; } = "";
+        /// <summary>Caret offset in the document after the edit.</summary>
+        public int Caret { get; set; }
+        public override string ToString() => $"[{Start}+{Length}] {NewText}";
+    }
+
+    /// <summary>Builds completion lists and Tab expansions from text, caret and metadata. Stateless.</summary>
+    public sealed class CompletionEngine
+    {
+        private readonly CompletionSettings _s;
+        private readonly FormatProfile _profile;
+        private readonly int _version;
+
+        public CompletionEngine(CompletionSettings settings, FormatProfile profile, int sqlVersion)
+        {
+            _s = settings ?? new CompletionSettings();
+            _profile = profile ?? new FormatProfile();
+            _version = sqlVersion <= 0 ? 170 : sqlVersion;
+        }
+
+        private static readonly string[] StatementKeywords =
+        {
+            "select", "insert into", "update", "delete from", "merge", "with", "declare", "set", "if", "else", "while", "begin",
+            "end", "begin try", "end try", "begin catch", "end catch", "begin transaction", "commit transaction",
+            "rollback transaction", "return", "exec", "create procedure", "create table", "create view", "create function",
+            "create or alter procedure", "create or alter view", "create or alter function", "create index", "alter procedure",
+            "alter table", "alter view", "alter function", "drop table", "drop procedure", "drop view", "drop function",
+            "truncate table", "use", "print", "raiserror", "throw", "go", "waitfor delay", "open", "fetch next from", "close",
+            "deallocate", "grant", "revoke", "deny", "break", "continue", "set nocount on", "set xact_abort on",
+            "set transaction isolation level read uncommitted",
+        };
+
+        private static readonly string[] ExpressionKeywords =
+        {
+            "case", "when", "then", "else", "end", "null", "not", "exists", "distinct", "top", "select", "and", "or", "is null",
+            "is not null", "in", "like", "between", "over", "partition by", "order by", "desc", "asc",
+        };
+
+        private static readonly string[] AfterOperandKeywords =
+        {
+            "and", "or", "as", "from", "where", "into", "is null", "is not null", "not", "in", "not in", "like", "not like",
+            "between", "then", "when", "else", "end", "asc", "desc", "group by", "order by", "having", "union", "union all",
+            "except", "intersect", "inner join", "left join", "right join", "full join", "cross join", "cross apply",
+            "outer apply", "on", "collate", "over", "option",
+        };
+
+        private static readonly string[] AfterSourceKeywords =
+        {
+            "as", "join", "inner join", "left join", "left outer join", "right join", "full outer join", "cross join",
+            "cross apply", "outer apply", "on", "where", "group by", "order by", "having", "with (nolock)", "union",
+            "union all", "except", "intersect", "option", "pivot", "unpivot", "set", "output", "using", "when matched then",
+            "when not matched then",
+        };
+
+        /// <summary>Functions with no parentheses.</summary>
+        private static readonly HashSet<string> Niladic = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "current_timestamp", "current_user", "session_user", "system_user", "user",
+        };
+
+        /// <summary>Built-ins that take no arguments (caret goes after the parentheses).</summary>
+        private static readonly HashSet<string> NoArgs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "getdate", "getutcdate", "sysdatetime", "sysutcdatetime", "sysdatetimeoffset", "newid", "newsequentialid",
+            "scope_identity", "pi", "error_number", "error_message", "error_severity", "error_state", "error_line",
+            "error_procedure", "xact_state", "host_name", "host_id", "app_name", "original_login", "rowcount_big",
+        };
+
+        // ---------------------------------------------------------------- list
+
+        public CompletionList Complete(string text, int caret, ICompletionMetadata metadata)
+        {
+            var c = SqlContext.Analyze(text, caret, metadata, _version);
+            if (c.Suppressed) return CompletionList.Empty;
+            var items = new List<CompletionItem>();
+            var b = new Builder(this, c, items, metadata);
+            b.Build();
+            return new CompletionList
+            {
+                ReplaceStart = c.ReplaceStart,
+                ReplaceLength = c.ReplaceLength,
+                Prefix = c.Prefix,
+                Items = Dedupe(items),
+                MetadataPending = metadata?.Current == null,
+                Clause = c.Clause.ToString(),
+                Context = c.Clause + (c.HasQualifier ? " q=" + string.Join(".", c.Qualifier) : "") + (c.AfterOperand ? " after-operand" : ""),
+            };
+        }
+
+        private static List<CompletionItem> Dedupe(List<CompletionItem> items)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var result = new List<CompletionItem>(items.Count);
+            foreach (var i in items)
+                if (seen.Add(i.Kind + "\u0001" + i.Label + "\u0001" + i.InsertText)) result.Add(i);
+            return result;
+        }
+
+        private string Kw(string keyword)
+        {
+            switch (_profile.TextCase?.Keyword ?? CaseStyle.Lower)
+            {
+                case CaseStyle.Upper: return keyword.ToUpperInvariant();
+                case CaseStyle.Lower: return keyword.ToLowerInvariant();
+                case CaseStyle.InitialCaps: return keyword.Length == 0 ? keyword : char.ToUpperInvariant(keyword[0]) + keyword.Substring(1).ToLowerInvariant();
+                case CaseStyle.InitialCapsEachWord:
+                    return string.Join(" ", keyword.Split(' ').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w.Substring(1).ToLowerInvariant()));
+                default: return keyword;
+            }
+        }
+
+        private string Fn(string name)
+        {
+            switch (_profile.TextCase?.BuiltinFunction ?? CaseStyle.Lower)
+            {
+                case CaseStyle.Upper: return name.ToUpperInvariant();
+                case CaseStyle.Lower: return name.ToLowerInvariant();
+                default: return name;
+            }
+        }
+
+        private string Id(string name) => Identifiers.Format(name, _s.Bracketing);
+
+        private sealed class Builder
+        {
+            private readonly CompletionEngine _e;
+            private readonly SqlContext _c;
+            private readonly List<CompletionItem> _items;
+            private readonly ICompletionMetadata _md;
+            private CompletionSettings S => _e._s;
+
+            public Builder(CompletionEngine e, SqlContext c, List<CompletionItem> items, ICompletionMetadata md)
+            {
+                _e = e;
+                _c = c;
+                _items = items;
+                _md = md;
+            }
+
+            private DatabaseModel Db => _c.Db;
+
+            public void Build()
+            {
+                // A variable being typed: only variables (and parameters).
+                if (_c.WordIndex >= 0 && _c.T[_c.WordIndex].Kind == TokKind.Variable)
+                {
+                    if (_c.Clause == Clause.ExecParameters) AddExecParameters(0);
+                    AddVariables(1);
+                    return;
+                }
+
+                switch (_c.Clause)
+                {
+                    case Clause.StatementStart:
+                        if (_c.HasQualifier) return;
+                        AddKeywords(StatementKeywords, 0);
+                        return;
+                    case Clause.TableName:
+                        AddTableNames();
+                        return;
+                    case Clause.AfterSource:
+                        if (_c.HasQualifier) return;
+                        AddKeywords(AfterSourceKeywords, 0);
+                        return;
+                    case Clause.JoinCondition:
+                        AddJoinCondition();
+                        return;
+                    case Clause.Expression:
+                    case Clause.SelectList:
+                        AddExpression();
+                        return;
+                    case Clause.SetColumn:
+                        AddSetColumns();
+                        return;
+                    case Clause.InsertColumns:
+                        AddInsertColumns();
+                        return;
+                    case Clause.ExecTarget:
+                        AddObjects(ObjectFilter.Procedures, 1, alias: false);
+                        return;
+                    case Clause.ExecParameters:
+                        AddExecParameters(0);
+                        AddVariables(1);
+                        return;
+                    case Clause.AlterTarget:
+                        AddObjects(_c.Filter, 1, alias: false, expandsDefinition: _c.Filter != ObjectFilter.Tables && _c.Filter != ObjectFilter.TableTypes && _c.Filter != ObjectFilter.Synonyms && IsAlter());
+                        return;
+                    case Clause.Database:
+                        if (!_c.HasQualifier) AddDatabases(0);
+                        return;
+                    default:
+                        return;
+                }
+            }
+
+            private bool IsAlter() => _c.StatementStart < _c.T.Count && _c.T[_c.StatementStart].Is("ALTER");
+
+            // ------------------------------------------------------------ keywords and simple lists
+
+            private void AddKeywords(IEnumerable<string> words, int group)
+            {
+                foreach (var w in words)
+                {
+                    var text = _e.Kw(w);
+                    _items.Add(new CompletionItem { Label = text, InsertText = text, Kind = CompletionKind.Keyword, Group = group, Description = "keyword" });
+                }
+            }
+
+            private void AddVariables(int group)
+            {
+                foreach (var v in _c.Variables)
+                {
+                    _items.Add(new CompletionItem
+                    {
+                        Label = v.Name,
+                        InsertText = v.Name,
+                        Kind = CompletionKind.Variable,
+                        Group = group,
+                        Description = v.Name + " " + (v.DataType ?? ""),
+                    });
+                }
+            }
+
+            private void AddDatabases(int group)
+            {
+                if (_md == null) return;
+                foreach (var name in _md.DatabaseNames)
+                {
+                    if (S.ExcludedDatabases.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+                    _items.Add(new CompletionItem { Label = name, InsertText = _e.Id(name), Kind = CompletionKind.Database, Group = group, Description = "database" });
+                }
+            }
+
+            private void AddSchemas(DatabaseModel db, int group, string suffixDescription = "schema")
+            {
+                if (db == null) return;
+                foreach (var s in db.Schemas)
+                    _items.Add(new CompletionItem { Label = s, InsertText = _e.Id(s), Kind = CompletionKind.Schema, Group = group, Description = suffixDescription });
+            }
+
+            // ------------------------------------------------------------ objects
+
+            /// <summary>Which database and schema a qualifier names, for object lists. False when it names neither.</summary>
+            private bool ResolveObjectQualifier(out DatabaseModel db, out string schema, out bool databaseOnly)
+            {
+                db = Db;
+                schema = null;
+                databaseOnly = false;
+                var q = _c.Qualifier;
+                if (q.Count == 0) return true;
+                if (q.Count == 1)
+                {
+                    if (db != null && db.HasSchema(q[0]))
+                    {
+                        schema = q[0];
+                        return true;
+                    }
+                    var other = OtherDb(q[0]);
+                    if (other != null || IsDatabaseName(q[0]))
+                    {
+                        db = other;
+                        databaseOnly = true;
+                        return true;
+                    }
+                    return false;
+                }
+                if (q.Count == 2)
+                {
+                    db = OtherDb(q[0]) ?? (string.Equals(q[0], Db?.Name, StringComparison.OrdinalIgnoreCase) ? Db : null);
+                    schema = string.IsNullOrEmpty(q[1]) ? db?.DefaultSchema ?? "dbo" : q[1];
+                    return db != null;
+                }
+                return false;
+            }
+
+            private bool IsDatabaseName(string name) => _md != null && _md.DatabaseNames.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+            private DatabaseModel OtherDb(string name)
+            {
+                if (_md == null || string.IsNullOrEmpty(name)) return null;
+                if (string.Equals(name, Db?.Name, StringComparison.OrdinalIgnoreCase)) return Db;
+                if (!IsDatabaseName(name)) return null;
+                return _md.GetDatabase(name);
+            }
+
+            private static bool Accepts(ObjectFilter f, DbObjectKind k)
+            {
+                switch (k)
+                {
+                    case DbObjectKind.Table: return (f & ObjectFilter.Tables) != 0;
+                    case DbObjectKind.View: return (f & ObjectFilter.Views) != 0;
+                    case DbObjectKind.TableFunction: return (f & ObjectFilter.TableFunctions) != 0;
+                    case DbObjectKind.Procedure: return (f & ObjectFilter.Procedures) != 0;
+                    case DbObjectKind.ScalarFunction: return (f & ObjectFilter.ScalarFunctions) != 0;
+                    case DbObjectKind.Synonym: return (f & ObjectFilter.Synonyms) != 0;
+                    case DbObjectKind.TableType: return (f & ObjectFilter.TableTypes) != 0;
+                    case DbObjectKind.Trigger: return (f & ObjectFilter.Triggers) != 0;
+                    default: return false;
+                }
+            }
+
+            private static CompletionKind KindOf(DbObjectKind k)
+            {
+                switch (k)
+                {
+                    case DbObjectKind.Table: return CompletionKind.Table;
+                    case DbObjectKind.View: return CompletionKind.View;
+                    case DbObjectKind.Procedure: return CompletionKind.Procedure;
+                    case DbObjectKind.ScalarFunction: return CompletionKind.ScalarFunction;
+                    case DbObjectKind.TableFunction: return CompletionKind.TableFunction;
+                    case DbObjectKind.Synonym: return CompletionKind.Synonym;
+                    case DbObjectKind.TableType: return CompletionKind.TableType;
+                    default: return CompletionKind.Trigger;
+                }
+            }
+
+            /// <summary>Tables, views, procedures... for the filter, qualified as the settings say.</summary>
+            private void AddObjects(ObjectFilter filter, int group, bool alias, bool expandsDefinition = false)
+            {
+                if (!ResolveObjectQualifier(out var db, out var schema, out bool databaseOnly)) return;
+                if (databaseOnly)
+                {
+                    // "OtherDb." lists its schemas; "OtherDb.." would have two parts.
+                    AddSchemas(db, group);
+                    return;
+                }
+                if (db == null) return;
+                bool qualified = _c.HasQualifier;
+                var taken = TakenAliases();
+                foreach (var o in db.Objects)
+                {
+                    if (!Accepts(filter, o.Kind)) continue;
+                    if (schema != null && !string.Equals(o.Schema, schema, StringComparison.OrdinalIgnoreCase)) continue;
+                    bool showSchema = !qualified && (S.IncludeDefaultSchema || !string.Equals(o.Schema, db.DefaultSchema, StringComparison.OrdinalIgnoreCase) || db.IsAmbiguous(o.Name));
+                    string name = _e.Id(o.Name);
+                    string insert = showSchema ? _e.Id(o.Schema) + "." + name : name;
+                    int? caretAt = null;
+                    bool rowsetPosition = (filter & ObjectFilter.Tables) != 0 || filter == ObjectFilter.TableFunctions;
+                    if (o.Kind == DbObjectKind.TableFunction && S.AddParenthesesToFunctions && rowsetPosition)
+                    {
+                        if (o.Parameters.Count > 0) caretAt = insert.Length + 1;
+                        insert += "()";
+                    }
+                    if (alias && S.Aliases.GenerateOnCommit && o.Kind != DbObjectKind.Procedure && o.Kind != DbObjectKind.ScalarFunction)
+                        insert += AliasSuffix(o.Name, taken);
+                    _items.Add(new CompletionItem
+                    {
+                        Label = showSchema && !string.Equals(o.Schema, db.DefaultSchema, StringComparison.OrdinalIgnoreCase) ? o.Schema + "." + o.Name : o.Name,
+                        FilterText = o.Name,
+                        InsertText = insert,
+                        CaretOffset = caretAt,
+                        Kind = KindOf(o.Kind),
+                        Group = group + (o.Kind == DbObjectKind.Table || o.Kind == DbObjectKind.View || o.Kind == DbObjectKind.Procedure ? 0 : 1),
+                        Description = Describe(o),
+                        ExpandsDefinition = expandsDefinition,
+                    });
+                }
+                if (!qualified)
+                {
+                    AddSchemas(db, group + 2);
+                    AddDatabases(group + 3);
+                }
+                else if (_c.Qualifier.Count == 1 && databaseOnly == false && schema != null)
+                {
+                    // nothing else lives under a schema
+                }
+            }
+
+            private string AliasSuffix(string objectName, HashSet<string> taken)
+            {
+                var a = AliasGenerator.Generate(objectName.TrimStart('#'), S.Aliases, taken);
+                return (S.Aliases.UseAsKeyword ? " " + _e.Kw("as") + " " : " ") + a;
+            }
+
+            private HashSet<string> TakenAliases()
+            {
+                var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var s in _c.Sources) taken.Add(s.RefName);
+                foreach (var s in _c.OuterSources) taken.Add(s.RefName);
+                // Every alias in the batch, so subqueries don't reuse an outer alias.
+                for (int i = 0; i + 1 < _c.T.Count; i++)
+                {
+                    var t = _c.T[i];
+                    if (t.Is("AS") && _c.T[i + 1].IsName) taken.Add(_c.T[i + 1].Name);
+                }
+                foreach (var cte in _c.Ctes) taken.Add(cte.Name);
+                return taken;
+            }
+
+            private static string Describe(DbObject o)
+            {
+                var sb = new StringBuilder();
+                sb.Append(KindName(o.Kind)).Append(' ').Append(o.Schema).Append('.').Append(o.Name);
+                if (o.Parameters.Count > 0)
+                    sb.Append('(').Append(string.Join(", ", o.Parameters.Select(p => p.Name + " " + p.DataType + (p.IsOutput ? " output" : "")))).Append(')');
+                if (o.ReturnType != null) sb.Append(" returns ").Append(o.ReturnType);
+                if (o.Columns.Count > 0)
+                {
+                    sb.Append('\n');
+                    int shown = 0;
+                    foreach (var c in o.Columns)
+                    {
+                        if (shown++ == 12)
+                        {
+                            sb.Append("\n  ... ").Append(o.Columns.Count - 12).Append(" more");
+                            break;
+                        }
+                        sb.Append("\n  ").Append(c.Name).Append(' ').Append(c.DataType).Append(c.IsPrimaryKey ? " (PK)" : "");
+                    }
+                }
+                if (o.BaseObjectName != null) sb.Append(" -> ").Append(o.BaseObjectName);
+                return sb.ToString();
+            }
+
+            private static string KindName(DbObjectKind k)
+            {
+                switch (k)
+                {
+                    case DbObjectKind.ScalarFunction: return "function";
+                    case DbObjectKind.TableFunction: return "table function";
+                    case DbObjectKind.TableType: return "table type";
+                    default: return k.ToString().ToLowerInvariant();
+                }
+            }
+
+            // ------------------------------------------------------------ FROM / JOIN
+
+            private void AddTableNames()
+            {
+                bool afterJoin = IsAfterJoinKeyword();
+                if (!_c.HasQualifier)
+                {
+                    if (afterJoin) AddJoinSuggestions(0);
+                    foreach (var cte in _c.Ctes)
+                    {
+                        string insert = _e.Id(cte.Name) + (_c.AliasOnCommit && S.Aliases.GenerateOnCommit ? AliasSuffix(cte.Name, TakenAliases()) : "");
+                        _items.Add(new CompletionItem { Label = cte.Name, InsertText = insert, FilterText = cte.Name, Kind = CompletionKind.Cte, Group = 1, Description = "common table expression" });
+                    }
+                    foreach (var kv in _c.TempTables)
+                    {
+                        string insert = kv.Key + (_c.AliasOnCommit && S.Aliases.GenerateOnCommit ? AliasSuffix(kv.Key, TakenAliases()) : "");
+                        _items.Add(new CompletionItem
+                        {
+                            Label = kv.Key,
+                            InsertText = insert,
+                            FilterText = kv.Key,
+                            Kind = CompletionKind.TempTable,
+                            Group = 1,
+                            Description = "temp table\n" + string.Join("\n", kv.Value.Select(x => "  " + x.Name + " " + x.DataType)),
+                        });
+                    }
+                    foreach (var v in _c.Variables.Where(v => v.Columns != null || string.Equals(v.DataType, "table", StringComparison.OrdinalIgnoreCase)))
+                        _items.Add(new CompletionItem { Label = v.Name, InsertText = v.Name, Kind = CompletionKind.Variable, Group = 1, Description = "table variable" });
+                }
+                AddObjects(_c.Filter == ObjectFilter.None ? ObjectFilter.Rowsets : _c.Filter, 2, alias: _c.AliasOnCommit);
+                if (!_c.HasQualifier && _c.Filter == ObjectFilter.Rowsets && _c.WordIndex < 0) AddKeywords(new[] { "select" }, 9);
+            }
+
+            private bool IsAfterJoinKeyword()
+            {
+                int b = _c.Before;
+                return b >= 0 && (_c.T[b].Is("JOIN") || _c.T[b].Is("APPLY")) && _c.Sources.Any(s => s.StartTok < _c.Pos && s.Object != null);
+            }
+
+            /// <summary>"Customer as c on c.CustomerID = soh.CustomerID": tables related by a foreign key to one already in FROM.</summary>
+            private void AddJoinSuggestions(int group)
+            {
+                var db = Db;
+                if (db == null) return;
+                var taken = TakenAliases();
+                foreach (var src in _c.Sources.Where(s => s.StartTok < _c.Pos && s.Object != null && s.Object.Kind != DbObjectKind.TableType))
+                {
+                    var srcDb = db;
+                    foreach (var fk in srcDb.ForeignKeysOf(src.Object))
+                    {
+                        bool srcIsParent = Same(fk.ParentSchema, fk.ParentTable, src.Object);
+                        bool srcIsRef = Same(fk.ReferencedSchema, fk.ReferencedTable, src.Object);
+                        if (srcIsParent) AddJoinSuggestion(db, src, fk, otherIsParent: false, taken, group);
+                        if (srcIsRef) AddJoinSuggestion(db, src, fk, otherIsParent: true, taken, group);
+                    }
+                }
+            }
+
+            private void AddJoinSuggestion(DatabaseModel db, Source src, DbForeignKey fk, bool otherIsParent, HashSet<string> taken, int group)
+            {
+                var other = otherIsParent ? db.Find(fk.ParentSchema, fk.ParentTable) : db.Find(fk.ReferencedSchema, fk.ReferencedTable);
+                if (other == null) return;
+                bool showSchema = S.IncludeDefaultSchema || !string.Equals(other.Schema, db.DefaultSchema, StringComparison.OrdinalIgnoreCase) || db.IsAmbiguous(other.Name);
+                string name = (showSchema ? _e.Id(other.Schema) + "." : "") + _e.Id(other.Name);
+                string alias = AliasGenerator.Generate(other.Name, S.Aliases, taken);
+                string srcRef = _e.Id(src.RefName);
+                var parts = fk.Columns.Select(p =>
+                {
+                    string otherCol = otherIsParent ? p.Key : p.Value;
+                    string srcCol = otherIsParent ? p.Value : p.Key;
+                    string left = alias + "." + _e.Id(otherCol);
+                    string right = srcRef + "." + _e.Id(srcCol);
+                    return S.ReverseJoinCondition ? left + " = " + right : right + " = " + left;
+                });
+                string condition = string.Join(" " + _e.Kw("and") + " ", parts);
+                string insert = name + (S.Aliases.UseAsKeyword ? " " + _e.Kw("as") + " " : " ") + alias + " " + _e.Kw("on") + " " + condition;
+                _items.Add(new CompletionItem
+                {
+                    Label = insert,
+                    InsertText = insert,
+                    FilterText = other.Name,
+                    Kind = CompletionKind.Join,
+                    Group = group,
+                    Description = "join on foreign key " + fk.Name,
+                });
+            }
+
+            private static bool Same(string schema, string table, DbObject o) =>
+                string.Equals(schema, o.Schema, StringComparison.OrdinalIgnoreCase) && string.Equals(table, o.Name, StringComparison.OrdinalIgnoreCase);
+
+            private void AddJoinCondition()
+            {
+                if (_c.RightAfterOn && _c.JoinTarget != null) AddOnConditions(_c.JoinTarget, 0);
+                AddExpression(baseGroup: 1);
+            }
+
+            /// <summary>ON conditions between the joined source and each earlier one: foreign keys, then same-named key columns.</summary>
+            private void AddOnConditions(Source joined, int group)
+            {
+                var db = Db;
+                string jRef = _e.Id(joined.RefName);
+                foreach (var other in _c.Sources.Where(s => s != joined && s.StartTok < joined.StartTok))
+                {
+                    string oRef = _e.Id(other.RefName);
+                    bool any = false;
+                    if (db != null && joined.Object != null && other.Object != null)
+                    {
+                        foreach (var fk in db.ForeignKeysOf(joined.Object))
+                        {
+                            bool jParent = Same(fk.ParentSchema, fk.ParentTable, joined.Object) && Same(fk.ReferencedSchema, fk.ReferencedTable, other.Object);
+                            bool jRefd = Same(fk.ReferencedSchema, fk.ReferencedTable, joined.Object) && Same(fk.ParentSchema, fk.ParentTable, other.Object);
+                            if (jParent) any |= AddCondition(fk.Columns.Select(p => (p.Key, p.Value)), jRef, oRef, group, "foreign key " + fk.Name);
+                            if (jRefd) any |= AddCondition(fk.Columns.Select(p => (p.Value, p.Key)), jRef, oRef, group, "foreign key " + fk.Name);
+                        }
+                    }
+                    if (any) continue;
+                    // No foreign key: same-named columns where one side is a key, or named like an id.
+                    foreach (var jc in joined.Columns)
+                    {
+                        var oc = other.Columns.FirstOrDefault(x => string.Equals(x.Name, jc.Name, StringComparison.OrdinalIgnoreCase));
+                        if (oc == null) continue;
+                        bool keyish = jc.IsPrimaryKey || oc.IsPrimaryKey || jc.Name.EndsWith("id", StringComparison.OrdinalIgnoreCase) || jc.Name.EndsWith("key", StringComparison.OrdinalIgnoreCase) || jc.Name.EndsWith("code", StringComparison.OrdinalIgnoreCase);
+                        if (keyish) AddCondition(new[] { (jc.Name, oc.Name) }, jRef, oRef, group + 1, "matching column names");
+                    }
+                }
+            }
+
+            private bool AddCondition(IEnumerable<(string joinedCol, string otherCol)> pairs, string jRef, string oRef, int group, string why)
+            {
+                var parts = pairs.Select(p =>
+                {
+                    string left = jRef + "." + _e.Id(p.joinedCol);
+                    string right = oRef + "." + _e.Id(p.otherCol);
+                    return S.ReverseJoinCondition ? left + " = " + right : right + " = " + left;
+                }).ToList();
+                if (parts.Count == 0) return false;
+                string text = string.Join(" " + _e.Kw("and") + " ", parts);
+                _items.Add(new CompletionItem { Label = text, InsertText = text, FilterText = text, Kind = CompletionKind.Join, Group = group, Description = why });
+                return true;
+            }
+
+            // ------------------------------------------------------------ expressions
+
+            private void AddExpression(int baseGroup = 0)
+            {
+                if (_c.HasQualifier)
+                {
+                    AddQualifiedMembers();
+                    return;
+                }
+                if (_c.AfterOperand)
+                {
+                    AddKeywords(AfterOperandKeywords, baseGroup);
+                    return;
+                }
+                var sources = VisibleSources();
+                var nameCounts = sources.SelectMany(s => s.Columns.Select(c => c.Name)).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+                foreach (var s in sources)
+                {
+                    foreach (var col in s.Columns)
+                    {
+                        string colId = _e.Id(col.Name);
+                        bool qualify = s.Alias != null && S.QualifyColumnsWithAlias;
+                        string insert = qualify ? _e.Id(s.Alias) + "." + colId : colId;
+                        bool ambiguous = nameCounts.TryGetValue(col.Name, out int n) && n > 1;
+                        _items.Add(new CompletionItem
+                        {
+                            Label = ambiguous ? s.RefName + "." + col.Name : col.Name,
+                            FilterText = col.Name,
+                            InsertText = insert,
+                            Kind = CompletionKind.Column,
+                            Group = baseGroup,
+                            Description = col.Name + " " + (col.DataType ?? "") + (col.IsPrimaryKey ? " (PK)" : "") + "\n" + DescribeSource(s),
+                        });
+                    }
+                }
+                foreach (var s in sources)
+                {
+                    if (string.IsNullOrEmpty(s.RefName)) continue;
+                    _items.Add(new CompletionItem { Label = s.RefName, InsertText = _e.Id(s.RefName), Kind = CompletionKind.Alias, Group = baseGroup + 1, Description = DescribeSource(s) });
+                }
+                AddVariables(baseGroup + 2);
+                AddFunctions(baseGroup + 3);
+                AddKeywords(ExpressionKeywords, baseGroup + 4);
+                if (sources.Count == 0 && Db != null)
+                {
+                    // SELECT list before FROM: offer tables so "select ... from" can be typed out of order.
+                    AddSchemas(Db, baseGroup + 6);
+                }
+            }
+
+            private static string DescribeSource(Source s)
+            {
+                switch (s.Kind)
+                {
+                    case SourceKind.Derived: return "derived table " + s.RefName;
+                    case SourceKind.Cte: return "CTE " + s.Name + (s.Alias != null ? " as " + s.Alias : "");
+                    case SourceKind.Variable: return "table variable " + s.Name;
+                    case SourceKind.Temp: return "temp table " + s.Name + (s.Alias != null ? " as " + s.Alias : "");
+                    default: return (s.Object != null ? s.Object.FullName : s.Name) + (s.Alias != null ? " as " + s.Alias : "");
+                }
+            }
+
+            /// <summary>Sources of the current query plus enclosing ones (correlated subqueries).</summary>
+            private List<Source> VisibleSources()
+            {
+                var list = new List<Source>(_c.Sources);
+                foreach (var o in _c.OuterSources)
+                    if (!list.Any(x => string.Equals(x.RefName, o.RefName, StringComparison.OrdinalIgnoreCase))) list.Add(o);
+                return list;
+            }
+
+            private void AddFunctions(int group)
+            {
+                foreach (var f in Keywords.FunctionNames.Where(n => !n.StartsWith("@@", StringComparison.Ordinal) && !n.StartsWith("sp_", StringComparison.OrdinalIgnoreCase)))
+                {
+                    string name = _e.Fn(f);
+                    string insert = name;
+                    int? caretAt = null;
+                    if (S.AddParenthesesToFunctions && !Niladic.Contains(f))
+                    {
+                        insert = name + "()";
+                        if (!NoArgs.Contains(f)) caretAt = name.Length + 1;
+                    }
+                    _items.Add(new CompletionItem { Label = name, InsertText = insert, CaretOffset = caretAt, Kind = CompletionKind.BuiltinFunction, Group = group, Description = "built-in function" });
+                }
+                var db = Db;
+                if (db == null) return;
+                foreach (var o in db.Objects.Where(o => o.Kind == DbObjectKind.ScalarFunction))
+                {
+                    // Scalar UDFs always need the schema.
+                    string insert = _e.Id(o.Schema) + "." + _e.Id(o.Name);
+                    int? caretAt = null;
+                    if (S.AddParenthesesToFunctions)
+                    {
+                        if (o.Parameters.Count > 0) caretAt = insert.Length + 1;
+                        insert += "()";
+                    }
+                    _items.Add(new CompletionItem
+                    {
+                        Label = o.Schema + "." + o.Name,
+                        FilterText = o.Name,
+                        InsertText = insert,
+                        CaretOffset = caretAt,
+                        Kind = CompletionKind.ScalarFunction,
+                        Group = group,
+                        Description = Describe(o),
+                    });
+                }
+            }
+
+            /// <summary>"alias." columns, "schema." functions, "db." schemas.</summary>
+            private void AddQualifiedMembers()
+            {
+                var q = _c.Qualifier;
+                var sources = VisibleSources();
+                Source src = null;
+                if (q.Count == 1)
+                    src = sources.FirstOrDefault(s => string.Equals(s.RefName, q[0], StringComparison.OrdinalIgnoreCase));
+                if (src == null)
+                {
+                    // schema.table or db.schema.table written out in full, without an alias.
+                    string name = q[q.Count - 1];
+                    string schema = q.Count >= 2 ? q[q.Count - 2] : null;
+                    src = sources.FirstOrDefault(s => s.Alias == null && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)
+                        && (schema == null || string.Equals(s.Object?.Schema ?? s.Schema, schema, StringComparison.OrdinalIgnoreCase)));
+                }
+                if (src == null && q.Count == 1)
+                {
+                    // A table that is not in FROM yet: list its columns anyway (typing the select list first).
+                    var o = _c.ResolveObject(null, null, q[0]);
+                    if (o != null && o.IsRowset && Db?.HasSchema(q[0]) != true)
+                        src = new Source { Kind = SourceKind.Object, Name = o.Name, Object = o, Columns = o.Columns.Select(SqlContext.ToInfo).ToList() };
+                }
+                if (src != null)
+                {
+                    foreach (var col in src.Columns)
+                    {
+                        _items.Add(new CompletionItem
+                        {
+                            Label = col.Name,
+                            InsertText = _e.Id(col.Name),
+                            Kind = CompletionKind.Column,
+                            Group = 0,
+                            Description = col.Name + " " + (col.DataType ?? "") + (col.IsPrimaryKey ? " (PK)" : "") + "\n" + DescribeSource(src),
+                        });
+                    }
+                    if (src.Columns.Count > 0)
+                    {
+                        // alias.* stays available as a choice.
+                    }
+                    return;
+                }
+                // schema. -> scalar and table functions (in expressions), db. -> schemas
+                if (!ResolveObjectQualifier(out var db, out var sch, out bool databaseOnly)) return;
+                if (databaseOnly)
+                {
+                    AddSchemas(db, 0);
+                    return;
+                }
+                if (db == null || sch == null) return;
+                foreach (var o in db.Objects.Where(o => string.Equals(o.Schema, sch, StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (o.Kind != DbObjectKind.ScalarFunction && o.Kind != DbObjectKind.TableFunction && !o.IsRowset) continue;
+                    string insert = _e.Id(o.Name);
+                    int? caretAt = null;
+                    if ((o.Kind == DbObjectKind.ScalarFunction || o.Kind == DbObjectKind.TableFunction) && S.AddParenthesesToFunctions)
+                    {
+                        if (o.Parameters.Count > 0) caretAt = insert.Length + 1;
+                        insert += "()";
+                    }
+                    _items.Add(new CompletionItem
+                    {
+                        Label = o.Name,
+                        InsertText = insert,
+                        CaretOffset = caretAt,
+                        Kind = KindOf(o.Kind),
+                        Group = o.Kind == DbObjectKind.ScalarFunction ? 0 : 1,
+                        Description = Describe(o),
+                    });
+                }
+            }
+
+            // ------------------------------------------------------------ DML column lists
+
+            private void AddSetColumns()
+            {
+                if (_c.HasQualifier)
+                {
+                    AddQualifiedMembers();
+                    return;
+                }
+                var target = _c.Target;
+                if (target != null)
+                {
+                    if (target.Columns.Count == 0 && target.Object == null)
+                    {
+                        // UPDATE alias SET: the alias names a FROM source.
+                        var named = _c.Sources.FirstOrDefault(s => string.Equals(s.RefName, target.Name, StringComparison.OrdinalIgnoreCase));
+                        if (named != null) target = named;
+                    }
+                    foreach (var col in target.Columns.Where(x => !x.IsIdentity && !x.IsComputed))
+                    {
+                        _items.Add(new CompletionItem
+                        {
+                            Label = col.Name,
+                            InsertText = _e.Id(col.Name),
+                            Kind = CompletionKind.Column,
+                            Group = 0,
+                            Description = col.Name + " " + (col.DataType ?? "") + "\n" + DescribeSource(target),
+                        });
+                    }
+                }
+                AddVariables(1);
+            }
+
+            private void AddInsertColumns()
+            {
+                var target = _c.Target;
+                if (target == null) return;
+                var cols = target.Columns.Where(x => !x.IsIdentity && !x.IsComputed).ToList();
+                if (cols.Count > 1 && _c.WordIndex < 0)
+                {
+                    string all = string.Join(", ", cols.Select(x => _e.Id(x.Name)));
+                    _items.Add(new CompletionItem { Label = "(all columns)", FilterText = "*", InsertText = all, Kind = CompletionKind.Column, Group = 0, Description = all });
+                }
+                foreach (var col in cols)
+                {
+                    _items.Add(new CompletionItem
+                    {
+                        Label = col.Name,
+                        InsertText = _e.Id(col.Name),
+                        Kind = CompletionKind.Column,
+                        Group = 1,
+                        Description = col.Name + " " + (col.DataType ?? "") + (col.Nullable ? "" : " not null"),
+                    });
+                }
+            }
+
+            // ------------------------------------------------------------ EXEC
+
+            private void AddExecParameters(int group)
+            {
+                if (_c.ExecName == null) return;
+                var o = _c.ResolveObject(null, _c.ExecSchema, _c.ExecName);
+                if (o == null) return;
+                var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = _c.StatementStart; i < _c.T.Count && i < _c.StatementEnd; i++)
+                    if (_c.T[i].Kind == TokKind.Variable && i + 1 < _c.T.Count && _c.T[i + 1].Kind == TokKind.Equals && i != _c.WordIndex) used.Add(_c.T[i].Name);
+                int order = 0;
+                foreach (var p in o.Parameters)
+                {
+                    order++;
+                    if (used.Contains(p.Name)) continue;
+                    _items.Add(new CompletionItem
+                    {
+                        Order = order,
+                        Label = p.Name,
+                        InsertText = p.Name + " = ",
+                        FilterText = p.Name,
+                        Kind = CompletionKind.Parameter,
+                        Group = group,
+                        Description = p.Name + " " + p.DataType + (p.IsOutput ? " output" : "") + (p.HasDefault ? " (optional)" : ""),
+                    });
+                }
+            }
+        }
+
+        /// <summary>The database named by the last USE before the caret (outside comments and strings), or null.</summary>
+        public string DatabaseInUse(string text, int caret)
+        {
+            if (string.IsNullOrEmpty(text)) return null;
+            string db = null;
+            var tokens = Parsing.SqlScript.Lex(text.Substring(0, Math.Max(0, Math.Min(caret, text.Length))), _version);
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                if (!string.Equals(tokens[i].Text, "USE", StringComparison.OrdinalIgnoreCase)) continue;
+                int j = i + 1;
+                while (j < tokens.Count && (tokens[j].TokenType == TSqlTokenType.WhiteSpace || tokens[j].TokenType == TSqlTokenType.MultilineComment)) j++;
+                if (j >= tokens.Count) break;
+                var t = tokens[j];
+                if (t.TokenType == TSqlTokenType.Identifier || t.TokenType == TSqlTokenType.QuotedIdentifier)
+                {
+                    // Not "option (use hint ...)" or "with (use ...)": USE starts a statement.
+                    int p = i - 1;
+                    while (p >= 0 && (tokens[p].TokenType == TSqlTokenType.WhiteSpace || tokens[p].TokenType == TSqlTokenType.SingleLineComment || tokens[p].TokenType == TSqlTokenType.MultilineComment)) p--;
+                    if (p >= 0 && tokens[p].TokenType == TSqlTokenType.LeftParenthesis) continue;
+                    db = Identifiers.Unquote(t.Text);
+                }
+            }
+            return db;
+        }
+
+        // ---------------------------------------------------------------- Tab expansions
+
+        /// <summary>
+        /// Tab at the caret: "*" or "alias.*" in a select list becomes the column list, and
+        /// "alter procedure name" becomes the object's full definition. Null when neither applies.
+        /// </summary>
+        public ExpansionEdit TryExpand(string text, int caret, ICompletionMetadata metadata)
+        {
+            var c = SqlContext.Analyze(text, caret, metadata, _version);
+            if (c.Suppressed) return null;
+            return ExpandStar(c) ?? ExpandDefinition(c, metadata);
+        }
+
+        private ExpansionEdit ExpandStar(SqlContext c)
+        {
+            if (c.WordIndex >= 0 || c.Before < 0) return null;
+            var star = c.T[c.Before];
+            if (star.Kind != TokKind.Star || star.End != c.Caret) return null;
+            int i = c.Before;
+            string qualifier = null;
+            int start = star.Start;
+            if (i >= 2 && c.T[i - 1].Kind == TokKind.Dot && c.T[i - 2].IsName)
+            {
+                qualifier = c.T[i - 2].Name;
+                start = c.T[i - 2].Start;
+                // schema.table.* : take the last part.
+                if (i >= 4 && c.T[i - 3].Kind == TokKind.Dot && c.T[i - 4].IsName) start = c.T[i - 4].Start;
+                i -= 2;
+            }
+            var prev = i - 1 >= 0 ? c.T[i - 1] : null;
+            // A select-list element starts after SELECT, DISTINCT, ALL, TOP n, or a comma.
+            bool listStart = prev != null && (prev.Is("SELECT") || prev.Is("DISTINCT") || prev.Is("ALL") || prev.Kind == TokKind.Comma
+                || prev.Kind == TokKind.Number || prev.Kind == TokKind.RParen || prev.Is("PERCENT") || prev.Is("TIES"));
+            if (!listStart) return null;
+            if (prev.Kind == TokKind.Number || prev.Kind == TokKind.RParen)
+            {
+                // TOP 10 * / TOP (10) *: make sure a TOP is there.
+                int k = prev.Kind == TokKind.RParen && prev.Match >= 0 ? prev.Match - 1 : i - 2;
+                if (k < 0 || !c.T[k].Is("TOP")) return null;
+            }
+            // count(*) and the like are not select-list stars.
+            if (prev.Kind == TokKind.LParen) return null;
+
+            List<Source> sources;
+            if (qualifier != null)
+            {
+                var s = c.Sources.FirstOrDefault(x => string.Equals(x.RefName, qualifier, StringComparison.OrdinalIgnoreCase))
+                    ?? c.Sources.FirstOrDefault(x => x.Alias == null && string.Equals(x.Name, qualifier, StringComparison.OrdinalIgnoreCase));
+                if (s == null) return null;
+                sources = new List<Source> { s };
+            }
+            else
+            {
+                sources = c.Sources.Where(s => s.Kind != SourceKind.Unknown).ToList();
+            }
+            if (sources.Count == 0 || sources.Any(s => s.Columns.Count == 0)) return null;
+
+            bool many = c.Sources.Count > 1;
+            var names = new List<string>();
+            foreach (var s in sources)
+            {
+                foreach (var col in s.Columns)
+                {
+                    string id = Id(col.Name);
+                    bool qualify = qualifier != null || (s.Alias != null && _s.QualifyColumnsWithAlias) || many;
+                    names.Add(qualify && !string.IsNullOrEmpty(s.RefName) ? Id(s.RefName) + "." + id : id);
+                }
+            }
+            string list = string.Join(", ", names);
+            return new ExpansionEdit { Start = start, Length = c.Caret - start, NewText = list, Caret = start + list.Length };
+        }
+
+        private ExpansionEdit ExpandDefinition(SqlContext c, ICompletionMetadata md)
+        {
+            if (md == null) return null;
+            // ALTER [PROC|PROCEDURE|FUNCTION|VIEW|TRIGGER] [db.][schema.]name<caret>, nothing else on the line after it.
+            int last = c.WordIndex >= 0 ? c.WordIndex : c.Before;
+            if (last < 0 || !c.T[last].IsName || c.T[last].End != c.Caret) return null;
+            int k = last;
+            var parts = new List<string> { c.T[k].Name };
+            while (k >= 2 && c.T[k - 1].Kind == TokKind.Dot && c.T[k - 2].IsName)
+            {
+                parts.Insert(0, c.T[k - 2].Name);
+                k -= 2;
+            }
+            if (parts.Count > 3 || k < 2) return null;
+            var kind = c.T[k - 1];
+            var alter = c.T[k - 2];
+            if (!(kind.Is("PROC") || kind.Is("PROCEDURE") || kind.Is("FUNCTION") || kind.Is("VIEW") || kind.Is("TRIGGER"))) return null;
+            if (!alter.Is("ALTER")) return null;
+            if (k - 3 >= 0 && !IsLineBreakBetween(c.Text, c.T[k - 3].End, alter.Start) && c.T[k - 3].Kind != TokKind.Semicolon) return null;
+            if (last + 1 < c.T.Count && !IsLineBreakBetween(c.Text, c.T[last].End, c.T[last + 1].Start)) return null;
+
+            string name = parts[parts.Count - 1];
+            string schema = parts.Count >= 2 ? parts[parts.Count - 2] : null;
+            string database = parts.Count >= 3 ? parts[0] : md.Current?.Name;
+            if (schema == null)
+            {
+                var o = c.ResolveObject(parts.Count >= 3 ? parts[0] : null, null, name);
+                schema = o?.Schema;
+            }
+            string definition = md.GetDefinition(database, schema ?? md.Current?.DefaultSchema ?? "dbo", name);
+            if (string.IsNullOrWhiteSpace(definition)) return null;
+
+            string alterWord = alter.Text;
+            string body = ToAlter(definition, alterWord, _version);
+            if (body == null) return null;
+            string eol = c.Text.Contains("\r\n") || !c.Text.Contains("\n") ? "\r\n" : "\n";
+            body = NormalizeNewlines(body, eol);
+            return new ExpansionEdit { Start = alter.Start, Length = c.Caret - alter.Start, NewText = body, Caret = alter.Start + body.Length };
+        }
+
+        private static bool IsLineBreakBetween(string text, int from, int to)
+        {
+            for (int i = Math.Max(0, from); i < to && i < text.Length; i++)
+                if (text[i] == '\n' || text[i] == '\r') return true;
+            return false;
+        }
+
+        /// <summary>Turns a stored "CREATE [OR ALTER] ..." definition into "ALTER ..."; keeps everything else as written.</summary>
+        public static string ToAlter(string definition, string alterWord, int version)
+        {
+            if (definition == null) return null;
+            var tokens = Parsing.SqlScript.Lex(definition, version);
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                var t = tokens[i];
+                if (t.TokenType == TSqlTokenType.WhiteSpace
+                    || t.TokenType == TSqlTokenType.SingleLineComment
+                    || t.TokenType == TSqlTokenType.MultilineComment) continue;
+                if (!string.Equals(t.Text, "CREATE", StringComparison.OrdinalIgnoreCase)) return null;
+                int end = t.Offset + t.Text.Length;
+                // CREATE OR ALTER: drop the "OR ALTER".
+                int j = i + 1;
+                while (j < tokens.Count && tokens[j].TokenType == TSqlTokenType.WhiteSpace) j++;
+                if (j < tokens.Count && string.Equals(tokens[j].Text, "OR", StringComparison.OrdinalIgnoreCase))
+                {
+                    int m = j + 1;
+                    while (m < tokens.Count && tokens[m].TokenType == TSqlTokenType.WhiteSpace) m++;
+                    if (m < tokens.Count && string.Equals(tokens[m].Text, "ALTER", StringComparison.OrdinalIgnoreCase)) end = tokens[m].Offset + tokens[m].Text.Length;
+                }
+                string head = definition.Substring(0, t.Offset);
+                string tail = definition.Substring(end);
+                // Leading blank lines in sys.sql_modules come from how the object was scripted; drop them.
+                head = head.TrimStart('\r', '\n', ' ', '\t');
+                return (head + alterWord + tail).TrimEnd();
+            }
+            return null;
+        }
+
+        private static string NormalizeNewlines(string s, string eol)
+        {
+            s = s.Replace("\r\n", "\n").Replace("\r", "\n");
+            return eol == "\n" ? s : s.Replace("\n", eol);
+        }
+    }
+}

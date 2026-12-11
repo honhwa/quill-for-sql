@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using Microsoft.Data.SqlClient;
 using Quill.Core;
+using Quill.Core.Completion;
 using Quill.Core.Json;
 using Quill.Core.Settings;
 
@@ -23,6 +25,10 @@ Usage:
                                         List destructive statements (execution warnings)
   quill import-devart <profile.xml> [--name <name>] [--out <file.json>]
                                         Convert a dbForge SQL Complete profile to a Quill profile
+  quill complete [file] --server <s> --database <d> [--at <offset>] [--top <n>]
+                                        Print the completion list at the caret ('|' in the text marks it,
+                                        or --at), then the Tab expansion there, using live metadata
+      --user <login> --password <pw>    SQL login (default: Windows authentication)
   quill profile                         Print the active profile as JSON
   quill settings-dir                    Print the settings directory
 
@@ -49,6 +55,7 @@ Common options:
                     case "format": return Format(opts);
                     case "check": return Check(opts);
                     case "import-devart": return ImportDevart(opts);
+                    case "complete": return Complete(opts);
                     case "profile":
                         Console.WriteLine(JsonBinder.Write(LoadEngine(opts).Profile));
                         return 0;
@@ -134,6 +141,101 @@ Common options:
             var b = new byte[3];
             using (var f = File.OpenRead(file))
                 return f.Read(b, 0, 3) == 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF;
+        }
+
+        private static int Complete(Options o)
+        {
+            var engine = LoadEngine(o);
+            string file = o.Positional.Count > 0 ? o.Positional[0] : "-";
+            string text = file == "-" ? Console.In.ReadToEnd() : File.ReadAllText(file);
+            int caret;
+            if (o.Has("at")) caret = int.Parse(o.Get("at"));
+            else
+            {
+                caret = text.IndexOf('|');
+                if (caret < 0) caret = text.Length;
+                else text = text.Remove(caret, 1);
+            }
+
+            ICompletionMetadata md = null;
+            if (o.Has("server"))
+            {
+                var live = new LiveMetadata(o.Get("server"), o.Get("database") ?? "master", o.Get("user"), o.Get("password"));
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var model = live.Current;
+                Console.WriteLine($"-- metadata: {model.Name}, {model.Objects.Count} objects, {model.Objects.Sum(x => x.Columns.Count)} columns, {model.ForeignKeys.Count} foreign keys, loaded in {sw.ElapsedMilliseconds} ms");
+                md = live;
+            }
+
+            var sw2 = System.Diagnostics.Stopwatch.StartNew();
+            var list = engine.Complete(text, caret, md);
+            long ms = sw2.ElapsedMilliseconds;
+            int top = o.Has("top") ? int.Parse(o.Get("top")) : 40;
+            var sorted = CompletionMatcher.FilterAndSort(list.Items, list.Prefix.TrimStart('['), engine.Settings.Completion);
+            Console.WriteLine($"-- context: {list.Context}; prefix '{list.Prefix}'; replace [{list.ReplaceStart}+{list.ReplaceLength}]; {list.Items.Count} items ({sorted.Count} matching) in {ms} ms");
+            foreach (var i in sorted.Take(top))
+                Console.WriteLine($"{i.Kind,-15} {i.Label,-40} => {i.InsertText.Replace("\n", "\\n")}{(i.CaretOffset != null ? "  (caret " + i.CaretOffset + ")" : "")}");
+            var edit = engine.ExpandAtCaret(text, caret, md);
+            if (edit != null)
+            {
+                Console.WriteLine($"-- Tab expands [{edit.Start}+{edit.Length}] to:");
+                Console.WriteLine(edit.NewText);
+            }
+            return 0;
+        }
+
+        /// <summary>Completion metadata read straight from a server (the CLI's stand-in for the SSMS cache).</summary>
+        private sealed class LiveMetadata : ICompletionMetadata
+        {
+            private readonly string _server, _database, _user, _password;
+            private readonly Dictionary<string, DatabaseModel> _models = new Dictionary<string, DatabaseModel>(StringComparer.OrdinalIgnoreCase);
+            private List<string> _names;
+
+            public LiveMetadata(string server, string database, string user, string password)
+            {
+                _server = server;
+                _database = database;
+                _user = user;
+                _password = password;
+            }
+
+            private SqlConnection Open(string database)
+            {
+                var b = new SqlConnectionStringBuilder { DataSource = _server, InitialCatalog = database, TrustServerCertificate = true, ApplicationName = "Quill CLI" };
+                if (string.IsNullOrEmpty(_user)) b.IntegratedSecurity = true;
+                else
+                {
+                    b.UserID = _user;
+                    b.Password = _password ?? "";
+                }
+                var c = new SqlConnection(b.ConnectionString);
+                c.Open();
+                return c;
+            }
+
+            public DatabaseModel Current => GetDatabase(_database);
+
+            public DatabaseModel GetDatabase(string name)
+            {
+                if (_models.TryGetValue(name, out var m)) return m;
+                using (var c = Open(name)) m = MetadataLoader.Load(c, name);
+                return _models[name] = m;
+            }
+
+            public IReadOnlyList<string> DatabaseNames
+            {
+                get
+                {
+                    if (_names == null)
+                        using (var c = Open("master")) _names = MetadataLoader.LoadDatabaseNames(c);
+                    return _names;
+                }
+            }
+
+            public string GetDefinition(string database, string schema, string name)
+            {
+                using (var c = Open(database ?? _database)) return MetadataLoader.LoadDefinition(c, schema, name);
+            }
         }
 
         private static int Check(Options o)

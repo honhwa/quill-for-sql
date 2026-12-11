@@ -406,5 +406,11 @@ namespace Quill.Core.Formatting
         public static bool IsNonReserved(string word) => word != null && NonReserved.Contains(word);
         public static bool IsBuiltinFunction(string name) => name != null && BuiltinFunctions.Contains(name);
         public static bool IsBuiltinType(string name) => name != null && BuiltinTypes.Contains(name);
+
+        /// <summary>Non-reserved keywords and built-in type names (bracketed by the "if keyword" completion rule).</summary>
+        public static bool IsKeywordLike(string word) => IsNonReserved(word) || IsBuiltinType(word);
+
+        public static IEnumerable<string> FunctionNames => BuiltinFunctions;
+        public static IEnumerable<string> TypeNames => BuiltinTypes;
     }
 }

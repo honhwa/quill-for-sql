@@ -27,8 +27,14 @@ in `tests/golden/private/` (git-ignored) must come back unchanged from Quill.
 
 | Feature | Status |
 | --- | --- |
-| Completion (objects, columns, keywords, snippets) and database metadata | Not started |
-| Alias generation on commit | Not started (settings exist) |
+| Completion: tables, views, procedures, functions, columns (through aliases, CTEs, derived tables, #temp, @table), schemas, databases, variables, EXEC parameters, keywords | Done in Core (tests + `quill complete` against a live server); SSMS host written, **not yet run inside SSMS** |
+| JOIN suggestions from foreign keys (after JOIN, and after ON), reverse-order setting | Done (same status) |
+| Alias generation on commit (initials, ignored prefixes, custom rules, AS, bracketed keywords) | Done (same status) |
+| Tab: `*` / `alias.*` to the column list | Done (same status) |
+| Tab: `alter procedure name` (also function, view, trigger) to the stored definition | Done (same status) |
+| Database metadata cache (background load, refresh on schema change, Refresh Suggestions command) | Done in SSMS; VS Code not started |
+| Snippets, parameter info, highlight occurrences | Not started |
+| Completion in VS Code / ADS | Not started (Core API is host-neutral) |
 | Execution warnings (DELETE/UPDATE without WHERE, TRUNCATE, DROP) per environment | Analyzer done in Core and in `quill check`; SSMS dialog not started |
 | Tab colors per environment | Not started (settings exist) |
 | Notifications for long-running queries | Not started (settings exist) |

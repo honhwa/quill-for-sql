@@ -39,11 +39,29 @@ namespace Quill.Ssms.Interop
         public const uint OpenSettings = 0x0200;
         public const uint OpenProfile = 0x0201;
         public const uint ReloadSettings = 0x0202;
+        public const uint RefreshSuggestions = 0x0203;
     }
 
     internal static class Std2KCmd
     {
         public const uint TypeChar = 1;      // ECMD_TYPECHAR
+        public const uint Backspace = 2;
+        public const uint Return = 3;
+        public const uint Tab = 4;
+        public const uint Delete = 6;
+        public const uint Left = 7;
+        public const uint Right = 9;
+        public const uint Up = 11;
+        public const uint Down = 13;
+        public const uint Home = 15;
+        public const uint End = 17;
+        public const uint Bol = 19;
+        public const uint Eol = 23;
+        public const uint PageUp = 27;
+        public const uint PageDown = 29;
+        public const uint Cancel = 103;      // Esc
+        public const uint CompleteWord = 107;   // Ctrl+Space (verified against SSMS 19's VSConstants)
+        public const uint ShowMemberList = 108; // Ctrl+J
         public const uint Paste = 60;        // ECMD_PASTE
         public const uint FormatSelection = 112; // ECMD_FORMATSELECTION
         public const uint FormatDocument = 143;  // ECMD_FORMATDOCUMENT

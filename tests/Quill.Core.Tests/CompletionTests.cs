@@ -1,0 +1,468 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Quill.Core.Completion;
+using Quill.Core.Settings;
+using Xunit;
+
+namespace Quill.Core.Tests
+{
+    public class CompletionTests
+    {
+        private static readonly CompletionSettings Settings = new CompletionSettings();
+        private static readonly CompletionEngine Engine = new CompletionEngine(Settings, new FormatProfile(), 170);
+
+        private const string ProcDefinition =
+            "\r\n-- gets one customer\r\nCREATE PROCEDURE dbo.uspGetCustomer\r\n    @CustomerID int,\r\n    @Verbose bit = 0\r\nAS\r\nBEGIN\r\n    SELECT * FROM Sales.Customer WHERE CustomerID = @CustomerID;\r\nEND\r\n";
+
+        private static DbColumn Col(string name, string type, bool pk = false, bool identity = false, bool computed = false, bool nullable = false) =>
+            new DbColumn { Name = name, DataType = type, IsPrimaryKey = pk, IsIdentity = identity, IsComputed = computed, Nullable = nullable };
+
+        private static DbObject Table(string schema, string name, params DbColumn[] cols) =>
+            new DbObject { Schema = schema, Name = name, Kind = DbObjectKind.Table, Columns = cols.ToList() };
+
+        private static DbForeignKey Fk(string name, string ps, string pt, string rs, string rt, params (string p, string r)[] cols) => new DbForeignKey
+        {
+            Name = name,
+            ParentSchema = ps,
+            ParentTable = pt,
+            ReferencedSchema = rs,
+            ReferencedTable = rt,
+            Columns = cols.Select(c => new KeyValuePair<string, string>(c.p, c.r)).ToList(),
+        };
+
+        private static StaticMetadata Metadata()
+        {
+            var db = new DatabaseModel
+            {
+                Name = "Shop",
+                DefaultSchema = "dbo",
+                Objects =
+                {
+                    Table("Sales", "Customer",
+                        Col("CustomerID", "int", pk: true, identity: true),
+                        Col("PersonID", "int", nullable: true),
+                        Col("TerritoryID", "int", nullable: true),
+                        Col("AccountNumber", "varchar(10)", computed: true)),
+                    Table("Sales", "SalesOrderHeader",
+                        Col("SalesOrderID", "int", pk: true, identity: true),
+                        Col("OrderDate", "datetime"),
+                        Col("CustomerID", "int"),
+                        Col("TotalDue", "money"),
+                        Col("Status", "tinyint")),
+                    Table("Sales", "SalesOrderDetail",
+                        Col("SalesOrderID", "int", pk: true),
+                        Col("SalesOrderDetailID", "int", pk: true),
+                        Col("ProductID", "int"),
+                        Col("OrderQty", "smallint")),
+                    Table("Production", "Product",
+                        Col("ProductID", "int", pk: true),
+                        Col("Name", "nvarchar(50)")),
+                    Table("dbo", "Order", Col("OrderID", "int", pk: true), Col("CustomerID", "int")),
+                    Table("dbo", "Order_Number", Col("Id", "int", pk: true)),
+                    Table("dbo", "tblCustomerNote", Col("NoteID", "int", pk: true), Col("CustomerID", "int"), Col("Note", "nvarchar(max)")),
+                    new DbObject { Schema = "dbo", Name = "vCustomerOrders", Kind = DbObjectKind.View, Columns = { Col("CustomerID", "int"), Col("OrderCount", "int") } },
+                    new DbObject
+                    {
+                        Schema = "dbo", Name = "uspGetCustomer", Kind = DbObjectKind.Procedure,
+                        Parameters = { new DbParameter { Name = "@CustomerID", DataType = "int" }, new DbParameter { Name = "@Verbose", DataType = "bit", HasDefault = true } },
+                    },
+                    new DbObject
+                    {
+                        Schema = "dbo", Name = "ufnGetTotal", Kind = DbObjectKind.ScalarFunction, ReturnType = "money",
+                        Parameters = { new DbParameter { Name = "@CustomerID", DataType = "int" } },
+                    },
+                    new DbObject
+                    {
+                        Schema = "dbo", Name = "tvfOrders", Kind = DbObjectKind.TableFunction,
+                        Parameters = { new DbParameter { Name = "@CustomerID", DataType = "int" } },
+                        Columns = { Col("SalesOrderID", "int"), Col("TotalDue", "money") },
+                    },
+                },
+                ForeignKeys =
+                {
+                    Fk("FK_SalesOrderHeader_Customer", "Sales", "SalesOrderHeader", "Sales", "Customer", ("CustomerID", "CustomerID")),
+                    Fk("FK_SalesOrderDetail_SalesOrderHeader", "Sales", "SalesOrderDetail", "Sales", "SalesOrderHeader", ("SalesOrderID", "SalesOrderID")),
+                    Fk("FK_SalesOrderDetail_Product", "Sales", "SalesOrderDetail", "Production", "Product", ("ProductID", "ProductID")),
+                },
+            };
+            return new StaticMetadata(db).WithDefinition("dbo", "uspGetCustomer", ProcDefinition);
+        }
+
+        private static readonly StaticMetadata Md = Metadata();
+
+        /// <summary>Completes at the '|' in the text.</summary>
+        private static CompletionList At(string textWithCaret)
+        {
+            int caret = textWithCaret.IndexOf('|');
+            Assert.True(caret >= 0, "no caret marker");
+            return Engine.Complete(textWithCaret.Remove(caret, 1), caret, Md);
+        }
+
+        private static string Expand(string textWithCaret)
+        {
+            int caret = textWithCaret.IndexOf('|');
+            string text = textWithCaret.Remove(caret, 1);
+            var edit = Engine.TryExpand(text, caret, Md);
+            if (edit == null) return null;
+            return text.Substring(0, edit.Start) + edit.NewText + text.Substring(edit.Start + edit.Length);
+        }
+
+        private static List<string> Inserts(CompletionList list) => list.Items.Select(i => i.InsertText).ToList();
+
+        private static List<string> Labels(CompletionList list) => list.Items.Select(i => i.Label).ToList();
+
+        // ---------------------------------------------------------------- tables and aliases
+
+        [Fact]
+        public void From_ListsTablesWithGeneratedAlias()
+        {
+            var list = At("select * from |");
+            Assert.Contains("Sales.SalesOrderHeader as soh", Inserts(list));
+            Assert.Contains("vCustomerOrders as co", Inserts(list));
+            Assert.Contains("[Order] as o", Inserts(list));
+            Assert.Contains("Sales", Labels(list));
+            Assert.DoesNotContain(list.Items, i => i.Kind == CompletionKind.Procedure);
+        }
+
+        [Fact]
+        public void From_SchemaQualifierListsOnlyThatSchema()
+        {
+            var list = At("select * from Sales.|");
+            Assert.Contains("Customer as c", Inserts(list));
+            Assert.DoesNotContain(list.Items, i => i.Label == "Product");
+        }
+
+        [Fact]
+        public void From_AliasAvoidsOnesAlreadyUsed()
+        {
+            var list = At("select * from Sales.Customer as c join |");
+            Assert.Contains("Sales.Customer as c1", Inserts(list));
+            var list2 = At("select * from dbo.Order_Number as x, Sales.Customer as c, |");
+            Assert.Contains("tblCustomerNote as cn", Inserts(list2));
+        }
+
+        [Fact]
+        public void Alias_Rules()
+        {
+            var s = new AliasSettings();
+            Assert.Equal("soh", AliasGenerator.Generate("SalesOrderHeader", s, null));
+            Assert.Equal("cn", AliasGenerator.Generate("tblCustomerNote", s, null));
+            Assert.Equal("co", AliasGenerator.Generate("vCustomerOrders", s, null));
+            Assert.Equal("v", AliasGenerator.Generate("Vendor", s, null));
+            Assert.Equal("c1", AliasGenerator.Generate("Customer", s, new[] { "c" }));
+            Assert.Equal("[on]", AliasGenerator.Generate("Order_Number", s, null));
+            Assert.Equal("pc", AliasGenerator.Generate("ProductCategory", new AliasSettings { Rules = { new AliasRule { Mask = "Product*", Alias = "pc" } } }, null));
+        }
+
+        // ---------------------------------------------------------------- joins
+
+        [Fact]
+        public void Join_SuggestsForeignKeyTables_JoinedColumnFirst()
+        {
+            var list = At("select * from Sales.SalesOrderHeader as soh join |");
+            var inserts = Inserts(list);
+            Assert.Contains("Sales.Customer as c on c.CustomerID = soh.CustomerID", inserts);
+            Assert.Contains("Sales.SalesOrderDetail as sod on sod.SalesOrderID = soh.SalesOrderID", inserts);
+            Assert.Equal(CompletionKind.Join, list.Items[0].Kind);
+        }
+
+        [Fact]
+        public void On_SuggestsForeignKeyCondition()
+        {
+            var list = At("select * from Sales.SalesOrderHeader as soh join Sales.Customer as c on |");
+            Assert.Equal("c.CustomerID = soh.CustomerID", list.Items[0].InsertText);
+        }
+
+        [Fact]
+        public void On_ReverseOffPutsEarlierTableFirst()
+        {
+            var engine = new CompletionEngine(new CompletionSettings { ReverseJoinCondition = false }, new FormatProfile(), 170);
+            string text = "select * from Sales.SalesOrderHeader as soh join Sales.Customer as c on ";
+            var list = engine.Complete(text, text.Length, Md);
+            Assert.Equal("soh.CustomerID = c.CustomerID", list.Items[0].InsertText);
+        }
+
+        [Fact]
+        public void On_WithoutForeignKeyMatchesKeyColumnNames()
+        {
+            var list = At("select * from Sales.Customer as c join tblCustomerNote as cn on |");
+            Assert.Contains("cn.CustomerID = c.CustomerID", Inserts(list));
+        }
+
+        // ---------------------------------------------------------------- columns
+
+        [Fact]
+        public void Columns_ThroughAlias()
+        {
+            var list = At("select soh.| from Sales.SalesOrderHeader as soh");
+            Assert.Equal(new[] { "SalesOrderID", "OrderDate", "CustomerID", "TotalDue", "Status" }, Labels(list));
+        }
+
+        [Fact]
+        public void Columns_UnqualifiedAreInsertedWithAlias()
+        {
+            var list = At("select | from Sales.SalesOrderHeader as soh join Sales.Customer as c on c.CustomerID = soh.CustomerID");
+            Assert.Contains("soh.OrderDate", Inserts(list));
+            Assert.Contains("c.PersonID", Inserts(list));
+            // CustomerID exists in both: labels say which.
+            Assert.Contains("soh.CustomerID", Labels(list));
+            Assert.Contains("c.CustomerID", Labels(list));
+        }
+
+        [Fact]
+        public void Columns_InWhereAfterAnd()
+        {
+            var list = At("select * from Sales.Customer c where c.CustomerID = 1 and |");
+            Assert.Contains("c.TerritoryID", Inserts(list));
+        }
+
+        [Fact]
+        public void Columns_TableNameAsQualifierWithoutAlias()
+        {
+            var list = At("select Customer.| from Sales.Customer");
+            Assert.Contains("PersonID", Labels(list));
+        }
+
+        [Fact]
+        public void Columns_SecondQueryOfUnion()
+        {
+            var list = At("select c.CustomerID from Sales.Customer c union all select p.| from Production.Product p");
+            Assert.Equal(new[] { "ProductID", "Name" }, Labels(list));
+        }
+
+        [Fact]
+        public void Columns_Cte()
+        {
+            var list = At("with totals as (select CustomerID, Total = sum(TotalDue) from Sales.SalesOrderHeader group by CustomerID)\nselect t.| from totals t");
+            Assert.Equal(new[] { "CustomerID", "Total" }, Labels(list));
+        }
+
+        [Fact]
+        public void Columns_DerivedTable()
+        {
+            var list = At("select d.| from (select soh.CustomerID, sum(soh.TotalDue) as Total from Sales.SalesOrderHeader soh group by soh.CustomerID) d");
+            Assert.Equal(new[] { "CustomerID", "Total" }, Labels(list));
+        }
+
+        [Fact]
+        public void Columns_TempTableAndTableVariable()
+        {
+            var list = At("create table #work (Id int, Amount money);\nselect w.| from #work w");
+            Assert.Equal(new[] { "Id", "Amount" }, Labels(list));
+            var list2 = At("declare @ids table (Id int primary key, Name varchar(20));\nselect i.| from @ids i");
+            Assert.Equal(new[] { "Id", "Name" }, Labels(list2));
+        }
+
+        [Fact]
+        public void Columns_SelectIntoTempTable()
+        {
+            var list = At("select c.CustomerID, c.PersonID into #c from Sales.Customer c;\nselect x.| from #c x");
+            Assert.Equal(new[] { "CustomerID", "PersonID" }, Labels(list));
+        }
+
+        [Fact]
+        public void Columns_CorrelatedSubquerySeesOuterAlias()
+        {
+            var list = At("select * from Sales.Customer c where exists (select 1 from Sales.SalesOrderHeader soh where soh.CustomerID = c.|)");
+            Assert.Contains("CustomerID", Labels(list));
+            var list2 = At("select * from Sales.Customer c where exists (select 1 from Sales.SalesOrderHeader soh where |)");
+            Assert.Contains("c.PersonID", Inserts(list2));
+            Assert.Contains("soh.TotalDue", Inserts(list2));
+        }
+
+        [Fact]
+        public void Columns_UpdateSet()
+        {
+            var list = At("update Sales.Customer set |");
+            Assert.Equal(new[] { "PersonID", "TerritoryID" }, Labels(list).Where(l => !l.StartsWith("@")).ToArray());
+            var list2 = At("update c set | from Sales.Customer c");
+            Assert.Contains("PersonID", Labels(list2));
+        }
+
+        [Fact]
+        public void Columns_InsertList()
+        {
+            var list = At("insert into Sales.SalesOrderHeader (|");
+            Assert.Equal("(all columns)", list.Items[0].Label);
+            Assert.Equal("OrderDate, CustomerID, TotalDue, Status", list.Items[0].InsertText);
+        }
+
+        [Fact]
+        public void Columns_StatementAfterAnother()
+        {
+            var list = At("select 1\nselect c.| from Sales.Customer c");
+            Assert.Contains("PersonID", Labels(list));
+            var list2 = At("select * from Production.Product p\nselect | from Sales.Customer c");
+            Assert.Contains("c.PersonID", Inserts(list2));
+            Assert.DoesNotContain("p.Name", Inserts(list2));
+        }
+
+        [Fact]
+        public void Columns_InsideIfBlock()
+        {
+            var list = At("if exists (select 1 from Sales.Customer)\nbegin\n\tselect c.| from Sales.Customer c\nend");
+            Assert.Contains("PersonID", Labels(list));
+        }
+
+        // ---------------------------------------------------------------- other lists
+
+        [Fact]
+        public void Exec_ListsProceduresThenParameters()
+        {
+            var list = At("exec |");
+            Assert.Contains("uspGetCustomer", Labels(list));
+            var list2 = At("exec dbo.uspGetCustomer @CustomerID = 1, |");
+            Assert.Equal(new[] { "@Verbose" }, list2.Items.Where(i => i.Kind == CompletionKind.Parameter).Select(i => i.Label).ToArray());
+        }
+
+        [Fact]
+        public void Exec_ParametersKeepDeclaredOrder()
+        {
+            var list = At("exec dbo.uspGetCustomer |");
+            var sorted = CompletionMatcher.FilterAndSort(list.Items, "", Settings);
+            Assert.Equal(new[] { "@CustomerID", "@Verbose" }, sorted.Where(i => i.Kind == CompletionKind.Parameter).Select(i => i.Label).ToArray());
+        }
+
+        [Fact]
+        public void UseStatementSwitchesDatabase()
+        {
+            Assert.Equal("Shop", Engine.DatabaseInUse("use master\ngo\nuse [Shop];\nselect ", 30));
+            Assert.Null(Engine.DatabaseInUse("-- use master\nselect 1", 20));
+            Assert.Equal("master", Engine.DatabaseInUse("use master\nselect * from t option (use hint ('x'))", 50));
+        }
+
+        [Fact]
+        public void Alter_ListsProcedures()
+        {
+            var list = At("alter procedure |");
+            Assert.Contains("uspGetCustomer", Labels(list));
+            Assert.True(list.Items.First(i => i.Label == "uspGetCustomer").ExpandsDefinition);
+            Assert.DoesNotContain(list.Items, i => i.Kind == CompletionKind.Table);
+        }
+
+        [Fact]
+        public void Functions_ScalarUdfIsSchemaQualified()
+        {
+            var list = At("select | from Sales.Customer c");
+            var f = list.Items.First(i => i.Label == "dbo.ufnGetTotal");
+            Assert.Equal("dbo.ufnGetTotal()", f.InsertText);
+            Assert.Equal("dbo.ufnGetTotal(".Length, f.CaretOffset);
+            Assert.Equal("getdate()", list.Items.First(i => i.Label == "getdate").InsertText);
+        }
+
+        [Fact]
+        public void StatementStart_Keywords()
+        {
+            var list = At("sel|");
+            Assert.Contains("select", Labels(list));
+        }
+
+        [Fact]
+        public void NothingInCommentsOrStrings()
+        {
+            Assert.True(At("-- select * from |").IsEmpty);
+            Assert.True(At("select 'abc |' from Sales.Customer").IsEmpty);
+            Assert.True(At("/* from | */").IsEmpty);
+        }
+
+        [Fact]
+        public void Variables()
+        {
+            var list = At("declare @count int, @name varchar(10);\nselect @|");
+            Assert.Equal(new[] { "@count", "@name" }, Labels(list));
+        }
+
+        // ---------------------------------------------------------------- Tab expansions
+
+        [Fact]
+        public void Star_SingleTableWithAlias()
+        {
+            Assert.Equal(
+                "select c.CustomerID, c.PersonID, c.TerritoryID, c.AccountNumber from Sales.Customer as c",
+                Expand("select *| from Sales.Customer as c"));
+        }
+
+        [Fact]
+        public void Star_NoAlias()
+        {
+            Assert.Equal("select ProductID, Name from Production.Product", Expand("select *| from Production.Product"));
+        }
+
+        [Fact]
+        public void Star_Qualified()
+        {
+            Assert.Equal(
+                "select p.ProductID, p.Name, c.CustomerID from Production.Product p cross join Sales.Customer c",
+                Expand("select p.*|, c.CustomerID from Production.Product p cross join Sales.Customer c"));
+        }
+
+        [Fact]
+        public void Star_NotInCount()
+        {
+            Assert.Null(Expand("select count(*|) from Sales.Customer c"));
+        }
+
+        [Fact]
+        public void Star_TopAndMultipleLines()
+        {
+            Assert.Equal(
+                "select top 10 p.ProductID, p.Name\nfrom Production.Product p",
+                Expand("select top 10 *|\nfrom Production.Product p"));
+        }
+
+        [Fact]
+        public void Alter_FillsDefinition()
+        {
+            string result = Expand("alter procedure dbo.uspGetCustomer|");
+            Assert.Equal(
+                "-- gets one customer\r\nalter PROCEDURE dbo.uspGetCustomer\r\n    @CustomerID int,\r\n    @Verbose bit = 0\r\nAS\r\nBEGIN\r\n    SELECT * FROM Sales.Customer WHERE CustomerID = @CustomerID;\r\nEND",
+                result);
+        }
+
+        [Fact]
+        public void Alter_WithoutSchemaAndAfterOtherStatements()
+        {
+            string result = Expand("use Shop\ngo\nalter proc uspGetCustomer|\n");
+            Assert.StartsWith("use Shop\ngo\n-- gets one customer\nalter PROCEDURE dbo.uspGetCustomer\n", result);
+        }
+
+        [Fact]
+        public void Alter_NotWhenBodyFollows()
+        {
+            Assert.Null(Expand("alter procedure dbo.uspGetCustomer| @x int as select 1"));
+        }
+
+        [Fact]
+        public void ToAlter_CreateOrAlter()
+        {
+            Assert.Equal("ALTER VIEW v AS SELECT 1", CompletionEngine.ToAlter("CREATE OR ALTER VIEW v AS SELECT 1", "ALTER", 170));
+        }
+
+        // ---------------------------------------------------------------- matching
+
+        [Fact]
+        public void Matcher_Scores()
+        {
+            Assert.Equal(0, CompletionMatcher.Score("Customer", "customer"));
+            Assert.Equal(1, CompletionMatcher.Score("CustomerID", "cust"));
+            Assert.Equal(2, CompletionMatcher.Score("SalesOrderHeader", "soh"));
+            Assert.Equal(2, CompletionMatcher.Score("SalesOrderHeader", "SalOH"));
+            Assert.Equal(3, CompletionMatcher.Score("SalesOrderHeader", "Order"));
+            Assert.Equal(4, CompletionMatcher.Score("SalesOrderHeader", "rder"));
+            Assert.Equal(-1, CompletionMatcher.Score("SalesOrderHeader", "xyz"));
+        }
+
+        [Fact]
+        public void Matcher_PrefixBeatsCamelCase()
+        {
+            var items = new[]
+            {
+                new CompletionItem { Label = "SalesOrderHeader" },
+                new CompletionItem { Label = "Sohns" },
+            };
+            var sorted = CompletionMatcher.FilterAndSort(items, "soh", Settings);
+            Assert.Equal("Sohns", sorted[0].Label);
+        }
+    }
+}

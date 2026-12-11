@@ -138,7 +138,7 @@ namespace Quill.Ssms
             return true;
         }
 
-        private static ITextUndoHistory GetUndoHistory(ITextBuffer buffer)
+        internal static ITextUndoHistory GetUndoHistory(ITextBuffer buffer)
         {
             try
             {
