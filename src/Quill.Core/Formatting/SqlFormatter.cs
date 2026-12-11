@@ -223,6 +223,8 @@ namespace Quill.Core.Formatting
             var top = batch.Statements;
             if (top.Count == 0) return null;
             var tokens = batch.Tokens;
+            var cache = new Dictionary<TSqlStatement, List<IList<TSqlStatement>>>();
+            List<PathStep> PathAt(IList<TSqlStatement> list, IList<TSqlParserToken> toks, int offset) => FindPath(list, toks, offset, cache);
 
             if (s == e)
             {
@@ -275,7 +277,8 @@ namespace Quill.Core.Formatting
             public int Index;
         }
 
-        private static List<PathStep> PathAt(IList<TSqlStatement> top, IList<TSqlParserToken> tokens, int offset)
+        private static List<PathStep> FindPath(IList<TSqlStatement> top, IList<TSqlParserToken> tokens, int offset,
+            Dictionary<TSqlStatement, List<IList<TSqlStatement>>> cache)
         {
             var path = new List<PathStep>();
             var lists = new List<IList<TSqlStatement>> { top };
@@ -297,7 +300,8 @@ namespace Quill.Core.Formatting
                 }
                 if (hit == null) return path;
                 path.Add(hit.Value);
-                lists = ChildLists(hit.Value.List[hit.Value.Index]);
+                var parent = hit.Value.List[hit.Value.Index];
+                if (!cache.TryGetValue(parent, out lists)) cache[parent] = lists = ChildLists(parent);
                 if (lists.Count == 0) return path;
             }
         }

@@ -101,11 +101,9 @@ namespace Quill.Core.Formatting.Layout
                         break;
                     case FillContinuation fc:
                         {
-                            // Keep the separator flat only if it and the next item fit on this line.
-                            var pair = new ConcatDoc();
-                            pair.Parts.Add(fc.Separator);
-                            pair.Parts.Add(fc.Rest.Items[0]);
-                            bool fits = FitsFlat(pair, _text.RightMargin - CurrentColumn);
+                            // Keep the separator flat only if it and the next item's first line fit on this line.
+                            var sep = Flatten(fc.Separator);
+                            bool fits = sep != null && CurrentColumn + sep.Text.Length + FirstLineWidth(fc.Rest.Items[0]) <= _text.RightMargin;
                             stack.Add(new Cmd(cmd.Indent, Mode.Break, fc.Rest));
                             stack.Add(new Cmd(cmd.Indent, fits ? Mode.Flat : Mode.Break, fc.Separator));
                             break;
@@ -138,9 +136,10 @@ namespace Quill.Core.Formatting.Layout
                 return;
             }
 
-            // Render the first item now, then decide the separator before the next one.
+            // Render the first item now, then decide the separator before the next one. Items keep the
+            // enclosing (broken) mode: line breaks inside an item are layout decisions, not wrap points.
             var first = f.Items[0];
-            var firstMode = FitsFlat(first, _text.RightMargin - CurrentColumn) ? Mode.Flat : Mode.Break;
+            var firstMode = cmd.Mode;
             if (f.Items.Count > 1)
             {
                 var rest = new FillDoc();
@@ -295,6 +294,40 @@ namespace Quill.Core.Formatting.Layout
             }
             ft.Text = sb.ToString();
             return ft;
+        }
+
+        /// <summary>Width of a doc up to its first line break when rendered broken.</summary>
+        private static int FirstLineWidth(Doc doc)
+        {
+            int width = 0;
+            var stack = new Stack<Doc>();
+            stack.Push(doc);
+            while (stack.Count > 0)
+            {
+                var d = stack.Pop();
+                switch (d)
+                {
+                    case TextDoc t:
+                        int nl = t.Text.IndexOf('\n');
+                        if (nl >= 0) return width + nl;
+                        width += t.Text.Length;
+                        if (t.EndsLine) return width;
+                        break;
+                    case ConcatDoc c:
+                        for (int i = c.Parts.Count - 1; i >= 0; i--) stack.Push(c.Parts[i]);
+                        break;
+                    case IndentDoc ind: stack.Push(ind.Content); break;
+                    case GroupDoc g: stack.Push(g.Content); break;
+                    case IfBreakDoc ib: stack.Push(ib.Broken); break;
+                    case LineDoc _: return width;
+                    case FillDoc f:
+                        if (f.Items.Count > 0) stack.Push(f.Items[0]);
+                        break;
+                    default:
+                        return width;
+                }
+            }
+            return width;
         }
 
         private bool FitsFlat(Doc doc, int width)

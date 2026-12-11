@@ -4,4 +4,7 @@
     <Project Path="src/Quill.Core/Quill.Core.csproj" />
     <Project Path="src/Quill.LanguageServer/Quill.LanguageServer.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Quill.Core.Tests/Quill.Core.Tests.csproj" />
+  </Folder>
 </Solution>
