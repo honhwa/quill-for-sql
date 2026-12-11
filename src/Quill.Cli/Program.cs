@@ -6,6 +6,7 @@ using System.Text;
 using Microsoft.Data.SqlClient;
 using Quill.Core;
 using Quill.Core.Completion;
+using Quill.Core.Crud;
 using Quill.Core.Json;
 using Quill.Core.Settings;
 
@@ -29,6 +30,10 @@ Usage:
                                         Print the completion list at the caret ('|' in the text marks it,
                                         or --at), then the Tab expansion there, using live metadata
       --user <login> --password <pw>    SQL login (default: Windows authentication)
+  quill crud <schema.table> --server <s> --database <d>
+                                        Print the CRUD procedures for a table (settings.crud), formatted
+      --user <login> --password <pw>    SQL login (default: Windows authentication)
+  quill crud --templates                Print the built-in CRUD templates (a starting point for crud.*.template)
   quill profile                         Print the active profile as JSON
   quill settings-dir                    Print the settings directory
 
@@ -56,6 +61,7 @@ Common options:
                     case "check": return Check(opts);
                     case "import-devart": return ImportDevart(opts);
                     case "complete": return Complete(opts);
+                    case "crud": return Crud(opts);
                     case "profile":
                         Console.WriteLine(JsonBinder.Write(LoadEngine(opts).Profile));
                         return 0;
@@ -184,6 +190,34 @@ Common options:
             return 0;
         }
 
+        private static int Crud(Options o)
+        {
+            if (o.Has("templates"))
+            {
+                foreach (var op in new[] { CrudOperation.Select, CrudOperation.Insert, CrudOperation.Update, CrudOperation.Delete })
+                    Console.WriteLine($"-- crud.{op.ToString().ToLowerInvariant()}.template\n{CrudTemplates.For(op, null)}");
+                return 0;
+            }
+            if (o.Positional.Count == 0) throw new ArgumentException("crud needs a table name (schema.table)");
+            if (!o.Has("server")) throw new ArgumentException("crud needs --server (and --database)");
+            var engine = LoadEngine(o);
+            var name = CrudTarget.Parse(o.Positional[0]) ?? throw new ArgumentException("not a table name: " + o.Positional[0]);
+            var database = o.Get("database") ?? "master";
+            var md = new LiveMetadata(o.Get("server"), database, o.Get("user"), o.Get("password"));
+            var table = CrudTarget.Resolve(md, name, out string error, out _);
+            if (table == null)
+            {
+                Console.Error.WriteLine("quill: " + error);
+                return 1;
+            }
+            var result = engine.GenerateCrud(table, string.IsNullOrEmpty(name.Database) ? database : name.Database);
+            Console.Error.WriteLine("-- " + result.Message);
+            foreach (var d in result.Diagnostics) Console.Error.WriteLine("  " + d);
+            if (!result.Success) return 1;
+            Console.Out.Write(result.Script);
+            return result.Diagnostics.Count > 0 ? 1 : 0;
+        }
+
         /// <summary>Completion metadata read straight from a server (the CLI's stand-in for the SSMS cache).</summary>
         private sealed class LiveMetadata : ICompletionMetadata
         {
@@ -283,7 +317,7 @@ Common options:
             private readonly Dictionary<string, string> _named = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             public List<string> Positional { get; } = new List<string>();
 
-            private static readonly HashSet<string> Flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "write", "check", "defaults" };
+            private static readonly HashSet<string> Flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "write", "check", "defaults", "templates" };
 
             public static Options Parse(string[] args)
             {

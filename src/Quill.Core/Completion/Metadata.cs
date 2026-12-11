@@ -26,6 +26,8 @@ namespace Quill.Core.Completion
         public bool IsIdentity { get; set; }
         public bool IsComputed { get; set; }
         public bool IsPrimaryKey { get; set; }
+        /// <summary>Has a default constraint (tables only; table types and views leave it false).</summary>
+        public bool HasDefault { get; set; }
         public override string ToString() => Name + " " + DataType;
     }
 

@@ -102,7 +102,7 @@ namespace Quill.Ssms.CodeCompletion
             }
         }
 
-        private static Type ServiceCacheType()
+        internal static Type ServiceCacheType()
         {
             if (_serviceCache != null || _searched) return _serviceCache;
             var asm = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "SqlPackageBase");

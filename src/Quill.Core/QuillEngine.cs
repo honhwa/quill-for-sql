@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Quill.Core.Analysis;
 using Quill.Core.Completion;
+using Quill.Core.Crud;
 using Quill.Core.Formatting;
 using Quill.Core.Settings;
 
@@ -121,6 +122,22 @@ namespace Quill.Core
             catch (Exception)
             {
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// Generate CRUD Procedures for a table (settings.crud), formatted with the active profile. A non-empty
+        /// <paramref name="database"/> adds a USE at the top. Never throws.
+        /// </summary>
+        public CrudResult GenerateCrud(DbObject table, string database = null)
+        {
+            try
+            {
+                return new CrudGenerator(Settings.Crud, Settings.Completion.Bracketing).Generate(table, database, FormatDocument);
+            }
+            catch (Exception ex)
+            {
+                return CrudResult.Failed("Quill CRUD generation error: " + ex.Message);
             }
         }
 

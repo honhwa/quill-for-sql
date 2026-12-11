@@ -23,7 +23,7 @@ select o.object_id, s.name, o.name, o.type
 from sys.objects o
 join sys.schemas s on s.schema_id = o.schema_id
 where o.is_ms_shipped = 0 and o.type in ('U', 'V', 'P', 'PC', 'FN', 'FS', 'IF', 'TF', 'FT', 'SN', 'TR', 'TA');
-select c.object_id, c.name, type_name(c.user_type_id), c.max_length, c.precision, c.scale, c.is_nullable, c.is_identity, c.is_computed
+select c.object_id, c.name, type_name(c.user_type_id), c.max_length, c.precision, c.scale, c.is_nullable, c.is_identity, c.is_computed, c.default_object_id
 from sys.columns c
 join sys.objects o on o.object_id = c.object_id
 where o.is_ms_shipped = 0 and o.type in ('U', 'V', 'IF', 'TF', 'FT')
@@ -96,7 +96,9 @@ order by tt.type_table_object_id, c.column_id;";
                     while (r.Read())
                     {
                         if (!byId.TryGetValue(r.GetInt32(0), out var o)) continue;
-                        o.Columns.Add(ReadColumn(r, 1));
+                        var column = ReadColumn(r, 1);
+                        column.HasDefault = ToInt(r.GetValue(9)) != 0;
+                        o.Columns.Add(column);
                     }
 
                     r.NextResult();

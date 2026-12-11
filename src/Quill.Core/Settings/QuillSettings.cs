@@ -19,6 +19,7 @@ namespace Quill.Core.Settings
         public CaptionSettings Caption { get; set; } = new CaptionSettings();
         public ResultGridSettings ResultGrid { get; set; } = new ResultGridSettings();
         public CsvExportSettings CsvExport { get; set; } = new CsvExportSettings();
+        public CrudSettings Crud { get; set; } = new CrudSettings();
     }
 
     public enum SyntaxErrorBehavior
