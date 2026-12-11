@@ -250,7 +250,7 @@ namespace Quill.Core.Settings
         public BraceListOptions ColumnList { get; set; } = new BraceListOptions
         {
             BreakAfterOpenBrace = false, BreakBeforeCloseBrace = false, IndentList = Indent.Off,
-            SpaceBeforeList = true, Stack = StackMode.SingleLine,
+            SpaceBeforeList = true, Stack = StackMode.None,
         };
     }
 
@@ -331,7 +331,18 @@ namespace Quill.Core.Settings
     public sealed class DmlFromOptions
     {
         public bool UseSameAsSelect { get; set; } = true;
-        public FromOptions From { get; set; } = new FromOptions();
+        /// <summary>Used when UseSameAsSelect is off.</summary>
+        public FromOptions From { get; set; } = Compact();
+
+        /// <summary>Ian's DML FROM: keyword on its own line, list on the same line, ON on its own line.</summary>
+        public static FromOptions Compact(bool indentKeyword = false)
+        {
+            var f = new FromOptions { BreakAfter = false, IndentBody = Indent.Off, Stack = StackMode.None, IndentKeyword = new Indent(indentKeyword) };
+            f.Joins.BreakBeforeOn = true;
+            f.Joins.IndentOnKeyword = Indent.On;
+            f.Joins.Wrap = WrapCondition.Before(false);
+            return f;
+        }
     }
 
     public sealed class UpdateOptions
@@ -351,7 +362,7 @@ namespace Quill.Core.Settings
         public Indent IndentFromKeyword { get; set; } = Indent.Off;
         public bool BreakBeforeTable { get; set; }
         public Indent IndentTable { get; set; } = Indent.Off;
-        public DmlFromOptions From { get; set; } = new DmlFromOptions();
+        public DmlFromOptions From { get; set; } = new DmlFromOptions { UseSameAsSelect = false, From = DmlFromOptions.Compact(indentKeyword: true) };
         public ConditionClauseOptions Where { get; set; } = new ConditionClauseOptions { BreakAfter = true, IndentBody = Indent.On, Wrap = WrapCondition.Before(false) };
         public OutputOptions Output { get; set; } = new OutputOptions();
         public ClauseOptions Option { get; set; } = new ClauseOptions();
@@ -359,12 +370,12 @@ namespace Quill.Core.Settings
 
     public sealed class MergeOptions
     {
-        public bool BreakBeforeInto { get; set; }
+        public bool BreakBeforeInto { get; set; } = true;
         public bool BreakBeforeTable { get; set; }
-        public ClauseOptions Using { get; set; } = new ClauseOptions { BreakBefore = true };
-        public ConditionClauseOptions On { get; set; } = new ConditionClauseOptions { BreakBefore = true, Wrap = WrapCondition.Before(false), IndentKeyword = Indent.On };
-        public ConditionClauseOptions When { get; set; } = new ConditionClauseOptions { BreakBefore = true, Wrap = WrapCondition.Before(false) };
-        public ClauseOptions Then { get; set; } = new ClauseOptions { BreakBefore = false, BreakAfter = true, IndentBody = Indent.On };
+        public ClauseOptions Using { get; set; } = new ClauseOptions { BreakBefore = false };
+        public ConditionClauseOptions On { get; set; } = new ConditionClauseOptions { BreakBefore = true, Wrap = WrapCondition.Before(false), IndentBody = Indent.On };
+        public ConditionClauseOptions When { get; set; } = new ConditionClauseOptions { BreakBefore = true, Wrap = WrapCondition.Before(false), IndentBody = Indent.On };
+        public ClauseOptions Then { get; set; } = new ClauseOptions { BreakBefore = true, BreakAfter = false, IndentKeyword = Indent.On, IndentBody = Indent.On };
         /// <summary>Format UPDATE SET / INSERT inside WHEN branches with the UPDATE / INSERT groups.</summary>
         public bool UseUpdateAndInsertFormatting { get; set; } = true;
         public OutputOptions Output { get; set; } = new OutputOptions { Stack = StackMode.Simple };

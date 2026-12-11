@@ -8,3 +8,7 @@ dist/
 *.vsix
 hosts/vscode/server/
 artifacts/
+
+# SQL Complete reference output of private (work) code - never commit
+tests/golden/private/
+.claude/

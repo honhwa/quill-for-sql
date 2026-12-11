@@ -111,7 +111,8 @@ namespace Quill.Core
             if (diagnostics == null || diagnostics.Count == 0) return null;
             var first = diagnostics[0];
             var more = diagnostics.Count > 1 ? $" (+{diagnostics.Count - 1} more)" : "";
-            return $"Syntax error at line {first.Line}, column {first.Column}: {first.Message}{more}";
+            var prefix = first.Message.StartsWith("Formatter self-check") ? "" : "Syntax error ";
+            return $"{prefix}at line {first.Line}, column {first.Column}: {first.Message}{more}";
         }
     }
 
