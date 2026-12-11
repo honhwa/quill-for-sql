@@ -146,7 +146,13 @@ namespace Quill.Core.Settings
     {
         public bool LongQueryEnabled { get; set; } = true;
         public int LongQuerySeconds { get; set; } = 10;
+        /// <summary>
+        /// Show the long-query notification even when SSMS and the query's window are in front. Off: only when
+        /// you have switched to another application or another query window while it ran.
+        /// </summary>
+        public bool LongQueryAlways { get; set; }
         public bool OpenTransactionReminder { get; set; } = true;
+        /// <summary>Seconds a notification stays on screen; 0 keeps it until it is clicked or closed.</summary>
         public int DurationSeconds { get; set; } = 7;
     }
 

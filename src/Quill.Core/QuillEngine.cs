@@ -95,6 +95,10 @@ namespace Quill.Core
         public EnvironmentDefinition ResolveEnvironment(string server, string database) =>
             EnvironmentResolver.Resolve(Settings, server, database);
 
+        /// <summary>Transactions a script opens (BEGIN TRAN) and leaves open, for the open transaction reminder.</summary>
+        public OpenTransactionInfo FindOpenTransactions(string sql) =>
+            OpenTransactionAnalyzer.Analyze(sql ?? "", Settings.Formatting.SqlVersion);
+
         /// <summary>The completion list at the caret. Never throws; an analysis error gives an empty list.</summary>
         public CompletionList Complete(string text, int caret, ICompletionMetadata metadata)
         {
