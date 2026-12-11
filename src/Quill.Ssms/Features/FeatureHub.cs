@@ -1,0 +1,48 @@
+using System;
+using Microsoft.VisualStudio.Text.Editor;
+using Microsoft.VisualStudio.TextManager.Interop;
+
+namespace Quill.Ssms.Features
+{
+    /// <summary>
+    /// Where the editor features start. QuillPackage is only loaded when a Quill menu command runs, so
+    /// anything that must run from the start hangs off the MEF text view listener instead:
+    /// - <see cref="StartGlobal"/> runs once, when the first SQL editor opens;
+    /// - <see cref="AttachView"/> runs for every SQL editor, after Quill's command filter is in its chain.
+    /// Each feature is isolated: one that throws is logged and the others still start.
+    /// </summary>
+    internal static class FeatureHub
+    {
+        private static bool _started;
+
+        public static void StartGlobal()
+        {
+            if (_started) return;
+            _started = true;
+            Run("execution monitor", Execution.ExecutionFeature.Start);
+            Run("execution history", History.HistoryFeature.Start);
+            Run("window captions and tab colors", Chrome.ChromeFeature.Start);
+            Run("result grid", ResultGrid.ResultGridFeature.Start);
+        }
+
+        public static void AttachView(IWpfTextView view, IVsTextView adapter, string file, SqlCommandFilter filter)
+        {
+            Run("parameter info", () => SignatureHelp.SignatureHelpFeature.Attach(view, filter));
+            Run("keyword case while typing", () => TypingCase.TypingCaseFeature.Attach(view, filter));
+            Run("execution monitor (view)", () => Execution.ExecutionFeature.AttachView(view, adapter, file, filter));
+            Run("window captions and tab colors (view)", () => Chrome.ChromeFeature.AttachView(view, adapter, file));
+        }
+
+        private static void Run(string name, Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("feature start: " + name, ex);
+            }
+        }
+    }
+}

@@ -37,6 +37,9 @@
       <Group guid="guidQuillCmdSet" id="grpQuillFormat" priority="0x0100">
         <Parent guid="guidQuillCmdSet" id="menuQuill" />
       </Group>
+      <Group guid="guidQuillCmdSet" id="grpQuillTools" priority="0x0150">
+        <Parent guid="guidQuillCmdSet" id="menuQuill" />
+      </Group>
       <Group guid="guidQuillCmdSet" id="grpQuillSettings" priority="0x0200">
         <Parent guid="guidQuillCmdSet" id="menuQuill" />
       </Group>
@@ -65,6 +68,38 @@
           <ButtonText>Format Current S&amp;tatement</ButtonText>
           <CanonicalName>.Quill.FormatCurrentStatement</CanonicalName>
           <LocCanonicalName>.Quill.FormatCurrentStatement</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidExecutionHistory" priority="0x0100" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Strings>
+          <ButtonText>Execution &amp;History...</ButtonText>
+          <CanonicalName>.Quill.ExecutionHistory</CanonicalName>
+          <LocCanonicalName>.Quill.ExecutionHistory</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidGenerateCrud" priority="0x0200" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Strings>
+          <ButtonText>Generate &amp;CRUD Procedures</ButtonText>
+          <CanonicalName>.Quill.GenerateCrud</CanonicalName>
+          <LocCanonicalName>.Quill.GenerateCrud</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidOpenSnippets" priority="0x0300" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Strings>
+          <ButtonText>Edit S&amp;nippets</ButtonText>
+          <CanonicalName>.Quill.EditSnippets</CanonicalName>
+          <LocCanonicalName>.Quill.EditSnippets</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidCopyResultsAsCsv" priority="0x0400" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Strings>
+          <ButtonText>Copy Results as CS&amp;V</ButtonText>
+          <CanonicalName>.Quill.CopyResultsAsCsv</CanonicalName>
+          <LocCanonicalName>.Quill.CopyResultsAsCsv</LocCanonicalName>
         </Strings>
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidOpenSettings" priority="0x0100" type="Button">
@@ -124,6 +159,7 @@
       <IDSymbol name="grpSqlEditorContextQuill" value="0x1101" />
       <IDSymbol name="grpQuillFormat" value="0x1102" />
       <IDSymbol name="grpQuillSettings" value="0x1103" />
+      <IDSymbol name="grpQuillTools" value="0x1104" />
       <IDSymbol name="cmdidFormatDocument" value="0x0100" />
       <IDSymbol name="cmdidFormatSelection" value="0x0101" />
       <IDSymbol name="cmdidFormatStatement" value="0x0102" />
@@ -131,6 +167,10 @@
       <IDSymbol name="cmdidOpenProfile" value="0x0201" />
       <IDSymbol name="cmdidReloadSettings" value="0x0202" />
       <IDSymbol name="cmdidRefreshSuggestions" value="0x0203" />
+      <IDSymbol name="cmdidExecutionHistory" value="0x0204" />
+      <IDSymbol name="cmdidGenerateCrud" value="0x0205" />
+      <IDSymbol name="cmdidOpenSnippets" value="0x0206" />
+      <IDSymbol name="cmdidCopyResultsAsCsv" value="0x0207" />
     </GuidSymbol>
 
     <!-- SSMS: context menu of the SQL query editor window. -->

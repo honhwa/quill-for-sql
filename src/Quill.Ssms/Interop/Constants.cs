@@ -40,6 +40,11 @@ namespace Quill.Ssms.Interop
         public const uint OpenProfile = 0x0201;
         public const uint ReloadSettings = 0x0202;
         public const uint RefreshSuggestions = 0x0203;
+        // Feature commands (Features/*): each handled by its feature's *Commands class.
+        public const uint ExecutionHistory = 0x0204;
+        public const uint GenerateCrud = 0x0205;
+        public const uint OpenSnippets = 0x0206;
+        public const uint CopyResultsAsCsv = 0x0207;
     }
 
     internal static class Std2KCmd
@@ -60,6 +65,7 @@ namespace Quill.Ssms.Interop
         public const uint PageUp = 27;
         public const uint PageDown = 29;
         public const uint Cancel = 103;      // Esc
+        public const uint ParamInfo = 104;   // Ctrl+Shift+Space (ECMD_PARAMINFO)
         public const uint CompleteWord = 107;   // Ctrl+Space (verified against SSMS 19's VSConstants)
         public const uint ShowMemberList = 108; // Ctrl+J
         public const uint Paste = 60;        // ECMD_PASTE

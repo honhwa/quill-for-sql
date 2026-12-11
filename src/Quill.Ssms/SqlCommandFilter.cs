@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Microsoft.VisualStudio.OLE.Interop;
 using Microsoft.VisualStudio.Text;
@@ -17,7 +18,7 @@ namespace Quill.Ssms
     /// - ';' typed (formatting.formatOnSemicolon) and Paste (formatting.formatOnPaste) run first, then the
     ///   statement / pasted span is formatted.
     /// - Completion keys (typing, Tab, Enter, Esc, arrows, Ctrl+Space, Ctrl+J) go to the view's
-    ///   <see cref="CompletionController"/> first.
+    ///   <see cref="CompletionController"/> first, then to the feature handlers (<see cref="AddHandler"/>).
     /// - Everything else goes to the next target. Nothing is ever thrown out of here.
     /// </summary>
     [ComVisible(true)]
@@ -25,6 +26,7 @@ namespace Quill.Ssms
     {
         private readonly IWpfTextView _view;
         private readonly CompletionController _completion;
+        private readonly List<IViewCommandHandler> _handlers = new List<IViewCommandHandler>();
 
         public SqlCommandFilter(IWpfTextView view, string file, CompletionController completion)
         {
@@ -41,10 +43,26 @@ namespace Quill.Ssms
 
         internal ITextView View => _view;
 
+        internal IWpfTextView WpfView => _view;
+
+        /// <summary>The view's completion controller, or null when completion could not start.</summary>
+        internal CompletionController Completion => _completion;
+
+        /// <summary>
+        /// Adds a feature's command handler (parameter info, keyword case, ...). Handlers see commands after
+        /// completion has had its turn, in the order they were added.
+        /// </summary>
+        internal void AddHandler(IViewCommandHandler handler)
+        {
+            if (handler != null) _handlers.Add(handler);
+        }
+
         public int QueryStatus(ref Guid pguidCmdGroup, uint cCmds, OLECMD[] prgCmds, IntPtr pCmdText)
         {
             try
             {
+                if (prgCmds != null && _handlers.Count > 0 && HandlersQueryStatus(pguidCmdGroup, cCmds, prgCmds))
+                    return HResult.S_OK;
                 if (pguidCmdGroup == Guids.VSStd2K && prgCmds != null && CompletionOn && IsCompletionCommand(prgCmds, cCmds))
                 {
                     // Ctrl+Space / Ctrl+J are Quill's when completion is on (SSMS's own list stays out of the way).
@@ -85,6 +103,8 @@ namespace Quill.Ssms
                         if (_completion.TryHandle(nCmdID, () => NextExec(ref group, nCmdID, nCmdexecopt, pvaIn, pvaOut), out int handled))
                             return handled;
                     }
+                    if (nCmdID != Std2KCmd.TypeChar && HandlersExec(pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut, out int byHandler))
+                        return byHandler;
                     switch (nCmdID)
                     {
                         case Std2KCmd.FormatDocument:
@@ -116,6 +136,7 @@ namespace Quill.Ssms
                                     Log.Error("completion after typing", ex);
                                 }
                             }
+                            if (hr >= 0) HandlersAfterTypeChar(ch);
                             return hr;
                         }
 
@@ -125,7 +146,11 @@ namespace Quill.Ssms
                             break;
                     }
                 }
-                else if (pguidCmdGroup == Guids.VSStd97 && nCmdID == Std97Cmd.Paste)
+                else if (HandlersExec(pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut, out int otherHandled))
+                {
+                    return otherHandled;
+                }
+                if (pguidCmdGroup == Guids.VSStd97 && nCmdID == Std97Cmd.Paste)
                 {
                     if (QuillHost.Engine.Settings.Formatting.FormatOnPaste)
                         return ExecThenFormat(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut, pasted: true);
@@ -223,6 +248,66 @@ namespace Quill.Ssms
         }
 
         private bool CompletionOn => _completion != null && _completion.Enabled;
+
+        // ---------------------------------------------------------------- feature handlers
+
+        private bool HandlersExec(Guid group, uint id, uint opt, IntPtr pvaIn, IntPtr pvaOut, out int hr)
+        {
+            hr = HResult.S_OK;
+            foreach (var h in _handlers)
+            {
+                try
+                {
+                    var g = group;
+                    if (h.TryExec(group, id, pvaIn, () => NextExec(ref g, id, opt, pvaIn, pvaOut), out hr)) return true;
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"{h.GetType().Name}.TryExec {group}:{id}", ex);
+                }
+            }
+            return false;
+        }
+
+        private void HandlersAfterTypeChar(char ch)
+        {
+            foreach (var h in _handlers)
+            {
+                try
+                {
+                    h.AfterTypeChar(ch);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"{h.GetType().Name}.AfterTypeChar", ex);
+                }
+            }
+        }
+
+        /// <summary>True when every command asked about was answered by a handler.</summary>
+        private bool HandlersQueryStatus(Guid group, uint count, OLECMD[] cmds)
+        {
+            bool all = true;
+            bool any = false;
+            for (int i = 0; i < count && i < cmds.Length; i++)
+            {
+                bool answered = false;
+                foreach (var h in _handlers)
+                {
+                    try
+                    {
+                        if (h.QueryStatus(group, ref cmds[i])) { answered = true; break; }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error($"{h.GetType().Name}.QueryStatus", ex);
+                    }
+                }
+                any |= answered;
+                all &= answered;
+            }
+            return any && all;
+        }
 
         private static bool IsCompletionCommand(OLECMD[] cmds, uint count)
         {

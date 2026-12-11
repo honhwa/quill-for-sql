@@ -121,6 +121,8 @@ namespace Quill.Ssms
             }
             filter.Next = next;
             view.Properties.AddProperty(typeof(SqlCommandFilter), filter);
+            Features.FeatureHub.StartGlobal();
+            Features.FeatureHub.AttachView(view, adapter, file, filter);
 
             EventHandler onClosed = null;
             onClosed = (s, e) =>

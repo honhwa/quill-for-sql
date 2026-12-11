@@ -111,6 +111,18 @@ namespace Quill.Ssms
                         QuillHost.SetStatus("Quill: suggestions will reload from the database on next use");
                         Log.Write("Completion: metadata cache cleared (Refresh Suggestions)");
                         break;
+                    case QuillCmd.ExecutionHistory:
+                        Features.History.HistoryCommands.ShowHistory();
+                        break;
+                    case QuillCmd.GenerateCrud:
+                        Features.Crud.CrudCommands.Generate();
+                        break;
+                    case QuillCmd.OpenSnippets:
+                        Features.Snippets.SnippetCommands.OpenSnippets();
+                        break;
+                    case QuillCmd.CopyResultsAsCsv:
+                        Features.ResultGrid.ResultGridCommands.CopyAsCsv();
+                        break;
                 }
             }
             catch (Exception ex)
@@ -124,7 +136,8 @@ namespace Quill.Ssms
         private static bool IsQuillCommand(uint id) =>
             id == QuillCmd.FormatDocument || id == QuillCmd.FormatSelection || id == QuillCmd.FormatStatement ||
             id == QuillCmd.OpenSettings || id == QuillCmd.OpenProfile || id == QuillCmd.ReloadSettings ||
-            id == QuillCmd.RefreshSuggestions;
+            id == QuillCmd.RefreshSuggestions || id == QuillCmd.ExecutionHistory || id == QuillCmd.GenerateCrud ||
+            id == QuillCmd.OpenSnippets || id == QuillCmd.CopyResultsAsCsv;
 
         /// <summary>
         /// Runs Edit.FormatDocument / Edit.FormatSelection on the active editor through its command chain, exactly
@@ -167,7 +180,7 @@ namespace Quill.Ssms
             EditorFormatter.FormatStatement(filter.View, filter.File);
         }
 
-        private static IVsTextView GetActiveTextView()
+        internal static IVsTextView GetActiveTextView()
         {
             var textManager = QuillHost.Services?.Get<IVsTextManager>(typeof(SVsTextManager));
             if (textManager == null) return null;
@@ -176,7 +189,7 @@ namespace Quill.Ssms
             return null;
         }
 
-        private static SqlCommandFilter GetFilter(IVsTextView adapter)
+        internal static SqlCommandFilter GetFilter(IVsTextView adapter)
         {
             if (adapter == null) return null;
             IWpfTextView view = null;
@@ -213,7 +226,7 @@ namespace Quill.Ssms
             return path;
         }
 
-        private static void OpenDocument(string path)
+        internal static void OpenDocument(string path)
         {
             var openDocument = QuillHost.Services?.Get<IVsUIShellOpenDocument>(typeof(SVsUIShellOpenDocument));
             if (openDocument != null)
