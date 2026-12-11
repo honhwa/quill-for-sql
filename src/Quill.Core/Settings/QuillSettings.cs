@@ -172,6 +172,8 @@ namespace Quill.Core.Settings
     {
         public SummaryPanelVisibility SummaryPanel { get; set; } = SummaryPanelVisibility.Always;
         public int DecimalPlaces { get; set; } = 2;
+        /// <summary>Most cells read for the summary; a bigger selection shows the aggregates of its first N cells.</summary>
+        public int MaxSummaryCells { get; set; } = 100000;
     }
 
     public sealed class CsvExportSettings
