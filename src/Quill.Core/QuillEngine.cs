@@ -21,7 +21,7 @@ namespace Quill.Core
             Settings = settings ?? new QuillSettings();
             Profile = profile ?? new FormatProfile();
             _formatter = new SqlFormatter(Profile, Settings.Formatting);
-            _completion = new CompletionEngine(Settings.Completion, Profile, Settings.Formatting.SqlVersion);
+            _completion = new CompletionEngine(Settings.Completion, Profile, Settings.Formatting.SqlVersion, Settings.Formatting);
         }
 
         public QuillSettings Settings { get; }

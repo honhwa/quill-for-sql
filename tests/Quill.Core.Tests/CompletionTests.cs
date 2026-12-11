@@ -449,6 +449,40 @@ namespace Quill.Core.Tests
             Assert.Equal("select\r\n    ProductID,\r\n    Name\r\nfrom Production.Product", result);
         }
 
+        private static readonly CompletionEngine Formatting =
+            new CompletionEngine(Settings, new FormatProfile(), 170, new FormattingSettings());
+
+        private static (string text, int caret) ExpandFormatted(string textWithCaret)
+        {
+            int caret = textWithCaret.IndexOf('|');
+            string text = textWithCaret.Remove(caret, 1);
+            var edit = Formatting.TryExpand(text, caret, Md);
+            Assert.NotNull(edit);
+            return (text.Substring(0, edit.Start) + edit.NewText + text.Substring(edit.Start + edit.Length), edit.Caret);
+        }
+
+        [Fact]
+        public void Star_FormatsTheStatementWithTheProfile()
+        {
+            var (text, caret) = ExpandFormatted("select *| from Sales.Customer c\r\n");
+            Assert.Equal("select\r\n\tc.CustomerID\r\n\t,c.PersonID\r\n\t,c.TerritoryID\r\n\t,c.AccountNumber\r\nfrom\r\n\tSales.Customer c\r\n", text);
+            Assert.Equal(text.IndexOf("c.AccountNumber") + "c.AccountNumber".Length, caret);
+        }
+
+        [Fact]
+        public void Star_FormatsOnlyItsOwnStatement()
+        {
+            var (text, _) = ExpandFormatted("select   1\n\nselect p.*| from Production.Product p\n\nselect   2\n");
+            Assert.Equal("select   1\n\nselect\n\tp.ProductID\n\t,p.Name\nfrom\n\tProduction.Product p\n\nselect   2\n", text);
+        }
+
+        [Fact]
+        public void Star_UnfinishedStatementFallsBackToStacking()
+        {
+            var (text, _) = ExpandFormatted("select *| from Production.Product p where");
+            Assert.Equal("select\r\n\tp.ProductID\r\n\t,p.Name\r\nfrom Production.Product p where", text);
+        }
+
         [Fact]
         public void Alter_FillsDefinition()
         {

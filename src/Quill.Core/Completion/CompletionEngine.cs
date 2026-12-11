@@ -91,12 +91,19 @@ namespace Quill.Core.Completion
         private readonly CompletionSettings _s;
         private readonly FormatProfile _profile;
         private readonly int _version;
+        private readonly SqlFormatter _formatter;
 
-        public CompletionEngine(CompletionSettings settings, FormatProfile profile, int sqlVersion)
+        /// <param name="formatting">
+        /// When given, a Tab expansion of "*" is laid out by formatting the statement it is in, so the column
+        /// list follows the profile exactly. Without it (or when the statement does not parse yet) the columns
+        /// are stacked one per line using the profile's list settings.
+        /// </param>
+        public CompletionEngine(CompletionSettings settings, FormatProfile profile, int sqlVersion, FormattingSettings formatting = null)
         {
             _s = settings ?? new CompletionSettings();
             _profile = profile ?? new FormatProfile();
             _version = sqlVersion <= 0 ? 170 : sqlVersion;
+            if (formatting != null) _formatter = new SqlFormatter(_profile, formatting);
         }
 
         private static readonly string[] StatementKeywords =
@@ -1005,7 +1012,47 @@ namespace Quill.Core.Completion
                     names.Add(qualify && !string.IsNullOrEmpty(s.RefName) ? Id(s.RefName) + "." + id : id);
                 }
             }
-            return StackColumns(c, start, prev, names);
+            string single = string.Join(", ", names);
+            var plain = new ExpansionEdit { Start = start, Length = c.Caret - start, NewText = single, Caret = start + single.Length };
+            return FormatExpanded(c.Text, plain) ?? StackColumns(c, start, prev, names);
+        }
+
+        /// <summary>
+        /// Applies an expansion, then formats the statement around it with the profile. The result is one
+        /// edit covering only what changed. Null when the statement cannot be formatted (it does not parse
+        /// yet, or there is no formatter), so the caller can fall back to its own layout.
+        /// </summary>
+        private ExpansionEdit FormatExpanded(string text, ExpansionEdit edit)
+        {
+            if (_formatter == null) return null;
+            string expanded = text.Substring(0, edit.Start) + edit.NewText + text.Substring(edit.Start + edit.Length);
+            FormatResult r;
+            try
+            {
+                r = _formatter.FormatRange(expanded, edit.Caret, edit.Caret, quiet: true);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            if (r == null || !r.Success) return null;
+            if (!r.Changed && _formatter.FindStatementAt(expanded, edit.Caret) == null) return null;
+            string result = r.ApplyTo(expanded);
+            int caret = Math.Max(0, Math.Min(result.Length, r.MapOffset(edit.Caret)));
+
+            // One edit spanning only the changed part, so undo and the editor's change tracking stay small.
+            int prefix = 0;
+            int max = Math.Min(text.Length, result.Length);
+            while (prefix < max && text[prefix] == result[prefix]) prefix++;
+            int suffix = 0;
+            while (suffix < max - prefix && text[text.Length - 1 - suffix] == result[result.Length - 1 - suffix]) suffix++;
+            return new ExpansionEdit
+            {
+                Start = prefix,
+                Length = text.Length - prefix - suffix,
+                NewText = result.Substring(prefix, result.Length - prefix - suffix),
+                Caret = caret,
+            };
         }
 
         /// <summary>
