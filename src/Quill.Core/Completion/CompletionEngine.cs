@@ -1005,8 +1005,90 @@ namespace Quill.Core.Completion
                     names.Add(qualify && !string.IsNullOrEmpty(s.RefName) ? Id(s.RefName) + "." + id : id);
                 }
             }
-            string list = string.Join(", ", names);
-            return new ExpansionEdit { Start = start, Length = c.Caret - start, NewText = list, Caret = start + list.Length };
+            return StackColumns(c, start, prev, names);
+        }
+
+        /// <summary>
+        /// Lays the expanded columns out one per line, the way the formatter stacks a select list:
+        /// a break after SELECT, the list indented one level, the profile's comma style, and
+        /// whatever followed the star on its line (usually FROM) moved to a line of its own.
+        /// </summary>
+        private ExpansionEdit StackColumns(SqlContext c, int start, Tok prev, List<string> names)
+        {
+            string text = c.Text;
+            string eol = DocEol(text);
+            var textOptions = _profile.Text ?? new TextOptions();
+            string unit = textOptions.UseTabs ? "\t" : new string(' ', Math.Max(1, textOptions.IndentSize));
+            var selectList = _profile.Select?.SelectList ?? new SelectListOptions();
+            var lists = _profile.Lists ?? new ListOptions();
+
+            // The SELECT this list belongs to: walk back over balanced parens.
+            Tok select = null;
+            for (int j = c.T.IndexOf(prev); j >= 0; j--)
+            {
+                var t = c.T[j];
+                if (t.Kind == TokKind.RParen && t.Match >= 0 && t.Match < j) { j = t.Match; continue; }
+                if (t.Kind == TokKind.LParen || t.Kind == TokKind.Semicolon) break;
+                if (t.Is("SELECT")) { select = t; break; }
+            }
+            string baseIndent = LineIndent(text, select != null ? select.Start : start);
+
+            bool onSelectLine = select != null && !IsLineBreakBetween(text, select.End, start);
+            bool first = prev.Kind != TokKind.Comma;
+            string itemIndent = onSelectLine ? baseIndent + (selectList.IndentList?.Enabled != false ? unit : "") : LineIndent(text, start);
+            string separator = lists.CommaBeforeItem
+                ? eol + itemIndent + "," + (lists.NoSpaceAfterLeadingComma ? "" : " ")
+                : "," + eol + itemIndent;
+
+            var sb = new StringBuilder();
+            int editStart = start;
+            if (onSelectLine && first && selectList.BreakBeforeFirstColumn)
+            {
+                // "select *" -> "select" + break: drop the space after the keyword.
+                editStart = prev.End;
+                sb.Append(eol).Append(itemIndent);
+            }
+            sb.Append(string.Join(separator, names));
+            int caret = editStart + sb.Length;
+
+            // Text after the star on the same line.
+            int end = c.Caret;
+            int k = end;
+            while (k < text.Length && (text[k] == ' ' || text[k] == '\t')) k++;
+            bool restOnLine = k < text.Length && text[k] != '\r' && text[k] != '\n';
+            if (restOnLine)
+            {
+                char ch = text[k];
+                if (ch == ',')
+                {
+                    // "*, other": the comma starts the next stacked line.
+                    if (lists.CommaBeforeItem)
+                    {
+                        k++;
+                        while (k < text.Length && (text[k] == ' ' || text[k] == '\t')) k++;
+                        sb.Append(separator);
+                        end = k;
+                    }
+                }
+                else if (ch != ')' && ch != ';' && !(ch == '-' && k + 1 < text.Length && text[k + 1] == '-'))
+                {
+                    sb.Append(eol).Append(baseIndent);
+                    end = k;
+                }
+            }
+            string newText = sb.ToString();
+            return new ExpansionEdit { Start = editStart, Length = end - editStart, NewText = newText, Caret = caret };
+        }
+
+        private static string DocEol(string text) => text.Contains("\r\n") || !text.Contains("\n") ? "\r\n" : "\n";
+
+        private static string LineIndent(string text, int pos)
+        {
+            int ls = Math.Min(pos, text.Length);
+            while (ls > 0 && text[ls - 1] != '\n' && text[ls - 1] != '\r') ls--;
+            int e = ls;
+            while (e < text.Length && (text[e] == ' ' || text[e] == '\t')) e++;
+            return text.Substring(ls, e - ls);
         }
 
         private ExpansionEdit ExpandDefinition(SqlContext c, ICompletionMetadata md)
@@ -1044,8 +1126,7 @@ namespace Quill.Core.Completion
             string alterWord = alter.Text;
             string body = ToAlter(definition, alterWord, _version);
             if (body == null) return null;
-            string eol = c.Text.Contains("\r\n") || !c.Text.Contains("\n") ? "\r\n" : "\n";
-            body = NormalizeNewlines(body, eol);
+            body = NormalizeNewlines(body, DocEol(c.Text));
             return new ExpansionEdit { Start = alter.Start, Length = c.Caret - alter.Start, NewText = body, Caret = alter.Start + body.Length };
         }
 

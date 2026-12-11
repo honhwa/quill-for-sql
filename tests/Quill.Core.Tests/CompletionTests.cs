@@ -379,21 +379,21 @@ namespace Quill.Core.Tests
         public void Star_SingleTableWithAlias()
         {
             Assert.Equal(
-                "select c.CustomerID, c.PersonID, c.TerritoryID, c.AccountNumber from Sales.Customer as c",
+                "select\r\n\tc.CustomerID\r\n\t,c.PersonID\r\n\t,c.TerritoryID\r\n\t,c.AccountNumber\r\nfrom Sales.Customer as c",
                 Expand("select *| from Sales.Customer as c"));
         }
 
         [Fact]
         public void Star_NoAlias()
         {
-            Assert.Equal("select ProductID, Name from Production.Product", Expand("select *| from Production.Product"));
+            Assert.Equal("select\n\tProductID\n\t,Name\nfrom\n\tProduction.Product", Expand("select *|\nfrom\n\tProduction.Product"));
         }
 
         [Fact]
         public void Star_Qualified()
         {
             Assert.Equal(
-                "select p.ProductID, p.Name, c.CustomerID from Production.Product p cross join Sales.Customer c",
+                "select\r\n\tp.ProductID\r\n\t,p.Name\r\n\t,c.CustomerID from Production.Product p cross join Sales.Customer c",
                 Expand("select p.*|, c.CustomerID from Production.Product p cross join Sales.Customer c"));
         }
 
@@ -407,8 +407,46 @@ namespace Quill.Core.Tests
         public void Star_TopAndMultipleLines()
         {
             Assert.Equal(
-                "select top 10 p.ProductID, p.Name\nfrom Production.Product p",
+                "select top 10\n\tp.ProductID\n\t,p.Name\nfrom Production.Product p",
                 Expand("select top 10 *|\nfrom Production.Product p"));
+        }
+
+        [Fact]
+        public void Star_OnItsOwnLineKeepsItsIndent()
+        {
+            Assert.Equal(
+                "\tselect\n\t\tp.ProductID\n\t\t,p.Name\n\tfrom Production.Product p",
+                Expand("\tselect\n\t\t*|\n\tfrom Production.Product p"));
+        }
+
+        [Fact]
+        public void Star_AfterLeadingComma()
+        {
+            Assert.Equal(
+                "select\n\tc.CustomerID\n\t,p.ProductID\n\t,p.Name\nfrom Production.Product p cross join Sales.Customer c",
+                Expand("select\n\tc.CustomerID\n\t,p.*|\nfrom Production.Product p cross join Sales.Customer c"));
+        }
+
+        [Fact]
+        public void Star_InSubqueryIndentsFromItsSelect()
+        {
+            Assert.Equal(
+                "select x.ProductID\nfrom\n\t(\n\t\tselect\n\t\t\tProductID\n\t\t\t,Name\n\t\tfrom Production.Product\n\t) as x",
+                Expand("select x.ProductID\nfrom\n\t(\n\t\tselect *| from Production.Product\n\t) as x"));
+        }
+
+        [Fact]
+        public void Star_TrailingCommaProfileAndSpaces()
+        {
+            var profile = new FormatProfile();
+            profile.Lists.CommaBeforeItem = false;
+            profile.Text.UseTabs = false;
+            var engine = new CompletionEngine(Settings, profile, 170);
+            string text = "select * from Production.Product";
+            var edit = engine.TryExpand(text, "select *".Length, Md);
+            Assert.NotNull(edit);
+            string result = text.Substring(0, edit.Start) + edit.NewText + text.Substring(edit.Start + edit.Length);
+            Assert.Equal("select\r\n    ProductID,\r\n    Name\r\nfrom Production.Product", result);
         }
 
         [Fact]
