@@ -2,5 +2,6 @@
   <Folder Name="/src/">
     <Project Path="src/Quill.Cli/Quill.Cli.csproj" />
     <Project Path="src/Quill.Core/Quill.Core.csproj" />
+    <Project Path="src/Quill.LanguageServer/Quill.LanguageServer.csproj" />
   </Folder>
 </Solution>
