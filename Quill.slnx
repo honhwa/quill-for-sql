@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Quill.Core/Quill.Core.csproj" />
+    <Project Path="src/Quill.Ssms/Quill.Ssms.csproj" />
   </Folder>
 </Solution>

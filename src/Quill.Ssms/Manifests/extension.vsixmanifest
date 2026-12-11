@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifest for SSMS 17 (VS 2015 isolated shell) and SSMS 18/19/20 (VS 2017 shell).
+  Same old-style (Vsix 2010 schema) shape as SSMS's own Extensions\Application manifest and ViEmu's:
+  the isolated shell matches <IsolatedShell>ssms</IsolatedShell>.
+  SSMS 21+ need Manifests\ssms21.vsixmanifest.xml instead (install.ps1 swaps it in).
+-->
+<Vsix xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" Version="1.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2010">
+  <Identifier Id="Quill.Ssms.588362b8-63e1-4e63-b87e-eab7679b8d5f">
+    <Name>Quill</Name>
+    <Author>Quill</Author>
+    <Version>$QuillVersion$</Version>
+    <Description xml:space="preserve">T-SQL formatting for SSMS: Format Document, Format Selection (vim = through ViEmu), Format Current Statement.</Description>
+    <Locale>1033</Locale>
+    <InstalledByMsi>false</InstalledByMsi>
+    <SupportedProducts>
+      <IsolatedShell Version="1.0">ssms</IsolatedShell>
+    </SupportedProducts>
+    <SupportedFrameworkRuntimeEdition MinVersion="4.0" MaxVersion="4.0" />
+  </Identifier>
+  <References />
+  <Content>
+    <VsPackage>Quill.Ssms.pkgdef</VsPackage>
+    <MefComponent>Quill.Ssms.dll</MefComponent>
+  </Content>
+</Vsix>
