@@ -26,6 +26,10 @@ Usage:
                                         List destructive statements (execution warnings)
   quill import-devart <profile.xml> [--name <name>] [--out <file.json>]
                                         Convert a dbForge SQL Complete profile to a Quill profile
+  quill import-snippets <file.snippet|folder>... [--write]
+                                        Convert SQL Complete .snippet files (your own are in
+                                        %ProgramData%\Devart\dbForge SQL Complete\Snippets\My Snippets) and
+                                        print them; --write adds them to snippets.json (same shortcut: replaced)
   quill complete [file] --server <s> --database <d> [--at <offset>] [--top <n>]
                                         Print the completion list at the caret ('|' in the text marks it,
                                         or --at), then the Tab expansion there, using live metadata
@@ -60,6 +64,7 @@ Common options:
                     case "format": return Format(opts);
                     case "check": return Check(opts);
                     case "import-devart": return ImportDevart(opts);
+                    case "import-snippets": return ImportSnippets(opts);
                     case "complete": return Complete(opts);
                     case "crud": return Crud(opts);
                     case "profile":
@@ -87,6 +92,7 @@ Common options:
         {
             QuillSettings settings;
             FormatProfile profile;
+            List<Snippet> snippets = null;
             if (o.Has("defaults"))
             {
                 settings = new QuillSettings();
@@ -97,6 +103,7 @@ Common options:
                 var store = Store(o);
                 settings = store.LoadSettings();
                 profile = store.LoadActiveProfile(settings);
+                snippets = store.LoadSnippets();
             }
             var p = o.Get("profile");
             if (!string.IsNullOrEmpty(p))
@@ -104,7 +111,7 @@ Common options:
                 if (File.Exists(p)) profile = JsonBinder.Read<FormatProfile>(File.ReadAllText(p));
                 else profile = Store(o).LoadProfile(p);
             }
-            return new QuillEngine(settings, profile);
+            return new QuillEngine(settings, profile, snippets);
         }
 
         private static int Format(Options o)
@@ -186,6 +193,13 @@ Common options:
             {
                 Console.WriteLine($"-- Tab expands [{edit.Start}+{edit.Length}] to:");
                 Console.WriteLine(edit.NewText);
+            }
+            var snippet = engine.ExpandSnippetAtCaret(text, caret);
+            if (snippet != null)
+            {
+                string fields = string.Join(", ", snippet.Fields.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase));
+                Console.WriteLine($"-- snippet at the caret{(engine.Settings.Completion.CommitSnippetsImmediately ? " (Tab expands it)" : "")}: [{snippet.Start}+{snippet.Length}], caret {snippet.Caret}{(snippet.SelectionLength > 0 ? " selecting " + snippet.SelectionLength : "")}{(fields.Length > 0 ? ", fields: " + fields : "")}");
+                Console.WriteLine(snippet.NewText);
             }
             return 0;
         }
@@ -309,6 +323,42 @@ Common options:
             }
             File.WriteAllText(output, json + Environment.NewLine);
             Console.Error.WriteLine("Wrote " + output);
+            return 0;
+        }
+
+        private static int ImportSnippets(Options o)
+        {
+            if (o.Positional.Count == 0) throw new ArgumentException("import-snippets needs .snippet files or a folder");
+            var imported = new List<Snippet>();
+            foreach (var p in o.Positional)
+            {
+                var files = Directory.Exists(p) ? Directory.GetFiles(p, "*.snippet", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray() : new[] { p };
+                foreach (var f in files)
+                {
+                    try
+                    {
+                        var list = SnippetImporter.Import(File.ReadAllText(f));
+                        if (list.Count == 0) Console.Error.WriteLine("note: no snippet in " + f);
+                        imported.AddRange(list);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"skipped {f}: {ex.Message}");
+                    }
+                }
+            }
+            if (!o.Has("write"))
+            {
+                Console.Write(SnippetFile.Write(imported));
+                return 0;
+            }
+            var store = Store(o);
+            var all = store.LoadSnippets();
+            // Never overwrite a snippets.json that does not parse: it would lose the user's snippets.
+            if (store.LastError != null) throw new InvalidOperationException(store.LastError);
+            int replaced = SnippetImporter.Merge(all, imported);
+            store.SaveSnippets(all);
+            Console.Error.WriteLine($"Imported {imported.Count} snippets into {store.SnippetsPath} ({replaced} replaced, {all.Count} in total)");
             return 0;
         }
 

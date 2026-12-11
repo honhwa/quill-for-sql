@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Quill.Core.Analysis;
 using Quill.Core.Completion;
 using Quill.Core.Crud;
@@ -17,23 +18,34 @@ namespace Quill.Core
         private readonly SqlFormatter _formatter;
         private readonly CompletionEngine _completion;
 
+        /// <summary>An engine with the built-in snippets.</summary>
         public QuillEngine(QuillSettings settings, FormatProfile profile)
+            : this(settings, profile, null)
+        {
+        }
+
+        /// <param name="snippets">The snippets for completion (snippets.json); null means the built-in set.</param>
+        public QuillEngine(QuillSettings settings, FormatProfile profile, IReadOnlyList<Snippet> snippets)
         {
             Settings = settings ?? new QuillSettings();
             Profile = profile ?? new FormatProfile();
+            Snippets = (snippets ?? SnippetLibrary.CreateDefaults()).Where(s => s != null).ToList().AsReadOnly();
             _formatter = new SqlFormatter(Profile, Settings.Formatting);
-            _completion = new CompletionEngine(Settings.Completion, Profile, Settings.Formatting.SqlVersion, Settings.Formatting);
+            _completion = new CompletionEngine(Settings.Completion, Profile, Settings.Formatting.SqlVersion, Settings.Formatting, Snippets);
         }
 
         public QuillSettings Settings { get; }
         public FormatProfile Profile { get; }
+        /// <summary>The snippets completion offers.</summary>
+        public IReadOnlyList<Snippet> Snippets { get; }
 
         /// <summary>Loads settings.json and the active profile from a settings store.</summary>
         public static QuillEngine Load(SettingsStore store = null)
         {
             store = store ?? new SettingsStore();
             var settings = store.LoadSettings();
-            return new QuillEngine(settings, store.LoadActiveProfile(settings));
+            var profile = store.LoadActiveProfile(settings);
+            return new QuillEngine(settings, profile, store.LoadSnippets());
         }
 
         /// <summary>Format Document (Ctrl+K, Ctrl+D; vim gg=G).</summary>
@@ -105,6 +117,40 @@ namespace Quill.Core
             try
             {
                 return _completion.TryExpand(text ?? "", Clamp(text, caret), metadata);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// A snippet committed from the completion list: replaces [start, start + length) (the typed shortcut) with
+        /// the expanded body, following the document's newlines, the line's indentation and the profile's indent
+        /// unit. Null on failure.
+        /// </summary>
+        public SnippetExpansion ExpandSnippet(string text, int start, int length, Snippet snippet, string selectedText = null)
+        {
+            if (snippet == null) return null;
+            try
+            {
+                return SnippetExpander.Expand(snippet, text ?? "", Clamp(text, start), Math.Max(0, length), Profile, selectedText);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// "Commit snippets immediately" (completion.commitSnippetsImmediately): the expansion of the snippet whose
+        /// shortcut ends at the caret, where a snippet fits. Null when there is none (the host then lets Tab through).
+        /// </summary>
+        public SnippetExpansion ExpandSnippetAtCaret(string text, int caret)
+        {
+            try
+            {
+                return SnippetCompletion.ExpandAtCaret(text ?? "", Clamp(text, caret), Snippets, Profile, Settings.Formatting.SqlVersion);
             }
             catch (Exception)
             {

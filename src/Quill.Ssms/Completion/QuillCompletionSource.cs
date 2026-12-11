@@ -206,6 +206,7 @@ namespace Quill.Ssms.CodeCompletion
                 case CompletionKind.Synonym: letter = "N"; color = Color.FromRgb(0x70, 0x70, 0xB0); break;
                 case CompletionKind.TableType: letter = "Y"; color = Color.FromRgb(0x50, 0x80, 0xB0); break;
                 case CompletionKind.Trigger: letter = "G"; color = Color.FromRgb(0xB0, 0x60, 0x80); break;
+                case CompletionKind.Snippet: letter = "s"; color = Color.FromRgb(0x1F, 0x8A, 0x70); break;
                 default: letter = "k"; color = Color.FromRgb(0x70, 0x70, 0x90); break;
             }
             var group = new DrawingGroup();

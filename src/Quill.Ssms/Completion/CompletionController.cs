@@ -16,7 +16,9 @@ namespace Quill.Ssms.CodeCompletion
     /// - opens the list after a word starts, after "." and after FROM/JOIN/ON/EXEC/... + space (with the
     ///   configured delay), or on Ctrl+Space / Ctrl+J;
     /// - Tab commits the selected item; Enter commits too and adds the new line when the word was typed in full;
-    /// - Tab with no list expands "*" into columns and "alter procedure name" into the definition.
+    /// - Tab with no list expands "*" into columns and "alter procedure name" into the definition;
+    /// - a snippet item inserts its expansion (Features.Snippets.SnippetSession); with "commit snippets immediately"
+    ///   Tab right after a complete shortcut expands it without the list.
     /// </summary>
     internal sealed class CompletionController
     {
@@ -74,6 +76,7 @@ namespace Quill.Ssms.CodeCompletion
             switch (id)
             {
                 case Std2KCmd.Tab:
+                    if (Settings.CommitSnippetsImmediately && !(Active && _set != null && _set.UserNavigated) && TryExpandSnippet()) return true;
                     if (Active)
                     {
                         if (Commit(viaEnter: false, out _)) return true;
@@ -317,11 +320,53 @@ namespace Quill.Ssms.CodeCompletion
             Dismiss();
 
             var item = chosen.Item;
+            if (item.Kind == CompletionKind.Snippet && item.Snippet != null)
+            {
+                // Enter commits a snippet without adding a line: the caret is on its first placeholder.
+                var expansion = QuillHost.Engine.ExpandSnippet(snapshot.GetText(), span.Start.Position, end - span.Start.Position, item.Snippet);
+                if (expansion != null)
+                {
+                    InsertSnippet(expansion);
+                    return true;
+                }
+            }
             Replace(span.Start.Position, end - span.Start.Position, item.InsertText, span.Start.Position + (item.CaretOffset ?? item.InsertText.Length), "Quill completion");
             newLine = viaEnter && Settings.NewLineOnEnterAfterFullWord &&
                 (string.Equals(typed, item.InsertText, StringComparison.OrdinalIgnoreCase) || string.Equals(typed, item.Label, StringComparison.OrdinalIgnoreCase));
             if (item.ExpandsDefinition && !viaEnter) TryExpand();
             return true;
+        }
+
+        /// <summary>Tab right after a snippet shortcut (completion.commitSnippetsImmediately).</summary>
+        private bool TryExpandSnippet()
+        {
+            try
+            {
+                if (!_view.Selection.IsEmpty) return false;
+                var snapshot = _view.TextBuffer.CurrentSnapshot;
+                int caret = Caret;
+                if (caret == 0 || !IsWordChar(snapshot[caret - 1]) || (caret < snapshot.Length && IsWordChar(snapshot[caret]))) return false;
+                var expansion = QuillHost.Engine.ExpandSnippetAtCaret(snapshot.GetText(), caret);
+                if (expansion == null) return false;
+                Dismiss();
+                InsertSnippet(expansion);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("snippet expand", ex);
+                return false;
+            }
+        }
+
+        private void InsertSnippet(SnippetExpansion expansion)
+        {
+            if (!Features.Snippets.SnippetSession.Insert(_view, expansion)) return;
+            // "select * from " ends where a table name goes: open the list as if "from " had just been typed.
+            if (expansion.Fields.Count > 0 || !Settings.AutoListMembers) return;
+            var now = _view.TextBuffer.CurrentSnapshot;
+            int caret = Caret;
+            if (caret > 0 && now[caret - 1] == ' ' && KeywordBefore(now, caret - 1)) Schedule(Trigger.Keyword, caret);
         }
 
         private bool TryExpand()
