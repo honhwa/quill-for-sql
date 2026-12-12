@@ -210,6 +210,28 @@ namespace Quill.Core.Completion
             return c;
         }
 
+        /// <summary>
+        /// Only the tokens of the batch holding the caret, with paren matches; no clause analysis (parameter info,
+        /// highlight occurrences). <see cref="Suppressed"/> is set when the caret is in a comment or string, but
+        /// every token is still there. [windowStart, windowEnd) limits the batch search to part of the text.
+        /// </summary>
+        internal static SqlContext TokensOnly(string text, int caret, ICompletionMetadata md, int version, int windowStart = 0, int windowEnd = -1)
+        {
+            var c = new SqlContext(text, caret, md);
+            int ws = Math.Max(0, Math.Min(windowStart, c.Text.Length));
+            int we = windowEnd < 0 ? c.Text.Length : Math.Max(ws, Math.Min(windowEnd, c.Text.Length));
+            var seg = SqlScript.Split(c.Text.Substring(ws, we - ws), version)
+                .FirstOrDefault(s => s.Kind == SegmentKind.Batch && s.Start + ws <= c.Caret && c.Caret <= s.End + ws);
+            if (seg == null)
+            {
+                c.Suppressed = true;
+                return c;
+            }
+            c.Lex(new Segment(SegmentKind.Batch, seg.Start + ws, seg.Length), version, c.T, checkCaret: true);
+            BuildParens(c.T);
+            return c;
+        }
+
         private static HashSet<string> Set(params string[] words) => new HashSet<string>(words, StringComparer.OrdinalIgnoreCase);
 
         // ---------------------------------------------------------------- lexing
@@ -445,7 +467,7 @@ namespace Quill.Core.Completion
         }
 
         /// <summary>Statement ranges at the top level of [start, end).</summary>
-        private List<(int start, int end)> SplitStatements(int start, int end)
+        internal List<(int start, int end)> SplitStatements(int start, int end)
         {
             var result = new List<(int, int)>();
             int stmt = start;

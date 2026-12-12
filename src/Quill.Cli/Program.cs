@@ -29,6 +29,10 @@ Usage:
                                         Print the completion list at the caret ('|' in the text marks it,
                                         or --at), then the Tab expansion there, using live metadata
       --user <login> --password <pw>    SQL login (default: Windows authentication)
+  quill signature [file] [--server <s> --database <d>] [--at <offset>]
+                                        Print the parameter info at the caret ('|' or --at)
+  quill occurrences [file] [--server <s> --database <d>] [--at <offset>]
+                                        Print the references highlighted for the identifier at the caret
   quill profile                         Print the active profile as JSON
   quill settings-dir                    Print the settings directory
 
@@ -56,6 +60,8 @@ Common options:
                     case "check": return Check(opts);
                     case "import-devart": return ImportDevart(opts);
                     case "complete": return Complete(opts);
+                    case "signature": return Signature(opts);
+                    case "occurrences": return OccurrencesCommand(opts);
                     case "profile":
                         Console.WriteLine(JsonBinder.Write(LoadEngine(opts).Profile));
                         return 0;
@@ -182,6 +188,65 @@ Common options:
                 Console.WriteLine(edit.NewText);
             }
             return 0;
+        }
+
+        /// <summary>The input text (file or stdin) and the caret: --at, or a '|' marker that is removed.</summary>
+        private static string ReadWithCaret(Options o, out int caret)
+        {
+            string file = o.Positional.Count > 0 ? o.Positional[0] : "-";
+            string text = file == "-" ? Console.In.ReadToEnd() : File.ReadAllText(file);
+            if (o.Has("at")) caret = int.Parse(o.Get("at"));
+            else
+            {
+                caret = text.IndexOf('|');
+                if (caret < 0) caret = text.Length;
+                else text = text.Remove(caret, 1);
+            }
+            return text;
+        }
+
+        private static ICompletionMetadata LiveOrNone(Options o) =>
+            o.Has("server") ? new LiveMetadata(o.Get("server"), o.Get("database") ?? "master", o.Get("user"), o.Get("password")) : null;
+
+        private static int Signature(Options o)
+        {
+            var engine = LoadEngine(o);
+            string text = ReadWithCaret(o, out int caret);
+            var md = LiveOrNone(o);
+            if (md != null) _ = md.Current;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var r = engine.SignatureAt(text, caret, md);
+            long ms = sw.ElapsedMilliseconds;
+            if (r == null)
+            {
+                Console.WriteLine($"-- no parameter info here ({ms} ms)");
+                return 1;
+            }
+            Console.WriteLine($"-- {r.Signature.Kind}; argument {r.ArgumentIndex}{(r.NamedArgument != null ? " (" + r.NamedArgument + ")" : "")}; call [{r.ApplicableStart}+{r.ApplicableLength}]; {ms} ms");
+            Console.WriteLine(r.Signature.Label);
+            var active = r.Active;
+            if (active != null) Console.WriteLine(new string(' ', active.LabelStart) + new string('^', Math.Max(1, active.Label.Length)));
+            if (!string.IsNullOrEmpty(r.Signature.Documentation)) Console.WriteLine(r.Signature.Documentation);
+            if (active != null && !string.IsNullOrEmpty(active.Documentation)) Console.WriteLine(active.Name + ": " + active.Documentation);
+            return 0;
+        }
+
+        private static int OccurrencesCommand(Options o)
+        {
+            var engine = LoadEngine(o);
+            string text = ReadWithCaret(o, out int caret);
+            var md = LiveOrNone(o);
+            if (md != null) _ = md.Current;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var spans = engine.OccurrencesAt(text, caret, md);
+            Console.WriteLine($"-- {spans.Count} occurrence(s) in {sw.ElapsedMilliseconds} ms");
+            foreach (var s in spans)
+            {
+                int line = 1 + text.Take(s.Start).Count(c => c == '\n');
+                int col = s.Start - (text.LastIndexOf('\n', Math.Max(0, s.Start - 1)) + 1) + 1;
+                Console.WriteLine($"{line}:{col} [{s.Start}+{s.Length}] {text.Substring(s.Start, s.Length)}");
+            }
+            return spans.Count > 0 ? 0 : 1;
         }
 
         /// <summary>Completion metadata read straight from a server (the CLI's stand-in for the SSMS cache).</summary>
