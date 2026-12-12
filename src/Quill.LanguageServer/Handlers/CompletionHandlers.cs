@@ -125,7 +125,7 @@ namespace Quill.LanguageServer.Handlers
             TrackPending(doc, p.Position, md, incomplete);
             if (list.IsEmpty && expansion == null) return incomplete ? new LspCompletionList { IsIncomplete = true } : EmptyList;
 
-            var result = CompletionConverter.Convert(doc, caret, list, expansion, settings, incomplete, ++_listId);
+            var result = CompletionConverter.Convert(doc, caret, list, expansion, settings, incomplete, ++_listId, engine);
             _documentation = result.Documentation;
             _log.Trace($"completion: {result.List.Items.Count} items, clause {list.Clause}{(incomplete ? ", incomplete" : "")}");
             return result.List;

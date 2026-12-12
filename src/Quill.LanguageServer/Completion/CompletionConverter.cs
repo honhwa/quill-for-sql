@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using Quill.Core;
 using Quill.Core.Completion;
 using Quill.Core.Settings;
 using Quill.LanguageServer.Documents;
@@ -34,7 +35,8 @@ namespace Quill.LanguageServer.Completion
 
         /// <param name="listId">Stored in each item's data so completionItem/resolve can find its documentation.</param>
         /// <param name="expansion">A Tab expansion that applies at the caret: listed first, and run by <see cref="ExpandCommand"/>.</param>
-        public static Result Convert(TextDocument doc, int caret, CompletionList list, ExpansionEdit expansion, CompletionSettings settings, bool incomplete, int listId)
+        /// <param name="engine">Expands snippet items with their placeholders as tab stops (plain text when null).</param>
+        public static Result Convert(TextDocument doc, int caret, CompletionList list, ExpansionEdit expansion, CompletionSettings settings, bool incomplete, int listId, QuillEngine engine = null)
         {
             string text = doc.Text;
             caret = Math.Max(0, Math.Min(caret, text.Length));
@@ -97,7 +99,17 @@ namespace Quill.LanguageServer.Completion
                     lsp.InsertTextFormat = InsertTextFormat.Snippet;
                     lsp.TextEdit.NewText = EscapeSnippet(insert.Substring(0, item.CaretOffset.Value)) + "$0" + EscapeSnippet(insert.Substring(item.CaretOffset.Value));
                 }
-                // Join suggestions span lines and are already indented: insert them as they are.
+                if (item.Snippet != null && engine != null)
+                {
+                    var snippet = SnippetText(engine.ExpandSnippet(text, start, end - start, item.Snippet));
+                    if (snippet != null)
+                    {
+                        lsp.InsertTextFormat = InsertTextFormat.Snippet;
+                        lsp.TextEdit.NewText = snippet;
+                        insert = snippet;
+                    }
+                }
+                // Join suggestions and snippets span lines and are already indented: insert them as they are.
                 if (insert.IndexOf('\n') >= 0 || insert.IndexOf('\r') >= 0) lsp.InsertTextMode = InsertTextMode.AsIs;
                 if (item.ExpandsDefinition) lsp.Command = ExpandCommandFor(AlterExpansionLabel);
                 items.Add(lsp);
@@ -161,9 +173,45 @@ namespace Quill.LanguageServer.Completion
                 case CompletionKind.Column: return LspCompletionItemKind.Field;
                 case CompletionKind.Variable:
                 case CompletionKind.Parameter: return LspCompletionItemKind.Variable;
-                case CompletionKind.Join: return LspCompletionItemKind.Snippet;
+                case CompletionKind.Join:
+                case CompletionKind.Snippet: return LspCompletionItemKind.Snippet;
                 default: return LspCompletionItemKind.Text;
             }
+        }
+
+        /// <summary>
+        /// An expanded Quill snippet in LSP snippet syntax: each placeholder becomes a tab stop (same-named ones are
+        /// linked, numbered in order of first appearance) and $end$ becomes $0. Null when there is nothing to convert.
+        /// </summary>
+        internal static string SnippetText(SnippetExpansion e)
+        {
+            if (e == null) return null;
+            string body = e.NewText ?? "";
+            var marks = new List<(int at, int length, string stop)>();
+            var numbers = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in e.Fields.OrderBy(f => f.Start))
+            {
+                int at = f.Start - e.Start;
+                if (at < 0 || at + f.Length > body.Length) return null;
+                bool first = !numbers.TryGetValue(f.Name, out int n);
+                if (first) numbers[f.Name] = n = numbers.Count + 1;
+                string value = body.Substring(at, f.Length);
+                marks.Add((at, f.Length, first ? "${" + n.ToString(CultureInfo.InvariantCulture) + ":" + EscapeSnippet(value) + "}" : "$" + n.ToString(CultureInfo.InvariantCulture)));
+            }
+            int end = e.End - e.Start;
+            if (end >= 0 && end <= body.Length && !marks.Any(m => end > m.at && end < m.at + m.length)) marks.Add((end, 0, "$0"));
+            marks.Sort((a, b) => a.at != b.at ? a.at.CompareTo(b.at) : a.length.CompareTo(b.length));
+
+            var sb = new StringBuilder(body.Length + 16);
+            int pos = 0;
+            foreach (var (at, length, stop) in marks)
+            {
+                if (at < pos) return null; // overlapping fields: leave the item as plain text
+                sb.Append(EscapeSnippet(body.Substring(pos, at - pos))).Append(stop);
+                pos = at + length;
+            }
+            sb.Append(EscapeSnippet(body.Substring(pos)));
+            return sb.ToString();
         }
 
         /// <summary>Snippet syntax: $, } and \ are literal only when escaped.</summary>

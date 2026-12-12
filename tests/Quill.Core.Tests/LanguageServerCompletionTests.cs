@@ -267,6 +267,23 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
+        public void Snippet_PlaceholdersBecomeLinkedTabStops()
+        {
+            var engine = new QuillEngine(new QuillSettings(), new FormatProfile());
+            var snippet = new Snippet { Shortcut = "ssf", Body = "select $columns:*$ from $table$ where $table$.x = $$1$end$" };
+            var e = engine.ExpandSnippet("ssf", 0, 3, snippet);
+            Assert.Equal(@"select ${1:\*} from ${2:table} where $2.x = \$1$0".Replace(@"\*", "*"), CompletionConverter.SnippetText(e));
+        }
+
+        [Fact]
+        public void Snippet_WithoutMarkersEndsAtTheEnd()
+        {
+            var engine = new QuillEngine(new QuillSettings(), new FormatProfile());
+            var e = engine.ExpandSnippet("x", 0, 1, new Snippet { Shortcut = "x", Body = "begin tran" });
+            Assert.Equal("begin tran$0", CompletionConverter.SnippetText(e));
+        }
+
+        [Fact]
         public void Kinds_MapToLspKinds()
         {
             Assert.Equal(LspCompletionItemKind.Class, CompletionConverter.KindOf(CompletionKind.Table));
