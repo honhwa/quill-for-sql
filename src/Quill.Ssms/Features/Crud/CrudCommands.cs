@@ -44,7 +44,7 @@ namespace Quill.Ssms.Features.Crud
 
             SsmsConnection connection = null;
             string caption = null;
-            var metadata = QueryWindowMetadata.Resolve(engine, text, caret, ref connection, ref caption, out string database);
+            var metadata = QueryWindowMetadata.Resolve(engine, text, caret, ref connection, ref caption, out string database, view);
             if (metadata == null)
             {
                 QuillHost.SetStatus(connection == null

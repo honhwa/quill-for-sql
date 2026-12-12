@@ -418,7 +418,7 @@ namespace Quill.Ssms.CodeCompletion
         // ---------------------------------------------------------------- metadata
 
         private ICompletionMetadata Metadata(Quill.Core.QuillEngine engine, string text, int caret) =>
-            QueryWindowMetadata.Resolve(engine, text, caret, ref _connection, ref _caption, out _);
+            QueryWindowMetadata.Resolve(engine, text, caret, ref _connection, ref _caption, out _, _view);
 
         private void Prefetch()
         {
