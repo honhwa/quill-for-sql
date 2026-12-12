@@ -19,6 +19,10 @@ namespace Quill.LanguageServer.Protocol
         public const string RangeFormatting = "textDocument/rangeFormatting";
         public const string OnTypeFormatting = "textDocument/onTypeFormatting";
 
+        // Completion
+        public const string Completion = "textDocument/completion";
+        public const string CompletionResolve = "completionItem/resolve";
+
         // Server to client
         public const string LogMessage = "window/logMessage";
 
@@ -28,5 +32,11 @@ namespace Quill.LanguageServer.Protocol
         public const string EnsureSettingsFile = "quill/ensureSettingsFile";
         public const string Reload = "quill/reload";
         public const string Status = "quill/status";
+        public const string SetConnection = "quill/setConnection";
+        public const string ExpandAtCaret = "quill/expandAtCaret";
+        public const string ConnectionStatus = "quill/connectionStatus";
+        public const string ListDatabases = "quill/listDatabases";
+        public const string RefreshMetadata = "quill/refreshMetadata";
+        public const string RefreshCompletion = "quill/refreshCompletion";
     }
 }

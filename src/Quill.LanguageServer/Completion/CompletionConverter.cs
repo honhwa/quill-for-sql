@@ -1,0 +1,249 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using Quill.Core.Completion;
+using Quill.Core.Settings;
+using Quill.LanguageServer.Documents;
+using Quill.LanguageServer.Protocol;
+
+namespace Quill.LanguageServer.Completion
+{
+    /// <summary>
+    /// Turns Quill's <see cref="CompletionList"/> into LSP items. Every item replaces the word at the caret
+    /// (a single-line range that contains the caret, as LSP requires), carries Quill's rank as sortText, and
+    /// a filterText that matches what the client filters with (the text from the range start to the caret,
+    /// including a leading [ or ").
+    /// </summary>
+    internal static class CompletionConverter
+    {
+        /// <summary>Client command that runs quill/expandAtCaret at the cursor and applies the result.</summary>
+        public const string ExpandCommand = "quill.expandAtCursor";
+
+        public const string StarExpansionLabel = "Expand * to columns";
+        public const string AlterExpansionLabel = "Fill in the ALTER definition";
+
+        /// <summary>The result of a conversion: the LSP list and each item's documentation (for completionItem/resolve).</summary>
+        public sealed class Result
+        {
+            public LspCompletionList List { get; set; }
+            public string[] Documentation { get; set; }
+        }
+
+        /// <param name="listId">Stored in each item's data so completionItem/resolve can find its documentation.</param>
+        /// <param name="expansion">A Tab expansion that applies at the caret: listed first, and run by <see cref="ExpandCommand"/>.</param>
+        public static Result Convert(TextDocument doc, int caret, CompletionList list, ExpansionEdit expansion, CompletionSettings settings, bool incomplete, int listId)
+        {
+            string text = doc.Text;
+            caret = Math.Max(0, Math.Min(caret, text.Length));
+            var (start, end) = ReplaceSpan(doc, caret, list);
+            var range = doc.Lines.ToRange(start, end);
+            string typed = text.Substring(start, caret - start);
+            string quote = typed.Length > 0 && (typed[0] == '[' || typed[0] == '"') ? typed.Substring(0, 1) : "";
+
+            // Quill's ranking for what was typed so far. Items that do not match it are dropped: the client
+            // asks again when the word gets shorter, and longer words only ever match fewer items.
+            var ranked = CompletionMatcher.FilterAndSort(list.Items, list.Prefix ?? "", settings);
+            int count = ranked.Count + (expansion != null ? 1 : 0);
+            string sortFormat = "D" + Math.Max(5, count.ToString(CultureInfo.InvariantCulture).Length).ToString(CultureInfo.InvariantCulture);
+
+            var items = new List<LspCompletionItem>(count);
+            var docs = new string[count];
+            if (expansion != null)
+            {
+                bool star = caret > 0 && text[caret - 1] == '*';
+                docs[0] = star
+                    ? "Replaces * with the column list:\n\n" + Preview(expansion.NewText)
+                    : "Replaces the statement with the object's stored definition, as ALTER.";
+                // The item changes nothing itself (it rewrites the "*" or the name with the same text); the
+                // command expands at the cursor once it is accepted. The span never is empty, so the client
+                // always has text to insert and filters this item by exactly what it rewrites.
+                int noOpStart = star && start == caret ? caret - 1 : start;
+                int noOpEnd = star && start == caret ? caret : end;
+                items.Add(new LspCompletionItem
+                {
+                    Label = star ? StarExpansionLabel : AlterExpansionLabel,
+                    Kind = LspCompletionItemKind.Snippet,
+                    Detail = "Quill (Tab in SSMS)",
+                    Preselect = true,
+                    SortText = 0.ToString(sortFormat, CultureInfo.InvariantCulture),
+                    FilterText = text.Substring(noOpStart, caret - noOpStart),
+                    TextEdit = new LspTextEdit { Range = doc.Lines.ToRange(noOpStart, noOpEnd), NewText = text.Substring(noOpStart, noOpEnd - noOpStart) },
+                    Command = ExpandCommandFor(star ? StarExpansionLabel : AlterExpansionLabel),
+                    Data = new[] { listId, 0 },
+                });
+            }
+
+            foreach (var item in ranked)
+            {
+                int index = items.Count;
+                var (detail, documentation) = SplitDescription(item.Description);
+                docs[index] = documentation;
+                var lsp = new LspCompletionItem
+                {
+                    Label = item.Label,
+                    Kind = KindOf(item.Kind),
+                    Detail = detail,
+                    SortText = index.ToString(sortFormat, CultureInfo.InvariantCulture),
+                    FilterText = quote + item.Match,
+                    TextEdit = new LspTextEdit { Range = range, NewText = item.InsertText ?? "" },
+                    Data = documentation != null ? new[] { listId, index } : null,
+                };
+                string insert = item.InsertText ?? "";
+                if (item.CaretOffset.HasValue && item.CaretOffset.Value >= 0 && item.CaretOffset.Value < insert.Length)
+                {
+                    lsp.InsertTextFormat = InsertTextFormat.Snippet;
+                    lsp.TextEdit.NewText = EscapeSnippet(insert.Substring(0, item.CaretOffset.Value)) + "$0" + EscapeSnippet(insert.Substring(item.CaretOffset.Value));
+                }
+                // Join suggestions span lines and are already indented: insert them as they are.
+                if (insert.IndexOf('\n') >= 0 || insert.IndexOf('\r') >= 0) lsp.InsertTextMode = InsertTextMode.AsIs;
+                if (item.ExpandsDefinition) lsp.Command = ExpandCommandFor(AlterExpansionLabel);
+                items.Add(lsp);
+            }
+
+            return new Result
+            {
+                List = new LspCompletionList { IsIncomplete = incomplete, Items = items },
+                Documentation = docs,
+            };
+        }
+
+        /// <summary>
+        /// The span the items replace: Quill's word at the caret, kept on the caret's line and made to contain
+        /// the caret (both LSP requirements).
+        /// </summary>
+        internal static (int start, int end) ReplaceSpan(TextDocument doc, int caret, CompletionList list)
+        {
+            string text = doc.Text;
+            int start = Math.Max(0, Math.Min(list.ReplaceStart, text.Length));
+            int end = Math.Max(start, Math.Min(start + Math.Max(0, list.ReplaceLength), text.Length));
+            if (start > caret) start = caret;
+            if (end < caret) end = caret;
+
+            var position = doc.Lines.ToPosition(caret);
+            int lineStart = doc.Lines.ToOffset(new Position(position.Line, 0));
+            int lineEnd = doc.Lines.ToOffset(new Position(position.Line, int.MaxValue));
+            return (Math.Max(start, lineStart), Math.Min(end, Math.Max(caret, lineEnd)));
+        }
+
+        /// <summary>First line of a Quill description for detail, the rest (if any) for documentation.</summary>
+        internal static (string detail, string documentation) SplitDescription(string description)
+        {
+            if (string.IsNullOrWhiteSpace(description)) return (null, null);
+            var text = description.Replace("\r\n", "\n").Trim('\n');
+            int nl = text.IndexOf('\n');
+            if (nl < 0) return (text.Trim(), null);
+            var rest = text.Substring(nl + 1).Trim('\n');
+            return (text.Substring(0, nl).Trim(), rest.Length == 0 ? null : rest);
+        }
+
+        internal static int KindOf(CompletionKind kind)
+        {
+            switch (kind)
+            {
+                case CompletionKind.Keyword: return LspCompletionItemKind.Keyword;
+                case CompletionKind.Database: return LspCompletionItemKind.Module;
+                case CompletionKind.Schema: return LspCompletionItemKind.Folder;
+                case CompletionKind.Table:
+                case CompletionKind.Cte:
+                case CompletionKind.TempTable: return LspCompletionItemKind.Class;
+                case CompletionKind.View: return LspCompletionItemKind.Interface;
+                case CompletionKind.Procedure: return LspCompletionItemKind.Method;
+                case CompletionKind.ScalarFunction:
+                case CompletionKind.TableFunction:
+                case CompletionKind.BuiltinFunction: return LspCompletionItemKind.Function;
+                case CompletionKind.Synonym:
+                case CompletionKind.Alias: return LspCompletionItemKind.Reference;
+                case CompletionKind.TableType: return LspCompletionItemKind.Struct;
+                case CompletionKind.Trigger: return LspCompletionItemKind.Event;
+                case CompletionKind.Column: return LspCompletionItemKind.Field;
+                case CompletionKind.Variable:
+                case CompletionKind.Parameter: return LspCompletionItemKind.Variable;
+                case CompletionKind.Join: return LspCompletionItemKind.Snippet;
+                default: return LspCompletionItemKind.Text;
+            }
+        }
+
+        /// <summary>Snippet syntax: $, } and \ are literal only when escaped.</summary>
+        internal static string EscapeSnippet(string text)
+        {
+            var sb = new StringBuilder(text.Length + 8);
+            foreach (char c in text)
+            {
+                if (c == '\\' || c == '$' || c == '}') sb.Append('\\');
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        private static LspCommand ExpandCommandFor(string title) =>
+            new LspCommand { Title = title, Command = ExpandCommand, Arguments = new object[] { new ExpandCommandArgs { Quiet = true } } };
+
+        private static string Preview(string text)
+        {
+            const int MaxLines = 30;
+            var lines = text.Replace("\r\n", "\n").Split('\n');
+            return string.Join("\n", lines.Take(MaxLines)) + (lines.Length > MaxLines ? $"\n... {lines.Length - MaxLines} more lines" : "");
+        }
+    }
+
+    /// <summary>Arguments of the quill.expandAtCursor client command.</summary>
+    internal sealed class ExpandCommandArgs
+    {
+        /// <summary>Say nothing when nothing expands (accepting a list item); otherwise the client reports it.</summary>
+        public bool Quiet { get; set; }
+    }
+
+    /// <summary>When a trigger character ("." or a space) should open a list. Mirrors the SSMS host.</summary>
+    internal static class CompletionTriggers
+    {
+        private static readonly string[] ListAfterKeywords =
+        {
+            "FROM", "JOIN", "APPLY", "ON", "EXEC", "EXECUTE", "UPDATE", "INTO", "PROC", "PROCEDURE", "FUNCTION", "VIEW",
+            "TRIGGER", "USE",
+        };
+
+        /// <summary>Clauses worth opening the list for right after "keyword + space" (not "set nocount on ").</summary>
+        private static readonly string[] KeywordTriggerClauses = { "TableName", "JoinCondition", "ExecTarget", "AlterTarget", "Database" };
+
+        /// <summary>"alias." / "schema." / "[name]." just typed (the caret is after the dot), but not "1.".</summary>
+        public static bool AfterDot(string text, int caret)
+        {
+            if (caret < 2 || caret > text.Length || text[caret - 1] != '.') return false;
+            int b = caret - 2;
+            if (text[b] != ']' && !IsWordChar(text[b])) return false;
+            if (text[b] == ']') return true;
+            int w = b;
+            while (w > 0 && IsWordChar(text[w - 1])) w--;
+            return !char.IsDigit(text[w]);
+        }
+
+        /// <summary>A space just typed after FROM, JOIN, ON, EXEC, ... (the caret is after the space).</summary>
+        public static bool AfterKeyword(string text, int caret)
+        {
+            if (caret < 2 || caret > text.Length || text[caret - 1] != ' ') return false;
+            int end = caret - 1;
+            int start = end;
+            while (start > 0 && IsWordChar(text[start - 1])) start--;
+            if (start == end) return false;
+            if (start > 0 && (text[start - 1] == '.' || text[start - 1] == '@' || text[start - 1] == '[')) return false;
+            string word = text.Substring(start, end - start);
+            if (!ListAfterKeywords.Any(k => string.Equals(k, word, StringComparison.OrdinalIgnoreCase))) return false;
+            // "set nocount on ", "set identity_insert dbo.t on ": a SET option, not a join condition.
+            if (string.Equals(word, "ON", StringComparison.OrdinalIgnoreCase))
+            {
+                int from = Math.Max(0, start - 200);
+                if (SetOptionBefore.IsMatch(text.Substring(from, start - from))) return false;
+            }
+            return true;
+        }
+
+        private static readonly Regex SetOptionBefore = new Regex(@"\bset\s+[\w\s,.\[\]]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        public static bool IsKeywordClause(string clause) => Array.IndexOf(KeywordTriggerClauses, clause) >= 0;
+
+        private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_' || c == '@' || c == '#' || c == '$';
+    }
+}

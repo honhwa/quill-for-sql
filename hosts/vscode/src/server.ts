@@ -6,11 +6,19 @@ import {
   Executable,
   LanguageClient,
   LanguageClientOptions,
+  Middleware,
   RevealOutputChannelOn,
   TransportKind,
 } from 'vscode-languageclient/node';
 import { StatusNotification } from './protocol';
 import { StatusReporter } from './status';
+
+/** What other parts of the extension add to each language client (completion, connections). */
+export interface ClientHooks {
+  middleware?: Middleware;
+  /** Called after each (re)start, once the client is running. */
+  started?(client: LanguageClient): void;
+}
 
 /** Settings that require a server restart when they change. */
 export const SERVER_SETTINGS = ['quill.settingsDirectory', 'quill.serverPath', 'quill.dotnetPath'];
@@ -24,6 +32,7 @@ export class QuillServer implements vscode.Disposable {
     private readonly context: vscode.ExtensionContext,
     private readonly output: vscode.OutputChannel,
     private readonly status: StatusReporter,
+    private readonly hooks: ClientHooks = {},
   ) {}
 
   /** The running client, starting the server if needed; undefined (after telling the user) if it cannot start. */
@@ -73,6 +82,7 @@ export class QuillServer implements vscode.Disposable {
       },
       outputChannel: this.output,
       revealOutputChannelOn: RevealOutputChannelOn.Never,
+      middleware: this.hooks.middleware,
     };
 
     const client = new LanguageClient('quill', 'Quill SQL', { run: executable, debug: executable }, clientOptions);
@@ -91,6 +101,11 @@ export class QuillServer implements vscode.Disposable {
     }
 
     this.client = client;
+    try {
+      this.hooks.started?.(client);
+    } catch (err) {
+      this.output.appendLine(`Quill: setting up the language client failed: ${err instanceof Error ? err.message : err}`);
+    }
     return client;
   }
 

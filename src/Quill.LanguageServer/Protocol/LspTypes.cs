@@ -91,6 +91,7 @@ namespace Quill.LanguageServer.Protocol
         public bool? DocumentFormattingProvider { get; set; }
         public bool? DocumentRangeFormattingProvider { get; set; }
         public DocumentOnTypeFormattingOptions DocumentOnTypeFormattingProvider { get; set; }
+        public CompletionOptions CompletionProvider { get; set; }
     }
 
     internal static class TextDocumentSyncKind
