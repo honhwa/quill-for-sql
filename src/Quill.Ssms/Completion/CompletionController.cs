@@ -417,6 +417,9 @@ namespace Quill.Ssms.CodeCompletion
 
         // ---------------------------------------------------------------- metadata
 
+        /// <summary>The window's metadata for other features (parameter info, highlights): same rules as completion. Null without a connection.</summary>
+        internal ICompletionMetadata MetadataFor(string text, int caret) => Metadata(QuillHost.Engine, text, caret);
+
         private ICompletionMetadata Metadata(Quill.Core.QuillEngine engine, string text, int caret) =>
             QueryWindowMetadata.Resolve(engine, text, caret, ref _connection, ref _caption, out _, _view);
 

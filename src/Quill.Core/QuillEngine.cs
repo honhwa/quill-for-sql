@@ -160,6 +160,22 @@ namespace Quill.Core
         }
 
         /// <summary>
+        /// Parameter info: the procedure or function call around the caret (EXEC arguments, user functions,
+        /// common built-ins) and the argument the caret is in. Null when there is none. Never throws.
+        /// </summary>
+        public SignatureHelpResult SignatureAt(string text, int caret, ICompletionMetadata metadata)
+        {
+            try
+            {
+                return SignatureHelpAnalyzer.Analyze(text ?? "", Clamp(text, caret), metadata, SqlVersion);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// "Commit snippets immediately" (completion.commitSnippetsImmediately): the expansion of the snippet whose
         /// shortcut ends at the caret, where a snippet fits. Null when there is none (the host then lets Tab through).
         /// </summary>
@@ -174,6 +190,25 @@ namespace Quill.Core
                 return null;
             }
         }
+
+        /// <summary>
+        /// Highlight occurrences: spans of every reference to the identifier at the caret, in its scope (the
+        /// caret's own one included). Empty on keywords, literals and comments. Metadata, when given, tells
+        /// which table an unqualified column belongs to. Never throws.
+        /// </summary>
+        public IReadOnlyList<TextSpan> OccurrencesAt(string text, int caret, ICompletionMetadata metadata = null)
+        {
+            try
+            {
+                return Occurrences.Find(text ?? "", Clamp(text, caret), metadata, SqlVersion);
+            }
+            catch (Exception)
+            {
+                return Array.Empty<TextSpan>();
+            }
+        }
+
+        private int SqlVersion => Settings.Formatting.SqlVersion <= 0 ? 170 : Settings.Formatting.SqlVersion;
 
         /// <summary>The database a USE before the caret switched to, or null.</summary>
         public string DatabaseInUse(string text, int caret)
