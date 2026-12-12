@@ -1,15 +1,17 @@
 # Quill architecture
 
 Quill replaces the parts of dbForge SQL Complete that matter here: the T-SQL formatter (with the
-same profile options), statement-aware formatting for ViEmu/VSCodeVim `=`, execution warnings,
-environment tab colors, and later completion, history, notifications and the rest of the
-features listed in `docs/ROADMAP.md`.
+same profile options), statement-aware formatting for ViEmu/VSCodeVim `=`, completion, snippets,
+parameter info, execution warnings, environment tab colors, history, notifications and the rest of
+the features listed in `docs/ROADMAP.md`.
 
 ## Layout
 
 ```
 src/Quill.Core            netstandard2.0. All logic. Depends on ScriptDom only.
-src/Quill.Cli             net8.0 console: quill format | check | complete | import-devart
+src/Quill.Cli             net8.0 console: quill format | check | complete | signature | occurrences | crud |
+                          import-devart | import-snippets | import-history
+src/Shared                source files compiled into more than one project (the SQL Complete history reader)
 src/Quill.LanguageServer  net8.0 LSP server over stdio, used by VS Code (and ADS)
 src/Quill.Ssms            net472 VSIX for SSMS 17 through 22 (one binary)
 src/Quill.Setup           net472 WinForms installer (artifacts\Quill-Setup.exe) with the SSMS and VS Code packages embedded
@@ -35,7 +37,18 @@ engine.CheckExecution(sql, server, database)            // UPDATE/DELETE without
 engine.ResolveEnvironment(server, database)             // Production/Sandbox/... + color
 CompletionList l = engine.Complete(text, caret, metadata);    // items + the span they replace
 ExpansionEdit e  = engine.ExpandAtCaret(text, caret, metadata); // Tab: * -> columns, alter proc x -> definition
+SnippetExpansion x = engine.ExpandSnippet(text, start, length, snippet);  // body, caret, placeholders
+SignatureHelpResult h = engine.SignatureAt(text, caret, metadata);        // parameter info
+IReadOnlyList<TextSpan> o = engine.OccurrencesAt(text, caret, metadata);  // highlight references
+engine.FindOpenTransactions(sql)                        // BEGIN TRAN left open (reminder)
+engine.TabCaption(values) / MainWindowCaption(values)   // caption templates
+CrudResult c = engine.GenerateCrud(table, database);    // CRUD procedures, formatted
 ```
+
+Other Core areas: `Quill.Core.History` (`HistoryStore`: JSON lines per month under
+`<settings>/history`, query, delete, retention, import), `Quill.Core.Results` (grid aggregates and the
+CSV writer), `Quill.Core.Crud`, `Quill.Core.Analysis` (execution warnings, environments, captions, open
+transactions).
 
 ### Completion (`Quill.Core.Completion`)
 
@@ -75,6 +88,9 @@ One directory shared by all hosts: `%APPDATA%\Quill` (override with `QUILL_HOME`
 ```
 settings.json          QuillSettings: formatting switches, environments, warnings, ...
 profiles/<name>.json   FormatProfile, selected by settings.formatting.activeProfile
+snippets.json          snippets (created from the built-in set by Edit Snippets)
+history/               execution history, one JSON-lines file per month
+logs/                  ssms.log, setup.log
 ```
 
 JSON allows comments and trailing commas. `SettingsStore.EnableWatching()` raises `Changed` when
@@ -113,6 +129,24 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   database from the window caption (or a USE in the script); metadata loads on Quill's own pooled
   connections in the background. SSMS's own "Auto list members" should be off (Text Editor >
   Transact-SQL > General) so only one list appears.
+- Editor features hang off the MEF text view listener, because the package is only loaded when a
+  Quill menu command runs: `Features/FeatureHub` starts global features once (first SQL editor) and
+  attaches per-view ones; per-view command hooks implement `IViewCommandHandler` and are chained after
+  completion in `SqlCommandFilter` (snippets first, so Tab moves between placeholders).
+- `Features/`:
+  - `Snippets`: placeholder sessions (Tab / Shift+Tab) and Edit Snippets.
+  - `SignatureHelp`, `Highlight`: the legacy `ISignatureHelpBroker` and a `TextMarkerTag` tagger.
+  - `Execution`: Query.Execute is watched through DTE `CommandEvents` (late bound; BeforeExecute can
+    cancel), with SSMS's query start/end events reached by reflection for `ExecutionEvents`; a
+    command-filter fallback warns when DTE cannot be hooked. Warning dialog and toast are WPF.
+  - `History`: records `ExecutionEvents.Completed`; the history window imports SQL Complete's LiteDB
+    file (the extension ships `LiteDB.dll` and `System.Buffers.dll`).
+  - `Chrome`: tab and main window captions, environment tab tint and stripe, query status bar color,
+    the editor bar margin as fallback; `ChromeFeature.DatabaseOf(view)` reads the live database.
+  - `ResultGrid`: reflection over SSMS's GridControl for the summary bar and Copy as CSV.
+  - `Crud`: Generate CRUD Procedures opens the script in a new query window on the same connection.
+- `QueryWindowMetadata` is the one place that decides a window's connection and database (USE before
+  the caret, the live database, the caption, the connect dialog's database).
 - Installed by copying the extension folder into each SSMS's `Common7\IDE\Extensions`: either
   `artifacts\Quill-Setup.exe` (below) or `install.ps1` for scripting.
 
@@ -143,6 +177,10 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
 - The server is hand-written JSON-RPC over stdio (System.Text.Json, no LSP library): `LspServer`
   dispatches one handler per method, and each feature (`ILspFeature`: text sync, formatting, settings)
   registers its handlers and capabilities. Full document sync; positions are UTF-16, like .NET strings.
+- Completion (`textDocument/completion`): metadata through Microsoft.Data.SqlClient, cached per server and
+  database in the server, loaded in the background (`isIncomplete` until then). The connection comes
+  from the mssql extension or ADS when available, else `quill.connections` or Quill: Set Connection
+  (integrated security; passwords are never stored). Tab expansions are offered as the first item.
 - Quill messages: `quill/formatStatement` {textDocument, position} -> TextEdit[]; `quill/settingsInfo`,
   `quill/ensureSettingsFile` and `quill/reload` -> {directory, settingsPath, profilePath, activeProfile,
   lastError}; server-to-client `quill/status` {message, success} after each format and settings reload.

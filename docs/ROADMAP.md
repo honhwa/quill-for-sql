@@ -16,9 +16,9 @@ tests or checked by hand; "Not started" means only the settings model exists.
 | `noformat` / `endnoformat` regions | Done | |
 | Self-check | Done | Output is re-lexed and compared with the input; a mismatch leaves the batch unchanged and reports it |
 | Line-level `==` (format one line of a statement) | Not planned | `==` formats the statement under the caret instead |
-| Text case "Identifier: as in database" | Needs metadata | Treated as "do not change" until database metadata exists (phase 2) |
-| Keyword case while typing | Not started | |
-| Compute clause, Labels indent style, CREATE TABLE storage-option stacking, trigger event stacking, MERGE TOP/WITH hints | Not started | Emitted with default spacing; tokens are never lost |
+| Text case "Identifier: as in database" | Done in Core (tests); SSMS passes the names completion has already loaded | Unknown, ambiguous or temp/CTE/derived names keep their case; formatting never waits for metadata |
+| Keyword case while typing | Done in Core (tests); SSMS written, not yet run there; VS Code through on-type formatting (`editor.formatOnType`) | Reserved words always; non-reserved words only where they cannot be a name; its own undo step in SSMS |
+| COMPUTE clause, Labels indent style, CREATE TABLE storage-option stacking, trigger event stacking, MERGE TOP/WITH hints | Done (tests, imported from SQL Complete profiles) | Labels now sit one indent left of the code around them, as Ian's profile asks |
 
 Known differences from SQL Complete are tracked by the fixed-point test: SQL Complete output saved
 in `tests/golden/private/` (git-ignored) must come back unchanged from Quill.
@@ -32,16 +32,22 @@ in `tests/golden/private/` (git-ignored) must come back unchanged from Quill.
 | Alias generation on commit (initials, ignored prefixes, custom rules, AS, bracketed keywords) | Done (same status) |
 | Tab: `*` / `alias.*` to the column list; the statement is then formatted with the profile (stacked by hand if it does not parse yet) | Done (same status) |
 | Tab: `alter procedure name` (also function, view, trigger) to the stored definition | Done (same status) |
-| Database metadata cache (background load, refresh on schema change, Refresh Suggestions command) | Done in SSMS; VS Code not started |
-| Snippets, parameter info, highlight occurrences | Not started |
-| Completion in VS Code / ADS | Not started (Core API is host-neutral) |
-| Execution warnings (DELETE/UPDATE without WHERE, TRUNCATE, DROP) per environment | Analyzer done in Core and in `quill check`; SSMS dialog not started |
-| Tab colors per environment | Not started (settings exist) |
-| Notifications for long-running queries | Not started (settings exist) |
-| Execution history | Not started (settings exist) |
-| SSMS window caption | Not started (settings exist) |
-| Result grid summary, copy as CSV | Not started (settings exist) |
-| CRUD procedure generation | Not started |
+| Database metadata cache (background load, refresh on schema change, Refresh Suggestions command) | Done in SSMS and in the language server |
+| Snippets (SQL Complete's shortcut names, `snippets.json`, placeholders with Tab / Shift+Tab, Edit Snippets, `quill import-snippets` for `.snippet` files) | Done in Core (tests); SSMS written, **not yet run inside SSMS**; VS Code inserts them with tab stops |
+| Parameter info (EXEC, user functions, ~150 built-ins; Ctrl+Shift+Space) | Done in Core (tests, `quill signature`); SSMS written, not yet run there; VS Code not started |
+| Highlight occurrences (aliases, columns, variables, temp tables, objects; color in Fonts and Colors) | Done in Core (tests, `quill occurrences`); SSMS written, not yet run there; VS Code not started |
+| Completion in VS Code / ADS (connection from the mssql extension, ADS, `quill.connections` or Set Connection) | Done; protocol smoke test and a live check pass; not yet loaded in a real editor (the mssql API was written from memory) |
+| Execution warnings dialog (DELETE/UPDATE without WHERE, TRUNCATE, DROP) per environment | Analyzer done in Core and `quill check`; SSMS dialog hooked on Query.Execute through DTE, not yet run there |
+| Notifications: long-running query toast, open transaction reminder | Done in Core (tests); SSMS written, not yet run there |
+| Execution history (JSON lines per month, search window, Open in New Query, Import from SQL Complete) | Store done (tests; import checked against the real SQL Complete history in a temp folder); SSMS window not yet run there |
+| SSMS window caption and tab caption templates | Template engine done (tests); SSMS written, not yet run there |
+| Tab colors per environment (tab tint and stripe, query status bar, editor bar fallback) | SSMS written, not yet run there |
+| Result grid summary bar, Copy Results as CSV (Quill menu and grid context menu) | Done in Core (tests); grid access checked against SSMS 17's and 19's grid control outside SSMS; not yet run inside SSMS |
+| CRUD procedure generation (Quill > Generate CRUD Procedures, `quill crud`) | Done in Core (tests; all tables of a real database generate and parse); SSMS command not yet run there |
+
+Follow-ups: SQL Complete's Object Explorer server colors; CRUD from the Object Explorer context menu and
+temporal (GENERATED ALWAYS) columns; parameter info and highlights in VS Code; one shared "new query window"
+helper (CRUD and history each have one); dark theme colors for the history window and the summary bar.
 
 ## Hosts
 
