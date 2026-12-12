@@ -36,6 +36,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Quill.Core\Quill.Core.csproj" />
+    <Compile Include="..\Shared\SqlCompleteHistory.cs" Link="Features\History\SqlCompleteHistory.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -52,6 +53,9 @@
     <PackageReference Include="Microsoft.VisualStudio.Shell.Interop" Version="7.10.6071" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VisualStudio.TextManager.Interop" Version="7.10.6070" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.14.2142" PrivateAssets="all" />
+    <!-- Execution History > Import from SQL Complete: its history is a LiteDB 5 file (pure managed; SQL Complete
+         does not ship a LiteDB.dll of its own). Loaded only when the import runs. -->
+    <PackageReference Include="LiteDB" Version="5.0.21" />
   </ItemGroup>
 
   <ItemGroup>
@@ -119,6 +123,9 @@
       <_QuillLayoutFile Include="$(TargetDir)Quill.Ssms.pdb" Condition="Exists('$(TargetDir)Quill.Ssms.pdb')" />
       <_QuillLayoutFile Include="$(TargetDir)Quill.Core.dll" />
       <_QuillLayoutFile Include="$(TargetDir)Microsoft.SqlServer.TransactSql.ScriptDom.dll" />
+      <_QuillLayoutFile Include="$(TargetDir)LiteDB.dll" />
+      <!-- LiteDB's dependency (assembly 4.0.3.0). SSMS 18+ ship it and load their own; SSMS 17 does not. -->
+      <_QuillLayoutFile Include="$(TargetDir)System.Buffers.dll" />
     </ItemGroup>
     <RemoveDir Directories="$(QuillArtifactsDir)" />
     <MakeDir Directories="$(QuillArtifactsDir)" />

@@ -46,6 +46,7 @@ namespace Quill.Ssms.Features.History
         private readonly Button _open = MakeButton("_Open in New Query");
         private readonly Button _delete = MakeButton("_Delete");
         private readonly Button _clear = MakeButton("C_lear History...");
+        private readonly Button _import = MakeButton("_Import from SQL Complete");
         private readonly DispatcherTimer _debounce;
 
         private CancellationTokenSource _running;
@@ -114,6 +115,9 @@ namespace Quill.Ssms.Features.History
             _open.Click += (s, e) => OpenSelected();
             _delete.Click += (s, e) => DeleteSelected();
             _clear.Click += (s, e) => ClearAll();
+            _import.Click += (s, e) => ImportFromSqlComplete();
+            _import.ToolTip = "Copies dbForge SQL Complete's execution history into Quill's (entries already here are skipped).\n" + SqlCompletePath;
+            _import.Visibility = File.Exists(SqlCompletePath) ? Visibility.Visible : Visibility.Collapsed;
             PreviewKeyDown += (s, e) =>
             {
                 if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
@@ -237,6 +241,7 @@ namespace Quill.Ssms.Features.History
 
             var bottom = new DockPanel { Margin = new Thickness(0, 8, 0, 0), LastChildFill = true };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            buttons.Children.Add(_import);
             buttons.Children.Add(_copy);
             buttons.Children.Add(_open);
             buttons.Children.Add(_delete);
@@ -422,11 +427,10 @@ namespace Quill.Ssms.Features.History
             {
                 _empty.Text = result.Stored > 0
                     ? "No executions match these filters."
-                    : "No execution history yet. Queries you run in SSMS are recorded here (folder: " + store.Folder + ").\n\n" +
-                      "To bring over dbForge SQL Complete's history, run Quill's command-line tool:\n\n" +
-                      "quill import-history\n\n" +
-                      "It reads %APPDATA%\\Devart\\dbForge SQL Complete\\ExecutedQueries\\ExecutedQueries.db (or a path you give it) " +
-                      "and skips entries that are already here.";
+                    : "No execution history yet. Queries you run in SSMS are recorded here (folder: " + store.Folder + ")." +
+                      (File.Exists(SqlCompletePath)
+                          ? "\n\nTo bring over dbForge SQL Complete's history, click Import from SQL Complete."
+                          : "");
                 _empty.Visibility = Visibility.Visible;
             }
         }
@@ -619,6 +623,53 @@ namespace Quill.Ssms.Features.History
                 if (t.IsFaulted) Report("clear", t.Exception?.GetBaseException());
                 Requery();
             })), TaskScheduler.Default);
+        }
+
+        /// <summary>Where dbForge SQL Complete keeps its execution history (a LiteDB file).</summary>
+        private static string SqlCompletePath =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Devart", "dbForge SQL Complete", "ExecutedQueries", "ExecutedQueries.db");
+
+        /// <summary>
+        /// Copies SQL Complete's history into Quill's on a worker thread (the file is read from a temporary copy,
+        /// never in place). Running it again adds nothing: entries already imported are skipped.
+        /// </summary>
+        private void ImportFromSqlComplete()
+        {
+            var store = HistoryFeature.Store;
+            var engine = QuillHost.Engine;
+            string path = SqlCompletePath;
+            _import.IsEnabled = false;
+            _status.Text = "Importing SQL Complete's execution history...";
+            Task.Run(() => ImportWorker.Run(path, store, engine)).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() =>
+            {
+                _import.IsEnabled = true;
+                if (t.IsFaulted)
+                {
+                    Report("import SQL Complete's history", t.Exception?.GetBaseException());
+                    return;
+                }
+                Requery();
+                _status.Text = t.Result;
+                Log.Write("History: " + t.Result);
+            })), TaskScheduler.Default);
+        }
+
+        /// <summary>Kept apart so LiteDB is only loaded when an import actually runs.</summary>
+        private static class ImportWorker
+        {
+            public static string Run(string path, HistoryStore store, Core.QuillEngine engine)
+            {
+                var entries = Quill.Import.SqlCompleteHistory.Read(path, (server, database) =>
+                {
+                    var name = engine?.ResolveEnvironment(server, database)?.Name ?? "";
+                    return name == Core.Settings.EnvironmentDefinition.NotSpecified ? "" : name;
+                }, out var stats);
+                int added = store.Import(entries, out int duplicates);
+                return string.Format(CultureInfo.CurrentCulture, "Imported {0:N0} of {1:N0} SQL Complete entries", added, stats.Queries) +
+                    (duplicates > 0 ? string.Format(CultureInfo.CurrentCulture, " ({0:N0} were already here)", duplicates) : "") +
+                    (stats.PreviewOnly > 0 ? string.Format(CultureInfo.CurrentCulture, "; {0:N0} have only SQL Complete's 200-character preview", stats.PreviewOnly) : "") +
+                    ".";
+            }
         }
 
         private void Report(string what, Exception ex)

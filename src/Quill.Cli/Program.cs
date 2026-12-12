@@ -8,6 +8,7 @@ using Quill.Core;
 using Quill.Core.Completion;
 using Quill.Core.Crud;
 using Quill.Core.History;
+using Quill.Import;
 using Quill.Core.Json;
 using Quill.Core.Settings;
 

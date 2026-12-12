@@ -17,6 +17,7 @@
     <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
     <!-- quill import-history: SQL Complete keeps its execution history in a LiteDB 5 file (pure managed). -->
     <PackageReference Include="LiteDB" Version="5.0.21" />
+    <Compile Include="..\Shared\SqlCompleteHistory.cs" Link="SqlCompleteHistory.cs" />
   </ItemGroup>
 
 </Project>

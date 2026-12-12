@@ -4,7 +4,7 @@ using System.IO;
 using LiteDB;
 using Quill.Core.History;
 
-namespace Quill.Cli
+namespace Quill.Import
 {
     /// <summary>
     /// Reads dbForge SQL Complete's execution history (ExecutedQueries.db, a LiteDB 5 file) into Quill history
@@ -18,6 +18,9 @@ namespace Quill.Cli
     ///   Provider, ConnectionString (not imported);
     /// - FullExecutedQueriesText: QueryInfoId (the ExecutedQueries _id), FullQueryText, stored only when the
     ///   script is longer than the preview. Rows whose query was removed by retention are left behind there.
+    ///
+    /// Compiled into both the CLI (quill import-history) and the SSMS extension (Execution History > Import from
+    /// SQL Complete); each references the LiteDB package itself.
     /// </summary>
     internal static class SqlCompleteHistory
     {
