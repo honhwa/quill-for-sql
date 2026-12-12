@@ -2,14 +2,17 @@
 //
 // Spawns the published server, drives it over stdio with Content-Length framed JSON-RPC (no LSP
 // library, so the framing itself is tested too), and checks that every response is well-formed:
-// lifecycle, document sync, formatting, range and on-type formatting, quill/* requests, settings
-// reload, and error handling (bad JSON, bad params, unknown methods) without the server dying.
+// lifecycle, document sync, formatting, range and on-type formatting, completion (ranges, triggers,
+// resolve, expansions), quill/* requests, settings reload, and error handling (bad JSON, bad params,
+// unknown methods) without the server dying.
 //
 // Usage, from hosts/vscode:
-//   node test/smoke.mjs [--dotnet <dotnet>] [--server <dll>] [--verbose]
-//     --dotnet   dotnet executable (default: $QUILL_DOTNET or "dotnet")
-//     --server   server dll relative to hosts/vscode (default: server/Quill.LanguageServer.dll)
-//     --verbose  print the server's stderr log at the end
+//   node test/smoke.mjs [--dotnet <dotnet>] [--server <dll>] [--verbose] [--sql-server <s> --sql-database <d>]
+//     --dotnet        dotnet executable (default: $QUILL_DOTNET or "dotnet")
+//     --server        server dll relative to hosts/vscode (default: server/Quill.LanguageServer.dll)
+//     --verbose       print the server's stderr log at the end
+//     --sql-server    also run completion against a live database (Windows authentication, read-only
+//     --sql-database  metadata queries); prints counts and timings only, never object names
 //
 // The server gets a scratch settings directory (test/.smoke-settings), never the real one. Paths
 // handed to the server are relative to hosts/vscode, so a Windows dotnet.exe started from WSL works.
@@ -28,6 +31,8 @@ const option = (name, fallback) => {
 const dotnet = option('--dotnet', process.env.QUILL_DOTNET || 'dotnet');
 const serverDll = option('--server', 'server/Quill.LanguageServer.dll');
 const verbose = args.includes('--verbose');
+const sqlServer = option('--sql-server', undefined);
+const sqlDatabase = option('--sql-database', undefined);
 const settingsDirRel = 'test/.smoke-settings';
 const settingsDir = path.join(root, settingsDirRel);
 
@@ -50,6 +55,9 @@ const isRange = (r) =>
   r && isPosition(r.start) && isPosition(r.end) &&
   (r.start.line < r.end.line || (r.start.line === r.end.line && r.start.character <= r.end.character));
 const isTextEditArray = (x) => Array.isArray(x) && x.every((e) => e && isRange(e.range) && typeof e.newText === 'string');
+const isCompletionList = (x) =>
+  x && typeof x.isIncomplete === 'boolean' && Array.isArray(x.items) &&
+  x.items.every((i) => typeof i.label === 'string' && i.textEdit && isRange(i.textEdit.range) && typeof i.textEdit.newText === 'string');
 const isError = (msg, code) => msg.error && Number.isInteger(msg.error.code) && typeof msg.error.message === 'string' && (code === undefined || msg.error.code === code);
 
 /** Applies LSP edits (UTF-16 positions, \n \r\n \r line breaks), as a client would. */
@@ -176,6 +184,101 @@ class Connection {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ---------------------------------------------------------------- live database (optional)
+
+/** Completion against a real database. Prints counts and timings only. */
+async function liveCompletion() {
+  const liveUri = 'file:///c%3A/temp/smoke%20live.sql';
+  const liveText = 'select *\r\nfrom ';
+  lsp.notify('textDocument/didOpen', { textDocument: { uri: liveUri, languageId: 'sql', version: 1, text: liveText } });
+  const started = Date.now();
+  lsp.notifications.length = 0;
+  lsp.notify('quill/setConnection', { uri: liveUri, server: sqlServer, database: sqlDatabase, authentication: 'integrated', source: 'smoke' });
+
+  // Asked for before the load finished: an incomplete list, then quill/refreshCompletion once it is in.
+  const early = await lsp.request('textDocument/completion', { textDocument: { uri: liveUri }, position: { line: 1, character: 5 }, context: { triggerKind: 1 } });
+  if (early.result?.isIncomplete === true) {
+    const refresh = await lsp.waitForNotification((n) => n.method === 'quill/refreshCompletion', 120000);
+    check('live: incomplete list before the load, then quill/refreshCompletion', refresh?.params?.textDocument?.uri === liveUri && refresh?.params?.position?.line === 1, refresh?.params);
+  } else {
+    warn('live: the load finished before the first request; refresh path not exercised');
+  }
+
+  let status;
+  for (;;) {
+    status = (await lsp.request('quill/connectionStatus', { textDocument: { uri: liveUri } })).result;
+    if (status?.state !== 'loading' || Date.now() - started > 120000) break;
+    await sleep(100);
+  }
+  const loadMs = Date.now() - started;
+  check('live: metadata loaded', status?.state === 'loaded', status?.state === 'failed' ? status.message : status?.state);
+  if (status?.state !== 'loaded') return;
+  console.log(`      ${status.objects} objects, ${status.columns} columns, loaded in ${loadMs} ms`);
+
+  // The database list (offered after FROM too) may still be on its way: ask until the list is complete.
+  let t;
+  let r;
+  let fromMs;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    t = Date.now();
+    r = await lsp.request('textDocument/completion', { textDocument: { uri: liveUri }, position: { line: 1, character: 5 }, context: { triggerKind: 2, triggerCharacter: ' ' } });
+    fromMs = Date.now() - t;
+    if (r.result?.isIncomplete !== true) break;
+    await sleep(100);
+  }
+  const fromItems = r.result?.items ?? [];
+  const bytes = Buffer.byteLength(JSON.stringify(r.result ?? {}), 'utf8');
+  check('live: "from " lists objects (complete)', isCompletionList(r.result) && fromItems.length > 0 && r.result.isIncomplete === false, r.error ?? `${fromItems.length} items`);
+  console.log(`      "from ": ${fromItems.length} items, ${Math.round(bytes / 1024)} KB, ${fromMs} ms`);
+
+  // Commit the first table-like item and complete the select list against it.
+  const table = fromItems.find((i) => i.kind === 7);
+  if (!table) return;
+  const withTable = 'select *\r\nfrom ' + table.textEdit.newText.replace(/\$0/g, '');
+  lsp.notify('textDocument/didChange', { textDocument: { uri: liveUri, version: 2 }, contentChanges: [{ text: withTable }] });
+  t = Date.now();
+  r = await lsp.request('textDocument/completion', { textDocument: { uri: liveUri }, position: { line: 0, character: 8 }, context: { triggerKind: 1 } });
+  const starMs = Date.now() - t;
+  const first = r.result?.items?.[0];
+  check('live: "select *" offers the * expansion first', first?.label === 'Expand * to columns' && first?.command?.command === 'quill.expandAtCursor', `kind ${first?.kind}`);
+  console.log(`      "select *": ${r.result?.items?.length ?? 0} items, ${starMs} ms`);
+
+  t = Date.now();
+  r = await lsp.request('quill/expandAtCaret', { textDocument: { uri: liveUri }, position: { line: 0, character: 8 } });
+  const expandMs = Date.now() - t;
+  check('live: quill/expandAtCaret expands *', !!r.result?.edit && isPosition(r.result?.caret), r.error ?? (r.result ? undefined : 'null'));
+  if (r.result?.edit) console.log(`      expansion: ${applyEdits(withTable, [r.result.edit]).split('\n').length} lines, ${expandMs} ms`);
+
+  // alias. in a WHERE clause lists the table's columns.
+  const alias = table.textEdit.newText.replace(/\$0/g, '').trim().split(/\s+/).pop();
+  const withWhere = `${withTable}\r\nwhere ${alias}.`;
+  lsp.notify('textDocument/didChange', { textDocument: { uri: liveUri, version: 3 }, contentChanges: [{ text: withWhere }] });
+  t = Date.now();
+  r = await lsp.request('textDocument/completion', { textDocument: { uri: liveUri }, position: { line: 2, character: `where ${alias}.`.length }, context: { triggerKind: 2, triggerCharacter: '.' } });
+  const columns = (r.result?.items ?? []).filter((i) => i.kind === 5).length;
+  check('live: "alias." lists columns', columns > 0, `${columns} columns`);
+  console.log(`      "where alias.": ${r.result?.items?.length ?? 0} items (${columns} columns), ${Date.now() - t} ms`);
+
+  // alter procedure <first procedure>: the list offers the definition, and quill/expandAtCaret reads it.
+  lsp.notify('textDocument/didChange', { textDocument: { uri: liveUri, version: 4 }, contentChanges: [{ text: 'exec ' }] });
+  r = await lsp.request('textDocument/completion', { textDocument: { uri: liveUri }, position: { line: 0, character: 5 }, context: { triggerKind: 2, triggerCharacter: ' ' } });
+  const proc = (r.result?.items ?? []).find((i) => i.kind === 2);
+  if (proc) {
+    const alter = `alter procedure ${proc.textEdit.newText.replace(/\$0/g, '')}`;
+    lsp.notify('textDocument/didChange', { textDocument: { uri: liveUri, version: 5 }, contentChanges: [{ text: alter }] });
+    r = await lsp.request('textDocument/completion', { textDocument: { uri: liveUri }, position: { line: 0, character: alter.length }, context: { triggerKind: 1 } });
+    check('live: "alter procedure name" offers the definition first', r.result?.items?.[0]?.label === 'Fill in the ALTER definition', `kind ${r.result?.items?.[0]?.kind}`);
+    t = Date.now();
+    r = await lsp.request('quill/expandAtCaret', { textDocument: { uri: liveUri }, position: { line: 0, character: alter.length } });
+    const ms = Date.now() - t;
+    check('live: quill/expandAtCaret fills in the definition', !!r.result?.edit && /\balter\s+proc/i.test(applyEdits(alter, [r.result.edit])), r.error ?? (r.result ? undefined : 'null'));
+    if (r.result?.edit) console.log(`      definition: ${applyEdits(alter, [r.result.edit]).split('\n').length} lines, ${ms} ms`);
+  } else {
+    warn('live: no procedure to try ALTER expansion with');
+  }
+  lsp.notify('textDocument/didClose', { textDocument: { uri: liveUri } });
+}
+
 // ---------------------------------------------------------------- setup
 
 fs.rmSync(settingsDir, { recursive: true, force: true });
@@ -228,6 +331,7 @@ try {
   check('  documentRangeFormattingProvider', caps?.documentRangeFormattingProvider === true);
   check('  documentOnTypeFormattingProvider ";"', caps?.documentOnTypeFormattingProvider?.firstTriggerCharacter === ';', caps?.documentOnTypeFormattingProvider);
   check('  serverInfo', r.result?.serverInfo?.name === 'Quill', r.result?.serverInfo);
+  check('  completionProvider [".", " "] with resolve', JSON.stringify(caps?.completionProvider?.triggerCharacters) === JSON.stringify(['.', ' ']) && caps?.completionProvider?.resolveProvider === true, caps?.completionProvider);
 
   r = await lsp.request('initialize', { processId: null, rootUri: null, capabilities: {} });
   check('second initialize -> InvalidRequest (-32600)', isError(r, -32600), r.error);
@@ -273,6 +377,49 @@ try {
   lsp.notify('textDocument/didChange', { textDocument: { uri, version: 2 }, contentChanges: [{ text }] });
   r = await lsp.request('textDocument/formatting', { textDocument: { uri }, options: { tabSize: 4, insertSpaces: true } });
   check('formatting after didChange -> TextEdit[]', isTextEditArray(r.result), r.error ?? r.result);
+
+  // ---------------------------------------------------------------- completion (no connection: keywords and script names)
+  const completionAt = (line, character, context) =>
+    lsp.request('textDocument/completion', { textDocument: { uri }, position: { line, character }, ...(context ? { context } : {}) });
+  const current = text.split('\r\n');
+
+  // Line 1 has a surrogate pair before "c": complete the "c" after it (UTF-16 positions).
+  const cAt = current[1].indexOf(' c FROM') + 2;
+  r = await completionAt(1, cAt, { triggerKind: 1 });
+  check('textDocument/completion -> CompletionList', isCompletionList(r.result), r.error ?? `${r.result?.items?.length} items`);
+  const items = r.result?.items ?? [];
+  check('  ranges on the caret line, containing the caret', items.length > 0 && items.every((i) =>
+    i.textEdit.range.start.line === 1 && i.textEdit.range.end.line === 1 &&
+    i.textEdit.range.start.character <= cAt && i.textEdit.range.end.character >= cAt), items[0]?.textEdit);
+  check('  sortText in list order', items.every((i, k) => k === 0 || items[k - 1].sortText < i.sortText));
+  check('  no connection -> complete list (isIncomplete false)', r.result?.isIncomplete === false);
+
+  r = await completionAt(0, 3, { triggerKind: 1 });
+  check('  "sel" -> keyword select', (r.result?.items ?? []).some((i) => i.label === 'select' && i.kind === 14), r.result?.items?.[0]);
+
+  r = await completionAt(0, 'select a, b, c '.length, { triggerKind: 2, triggerCharacter: ' ' });
+  check('  space after a column -> empty list', Array.isArray(r.result?.items) && r.result.items.length === 0, r.result);
+
+  const withDoc = items.find((i) => i.data !== undefined) ?? items[0];
+  r = await lsp.request('completionItem/resolve', withDoc);
+  check('completionItem/resolve -> the item', r.result?.label === withDoc?.label, r.error ?? r.result?.label);
+
+  r = await lsp.request('quill/expandAtCaret', { textDocument: { uri }, position: { line: 0, character: 3 } });
+  check('quill/expandAtCaret with nothing to expand -> null', 'result' in r && r.result === null, r.error ?? r.result);
+
+  r = await lsp.request('quill/connectionStatus', { textDocument: { uri } });
+  check('quill/connectionStatus without connection -> none', r.result?.state === 'none', r.error ?? r.result);
+
+  // A connection the server cannot use (a SQL login without a password) is accepted and reported.
+  lsp.notify('quill/setConnection', { uri, server: 'db.invalid', database: 'x', authentication: 'sqlLogin', user: 'u', source: 'smoke' });
+  r = await lsp.request('quill/connectionStatus', { textDocument: { uri } });
+  check('quill/setConnection (SQL login, no password) -> unsupported', r.result?.state === 'unsupported' && typeof r.result?.message === 'string', r.error ?? r.result);
+  lsp.notify('quill/setConnection', { uri });
+  r = await lsp.request('quill/connectionStatus', { textDocument: { uri } });
+  check('quill/setConnection without server -> cleared', r.result?.state === 'none', r.error ?? r.result);
+
+  r = await lsp.request('quill/refreshMetadata');
+  check('quill/refreshMetadata -> true', r.result === true, r.error ?? r.result);
 
   const statuses = lsp.notifications.filter((n) => n.method === 'quill/status');
   check('quill/status notifications {message, success}', statuses.length >= 4 && statuses.every((n) => typeof n.params?.message === 'string' && typeof n.params?.success === 'boolean'), statuses.map((n) => n.params));
@@ -331,6 +478,8 @@ try {
   lsp.notify('textDocument/didClose', { textDocument: { uri } });
   r = await lsp.request('textDocument/formatting', { textDocument: { uri } });
   check('formatting after didClose -> RequestFailed', isError(r, -32803), r.error);
+
+  if (sqlServer && sqlDatabase) await liveCompletion();
 
   // ---------------------------------------------------------------- shutdown
   r = await lsp.request('shutdown');

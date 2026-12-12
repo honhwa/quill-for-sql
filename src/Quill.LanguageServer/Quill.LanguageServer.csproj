@@ -16,4 +16,11 @@
   <ItemGroup>
     <ProjectReference Include="..\Quill.Core\Quill.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Completion metadata (Quill.Core.Completion.MetadataLoader), same version as Quill.Cli. -->
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Quill.Core.Tests" />
+  </ItemGroup>
 </Project>

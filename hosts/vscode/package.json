@@ -1,7 +1,7 @@
 {
   "name": "quill-sql",
   "displayName": "Quill SQL",
-  "description": "T-SQL formatting with Quill profiles (the SQL Complete replacement), shared with the SSMS add-in.",
+  "description": "T-SQL formatting and completion with Quill (the SQL Complete replacement), shared with the SSMS add-in.",
   "version": "0.1.0",
   "publisher": "local",
   "private": true,
@@ -26,7 +26,10 @@
     "onCommand:quill.openSettings",
     "onCommand:quill.openProfile",
     "onCommand:quill.reload",
-    "onCommand:quill.showLog"
+    "onCommand:quill.showLog",
+    "onCommand:quill.setConnection",
+    "onCommand:quill.expandAtCursor",
+    "onCommand:quill.refreshMetadata"
   ],
   "main": "./dist/extension.js",
   "capabilities": {
@@ -60,12 +63,35 @@
         "command": "quill.showLog",
         "title": "Show Log",
         "category": "Quill"
+      },
+      {
+        "command": "quill.setConnection",
+        "title": "Set Connection for This File",
+        "category": "Quill"
+      },
+      {
+        "command": "quill.expandAtCursor",
+        "title": "Expand at Cursor (* to Columns, ALTER Definition)",
+        "category": "Quill"
+      },
+      {
+        "command": "quill.refreshMetadata",
+        "title": "Refresh Suggestions",
+        "category": "Quill"
       }
     ],
     "menus": {
       "commandPalette": [
         {
           "command": "quill.formatStatement",
+          "when": "editorLangId == sql"
+        },
+        {
+          "command": "quill.setConnection",
+          "when": "editorLangId == sql"
+        },
+        {
+          "command": "quill.expandAtCursor",
           "when": "editorLangId == sql"
         }
       ],
@@ -104,6 +130,42 @@
           "default": "dotnet",
           "scope": "machine",
           "markdownDescription": "The `dotnet` executable used to run the language server (.NET 8 or newer)."
+        },
+        "quill.connections": {
+          "type": "array",
+          "default": [],
+          "scope": "resource",
+          "markdownDescription": "Servers Quill reads table, column and procedure names from for completion, for SQL files that have no connection in the mssql extension (or Azure Data Studio). Windows authentication only; no passwords. The first entry whose `pattern` matches the file wins; an entry without a `pattern` applies to every SQL file. **Quill: Set Connection for This File** overrides it per file.",
+          "items": {
+            "type": "object",
+            "required": [
+              "server"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "pattern": {
+                "type": "string",
+                "markdownDescription": "Glob for the files this connection is for, e.g. `**/reports/**/*.sql`. A pattern without a leading `**` or `/` is relative to the file's workspace folder. Omit it to match every SQL file."
+              },
+              "server": {
+                "type": "string",
+                "markdownDescription": "SQL Server instance, e.g. `.`, `localhost\\SQLEXPRESS` or `db01,1433`."
+              },
+              "database": {
+                "type": "string",
+                "markdownDescription": "Database. Empty uses the login's default; a `USE` in the script switches it."
+              },
+              "encrypt": {
+                "type": "boolean",
+                "default": false,
+                "markdownDescription": "Encrypt the connection."
+              },
+              "trustServerCertificate": {
+                "type": "boolean",
+                "markdownDescription": "Trust the server's certificate without validating it. Defaults to `true` when not encrypting."
+              }
+            }
+          }
         }
       }
     }

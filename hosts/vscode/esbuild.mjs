@@ -11,7 +11,8 @@ const options = {
   platform: 'node',
   format: 'cjs',
   target: 'node18',
-  external: ['vscode'],
+  // azdata exists only inside Azure Data Studio (loaded with require at run time).
+  external: ['vscode', 'azdata'],
   sourcemap: true,
   minify: !watch,
   logLevel: 'info',

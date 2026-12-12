@@ -49,6 +49,9 @@ namespace Quill.LanguageServer.Documents
 
         public void Close(string uri) => _documents.Remove(uri);
 
+        /// <summary>The open document, or null.</summary>
+        public TextDocument TryGet(string uri) => uri != null && _documents.TryGetValue(uri, out var doc) ? doc : null;
+
         /// <summary>The open document, or a RequestFailed error for the client.</summary>
         public TextDocument Get(TextDocumentIdentifier id)
         {
