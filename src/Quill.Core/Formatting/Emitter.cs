@@ -383,6 +383,26 @@ namespace Quill.Core.Formatting
             B.Add(fill);
         }
 
+        /// <summary>Token ranges (inclusive) laid out like a fill list, separated by spaces instead of commas.</summary>
+        private void EmitFillRanges(IList<(int start, int end)> ranges)
+        {
+            EmitTo(ranges[0].start);
+            MaterializeBefore(ranges[0].start);
+            var fill = new FillDoc();
+            for (int k = 0; k < ranges.Count; k++)
+            {
+                var doc = new ConcatDoc();
+                using (B.Capture(doc))
+                {
+                    if (k > 0) NoSpace();
+                    EmitTo(ranges[k].end + 1);
+                }
+                fill.Items.Add(doc);
+                if (k > 0) fill.Separators.Add(LineDoc.Soft);
+            }
+            B.Add(fill);
+        }
+
         private void EmitTableList<TItem>(IList<TItem> items, Func<TItem, IEnumerable<int>> cells) where TItem : TSqlFragment
         {
             EmitTo(items[0].FirstTokenIndex);
@@ -645,6 +665,15 @@ namespace Quill.Core.Formatting
         {
             if (columns == 0) return default;
             var d = new IndentDoc(columns, align);
+            Add(d);
+            _stack.Push(d.Content);
+            return new Scope(this);
+        }
+
+        /// <summary>Line breaks inside the scope go to an absolute column (0 = the first column).</summary>
+        public Scope Column(int column)
+        {
+            var d = new IndentDoc(column, absolute: true);
             Add(d);
             _stack.Push(d.Content);
             return new Scope(this);

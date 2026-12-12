@@ -171,6 +171,8 @@ namespace Quill.Core.Settings
         public ListClauseOptions GroupBy { get; set; } = new ListClauseOptions { BreakAfter = true, IndentBody = Indent.On };
         public ConditionClauseOptions Having { get; set; } = new ConditionClauseOptions { BreakAfter = true, IndentBody = Indent.On, Wrap = WrapCondition.Before(false) };
         public ListClauseOptions OrderBy { get; set; } = new ListClauseOptions { BreakAfter = true, IndentBody = Indent.On };
+        /// <summary>COMPUTE ... BY (SQL Server 2008 and older; only parsed when formatting.sqlVersion is 100 or lower).</summary>
+        public ClauseOptions Compute { get; set; } = new ClauseOptions();
         public ClauseOptions For { get; set; } = new ClauseOptions();
         public ClauseOptions Option { get; set; } = new ClauseOptions();
         public CteOptions Cte { get; set; } = new CteOptions();
@@ -370,8 +372,13 @@ namespace Quill.Core.Settings
 
     public sealed class MergeOptions
     {
+        public MergeTopOptions Top { get; set; } = new MergeTopOptions();
         public bool BreakBeforeInto { get; set; } = true;
+        public Indent IndentIntoKeyword { get; set; } = Indent.Off;
         public bool BreakBeforeTable { get; set; }
+        public Indent IndentTable { get; set; } = Indent.Off;
+        /// <summary>The WITH (HOLDLOCK, ...) hints on the target table.</summary>
+        public TableHintOptions Hints { get; set; } = new TableHintOptions();
         public ClauseOptions Using { get; set; } = new ClauseOptions { BreakBefore = false };
         public ConditionClauseOptions On { get; set; } = new ConditionClauseOptions { BreakBefore = true, Wrap = WrapCondition.Before(false), IndentBody = Indent.On };
         public ConditionClauseOptions When { get; set; } = new ConditionClauseOptions { BreakBefore = true, Wrap = WrapCondition.Before(false), IndentBody = Indent.On };
@@ -380,6 +387,36 @@ namespace Quill.Core.Settings
         public bool UseUpdateAndInsertFormatting { get; set; } = true;
         public OutputOptions Output { get; set; } = new OutputOptions { Stack = StackMode.Simple };
         public ClauseOptions Option { get; set; } = new ClauseOptions();
+    }
+
+    /// <summary>MERGE TOP (n) [PERCENT].</summary>
+    public sealed class MergeTopOptions
+    {
+        public bool BreakBeforeTop { get; set; }
+        public Indent IndentTop { get; set; } = Indent.Off;
+        public bool BreakBeforeOpenBrace { get; set; }
+        public bool BreakAfterOpenBrace { get; set; }
+        public bool BreakBeforeCloseBrace { get; set; }
+        /// <summary>"top (10)" rather than "top(10)".</summary>
+        public bool SpaceAfterTop { get; set; } = true;
+        public bool SpacesWithinBraces { get; set; }
+        public bool BreakBeforePercent { get; set; }
+        public Indent IndentPercent { get; set; } = Indent.Off;
+    }
+
+    /// <summary>A table hint list: WITH ( hint, ... ).</summary>
+    public sealed class TableHintOptions
+    {
+        public bool BreakBeforeWith { get; set; }
+        public Indent IndentWith { get; set; } = Indent.Off;
+        public bool BreakBeforeOpenBrace { get; set; }
+        public bool BreakAfterOpenBrace { get; set; }
+        public bool BreakBeforeCloseBrace { get; set; }
+        public Indent IndentBraces { get; set; } = Indent.Off;
+        public Indent IndentHints { get; set; } = Indent.Off;
+        /// <summary>"with (holdlock)" rather than "with(holdlock)".</summary>
+        public bool SpaceBeforeHints { get; set; } = true;
+        public bool SpacesWithinBraces { get; set; }
     }
 
     // ---------------------------------------------------------------- procedural code
@@ -507,6 +544,11 @@ namespace Quill.Core.Settings
         public ListClauseOptions With { get; set; } = new ListClauseOptions { BreakBefore = false, Stack = StackMode.None };
         /// <summary>Line break before FOR / AFTER / INSTEAD OF.</summary>
         public bool BreakBeforeType { get; set; } = true;
+        public Indent IndentType { get; set; } = Indent.Off;
+        /// <summary>Line break between FOR / AFTER / INSTEAD OF and the first event (INSERT, UPDATE, ...).</summary>
+        public bool BreakBeforeFirstEvent { get; set; }
+        public Indent IndentEvents { get; set; } = Indent.Off;
+        public StackMode StackEvents { get; set; } = StackMode.None;
         public RoutineBodyOptions Body { get; set; } = new RoutineBodyOptions { IndentCode = Indent.On };
     }
 
@@ -524,6 +566,17 @@ namespace Quill.Core.Settings
     {
         public bool BlankLinesAround { get; set; } = true;
         public BraceListOptions Columns { get; set; } = new BraceListOptions { BreakBeforeOpenBrace = true };
+        /// <summary>ON filegroup, TEXTIMAGE_ON, FILESTREAM_ON and WITH (...) after the column list.</summary>
+        public StorageOptions Storage { get; set; } = new StorageOptions();
+    }
+
+    public sealed class StorageOptions
+    {
+        /// <summary>Line break between the column list's closing brace and the first storage option.</summary>
+        public bool BreakBefore { get; set; }
+        public Indent IndentOptions { get; set; } = Indent.Off;
+        /// <summary>Simple: one option per line; None / SingleLine: on one line, wrapped at the right margin.</summary>
+        public StackMode Stack { get; set; } = StackMode.None;
     }
 
     public sealed class UnionOptions
@@ -534,10 +587,23 @@ namespace Quill.Core.Settings
         public Indent IndentQuery { get; set; } = Indent.Off;
     }
 
+    public enum LabelIndent
+    {
+        /// <summary>At the indentation of the code around it.</summary>
+        AsCode,
+        /// <summary>One indent level less than the code around it.</summary>
+        OneLevelLess,
+        /// <summary>In the first column.</summary>
+        LeftmostColumn,
+    }
+
     public sealed class LabelOptions
     {
         public bool BlankLinesAround { get; set; }
+        /// <summary>Off: the statement after a label stays on the label's line.</summary>
         public bool BreakAfterLabel { get; set; } = true;
+        /// <summary>Where a GOTO label (ErrorHandler:) goes relative to the code around it.</summary>
+        public LabelIndent IndentStyle { get; set; } = LabelIndent.OneLevelLess;
     }
 
     // ---------------------------------------------------------------- spacing, lists, case

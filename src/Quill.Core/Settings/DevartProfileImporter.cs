@@ -87,8 +87,30 @@ namespace Quill.Core.Settings
 
             // MERGE
             var m = p.Merge;
+            var mt = m.Top;
+            mt.BreakBeforeTop = r.Bool("Merge_TopClause_LineBreakBeforeTop", mt.BreakBeforeTop);
+            mt.IndentTop = r.Indent("Merge_TopClause_IndentTopKeyword", mt.IndentTop);
+            mt.BreakBeforeOpenBrace = r.Bool("Merge_TopClause_LineBreakBeforeOpeningBrace", mt.BreakBeforeOpenBrace);
+            mt.BreakAfterOpenBrace = r.Bool("Merge_TopClause_LineBreakAfterOpeningBrace", mt.BreakAfterOpenBrace);
+            mt.BreakBeforeCloseBrace = r.Bool("Merge_TopClause_LineBreakBeforeClosingBrace", mt.BreakBeforeCloseBrace);
+            mt.SpaceAfterTop = r.Bool("Merge_TopClause_InsertSpaceAfterTop", mt.SpaceAfterTop);
+            mt.SpacesWithinBraces = r.Bool("Merge_TopClause_InsertSpacesWithinExpressionBraces", mt.SpacesWithinBraces);
+            mt.BreakBeforePercent = r.Bool("Merge_TopClause_LineBreakBeforePercent", mt.BreakBeforePercent);
+            mt.IndentPercent = r.Indent("Merge_TopClause_IndentPercentKeyword", mt.IndentPercent);
             m.BreakBeforeInto = r.Bool("Merge_Into_LineBreakBeforeInto", m.BreakBeforeInto);
+            m.IndentIntoKeyword = r.Indent("Merge_Into_IndentIntoKeyword", m.IndentIntoKeyword);
             m.BreakBeforeTable = r.Bool("Merge_Into_LineBreakBeforeTable", m.BreakBeforeTable);
+            m.IndentTable = r.Indent("Merge_Into_IndentTable", m.IndentTable);
+            var mh = m.Hints;
+            mh.BreakBeforeWith = r.Bool("Merge_Into_With_LineBreakBeforeWith", mh.BreakBeforeWith);
+            mh.IndentWith = r.Indent("Merge_Into_With_IndentWithKeyword", mh.IndentWith);
+            mh.BreakBeforeOpenBrace = r.Bool("Merge_Into_With_LineBreakBeforeOpeningBrace", mh.BreakBeforeOpenBrace);
+            mh.BreakAfterOpenBrace = r.Bool("Merge_Into_With_LineBreakAfterOpeningBrace", mh.BreakAfterOpenBrace);
+            mh.BreakBeforeCloseBrace = r.Bool("Merge_Into_With_LineBreakBeforeClosingBrace", mh.BreakBeforeCloseBrace);
+            mh.IndentBraces = r.Indent("Merge_Into_With_IndentMergeHintBraces", mh.IndentBraces);
+            mh.IndentHints = r.Indent("Merge_Into_With_IndentMergeHint", mh.IndentHints);
+            mh.SpaceBeforeHints = r.Bool("Merge_Into_With_InsertSpaceBeforeMergeHint", mh.SpaceBeforeHints);
+            mh.SpacesWithinBraces = r.Bool("Merge_Into_With_InsertSpacesWithinMergeHintBraces", mh.SpacesWithinBraces);
             m.Using = new ClauseOptions
             {
                 BreakBefore = r.Bool("Merge_Using_LineBreakBeforeUsing", m.Using.BreakBefore),
@@ -161,6 +183,10 @@ namespace Quill.Core.Settings
             };
             tr.With = r.WithOptions("Trigger_With_", tr.With);
             tr.BreakBeforeType = r.Bool("Trigger_Events_LineBreakBeforeForAfterInsteadOf", tr.BreakBeforeType);
+            tr.IndentType = r.Indent("Trigger_Events_IndentForAfterInsteadOfKeywords", tr.IndentType);
+            tr.BreakBeforeFirstEvent = r.Bool("Trigger_Events_LineBreakBeforeFirstEvent", tr.BreakBeforeFirstEvent);
+            tr.IndentEvents = r.Indent("Trigger_Events_IndentEvents", tr.IndentEvents);
+            tr.StackEvents = r.Stack("Trigger_Events_StackEventsList", "Trigger_Events_StackEventsListMode", tr.StackEvents);
             tr.Body = r.Body("Trigger_Body_", "LineBreakAfterAs", tr.Body);
 
             // Views and tables
@@ -173,6 +199,10 @@ namespace Quill.Core.Settings
             v.IndentQuery = r.Indent("View_Subquery_IndentSubquery", v.IndentQuery);
             p.CreateTable.BlankLinesAround = r.Bool("CreateTable_AddEmptyLinesAroundStatement", p.CreateTable.BlankLinesAround);
             p.CreateTable.Columns = r.ColumnList("CreateTable_", p.CreateTable.Columns, "StackColumnsListStyle");
+            var st = p.CreateTable.Storage;
+            st.BreakBefore = r.Bool("CreateTable_LineBreakBeforeStorageOptions", st.BreakBefore);
+            st.IndentOptions = r.Indent("CreateTable_IndentStorageOptions", st.IndentOptions);
+            st.Stack = r.Stack("CreateTable_StackStorageOptions", "CreateTable_StackStorageOptionsMode", st.Stack);
 
             // DECLARE
             var d = p.Declare;
@@ -188,6 +218,7 @@ namespace Quill.Core.Settings
 
             p.Labels.BlankLinesAround = r.Bool("Labels_AddEmptyLinesAroundLabeledBlock", p.Labels.BlankLinesAround);
             p.Labels.BreakAfterLabel = r.Bool("Labels_LineBreakAfterLabel", p.Labels.BreakAfterLabel);
+            p.Labels.IndentStyle = r.LabelIndent("Labels_IndentLabel", p.Labels.IndentStyle);
 
             // CASE
             var c = p.Case;
@@ -302,6 +333,27 @@ namespace Quill.Core.Settings
                 return new Indent(on, size);
             }
 
+            /// <summary>
+            /// The label indent option: { Indent, Size, Style } where Style is SQL Complete's indent style
+            /// (1 normally, 2 one indent less than current, 5 by leftmost column).
+            /// </summary>
+            public LabelIndent LabelIndent(string name, LabelIndent fallback)
+            {
+                if (!_subs.TryGetValue(name, out var d)) return fallback;
+                bool on = d.TryGetValue("Indent", out var s) && bool.TryParse(s, out var b) && b;
+                if (!on) return Settings.LabelIndent.AsCode;
+                int style = d.TryGetValue("Style", out var z) && int.TryParse(z, out var n) ? n : 1;
+                switch (style)
+                {
+                    case 1: return Settings.LabelIndent.AsCode;
+                    case 2: return Settings.LabelIndent.OneLevelLess;
+                    case 5: return Settings.LabelIndent.LeftmostColumn;
+                    default:
+                        Notes.Add($"{name} style {style} is unknown; keeping {fallback}");
+                        return fallback;
+                }
+            }
+
             /// <summary>A "when shorter than X" style option: the value if checked, else 0.</summary>
             public int Checked(string name)
             {
@@ -412,6 +464,13 @@ namespace Quill.Core.Settings
                     IndentKeyword = Indent(p + "OrderBy_IndentOrderByPhrase", q.OrderBy.IndentKeyword),
                     IndentBody = Indent(p + "OrderBy_IndentColumnList", q.OrderBy.IndentBody),
                     Stack = Stack(p + "OrderBy_StackColumnsList", p + "OrderBy_StackColumnsListMode", q.OrderBy.Stack),
+                };
+                q.Compute = new ClauseOptions
+                {
+                    BreakBefore = Bool(p + "Compute_LineBreakBeforeCompute", q.Compute.BreakBefore),
+                    BreakAfter = Bool(p + "Compute_LineBreakAfterCompute", q.Compute.BreakAfter),
+                    IndentKeyword = Indent(p + "Compute_IndentComputeKeyword", q.Compute.IndentKeyword),
+                    IndentBody = Indent(p + "Compute_IndentComputeExpression", q.Compute.IndentBody),
                 };
                 q.For = new ClauseOptions
                 {

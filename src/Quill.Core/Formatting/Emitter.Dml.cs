@@ -243,17 +243,29 @@ namespace Quill.Core.Formatting
             var o = P.Merge;
             EmitWith(spec, () =>
             {
+                if (spec.TopRowFilter != null) MergeTop(spec.TopRowFilter, o.Top);
                 if (spec.Target != null)
                 {
                     int into = FindWord(_cursor, spec.Target.FirstTokenIndex, "into");
-                    if (into >= 0)
+                    // The table (and its hints) indent relative to INTO.
+                    using (Ind(into >= 0 ? o.IndentIntoKeyword : Indent.Off))
                     {
-                        EmitTo(into);
-                        if (o.BreakBeforeInto) Soft();
+                        if (into >= 0)
+                        {
+                            EmitTo(into);
+                            if (o.BreakBeforeInto) Soft();
+                            EmitTo(into + 1);
+                        }
+                        EmitTo(spec.Target.FirstTokenIndex);
+                        using (Ind(o.IndentTable))
+                        {
+                            if (o.BreakBeforeTable) Soft();
+                            if (spec.Target is NamedTableReference n && n.TableHints.Count > 0 && n.SchemaObject != null)
+                                EmitWith(n, () => TableHints(n, o.Hints));
+                            else
+                                Emit(spec.Target);
+                        }
                     }
-                    EmitTo(spec.Target.FirstTokenIndex);
-                    if (o.BreakBeforeTable) Soft();
-                    Emit(spec.Target);
                 }
                 if (spec.TableReference != null)
                 {
@@ -270,6 +282,88 @@ namespace Quill.Core.Formatting
                 Output(spec.OutputClause, spec.OutputIntoClause, o.Output);
             });
             OptionHints(s.OptimizerHints, o.Option);
+        }
+
+        /// <summary>TOP ( expression ) [PERCENT] of a MERGE.</summary>
+        private void MergeTop(TopRowFilter top, MergeTopOptions t)
+        {
+            int kw = top.FirstTokenIndex;
+            if (kw < _cursor) return;
+            EmitWith(top, () =>
+            {
+                using (Ind(t.IndentTop))
+                {
+                    if (t.BreakBeforeTop) Soft();
+                    EmitTo(kw + 1);
+                    int open = Find(kw + 1, top.LastTokenIndex + 1, TSqlTokenType.LeftParenthesis);
+                    int close = open >= 0 ? S.MatchingParen(open) : -1;
+                    if (open >= 0 && close > open && close <= top.LastTokenIndex)
+                    {
+                        EmitTo(open);
+                        if (t.BreakBeforeOpenBrace) Soft();
+                        else if (t.SpaceAfterTop) ForceSpace();
+                        else NoSpace();
+                        EmitTo(open + 1);
+                        using (Ind(I))
+                        {
+                            if (t.BreakAfterOpenBrace) Soft();
+                            else if (t.SpacesWithinBraces) ForceSpace();
+                            else NoSpace();
+                            EmitTo(close);
+                        }
+                        if (t.BreakBeforeCloseBrace) Soft();
+                        else if (t.SpacesWithinBraces) ForceSpace();
+                        else NoSpace();
+                        EmitTo(close + 1);
+                    }
+                    int percent = top.Percent ? FindWord(_cursor, top.LastTokenIndex + 1, "percent") : -1;
+                    if (percent >= 0)
+                    {
+                        EmitTo(percent);
+                        using (Ind(t.IndentPercent))
+                        {
+                            if (t.BreakBeforePercent) Soft();
+                            EmitTo(percent + 1);
+                        }
+                    }
+                }
+            });
+        }
+
+        /// <summary>A table name followed by WITH ( hint, ... ); the hints are emitted with normal spacing.</summary>
+        private void TableHints(NamedTableReference n, TableHintOptions h)
+        {
+            var hints = n.TableHints;
+            int with = FindWord(n.SchemaObject.LastTokenIndex + 1, hints[0].FirstTokenIndex, "with");
+            int open = with >= 0 ? Find(with + 1, hints[0].FirstTokenIndex, TSqlTokenType.LeftParenthesis) : -1;
+            int close = open >= 0 ? S.MatchingParen(open) : -1;
+            if (close < hints[hints.Count - 1].LastTokenIndex) return;
+            EmitTo(with);
+            using (Ind(h.IndentWith))
+            {
+                if (h.BreakBeforeWith) Soft();
+                EmitTo(with + 1);
+                using (Ind(h.IndentBraces))
+                {
+                    EmitTo(open);
+                    if (h.BreakBeforeOpenBrace) Soft();
+                    else if (h.SpaceBeforeHints) ForceSpace();
+                    else NoSpace();
+                    EmitTo(open + 1);
+                    using (Ind(h.IndentHints))
+                    {
+                        EmitTo(hints[0].FirstTokenIndex);
+                        if (h.BreakAfterOpenBrace) Soft();
+                        else if (h.SpacesWithinBraces) ForceSpace();
+                        else NoSpace();
+                        EmitTo(close);
+                    }
+                    if (h.BreakBeforeCloseBrace) Soft();
+                    else if (h.SpacesWithinBraces) ForceSpace();
+                    else NoSpace();
+                    EmitTo(close + 1);
+                }
+            }
         }
 
         private void MergeAction(MergeActionClause a, MergeOptions o)

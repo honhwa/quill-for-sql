@@ -21,20 +21,44 @@ namespace Quill.Core.Formatting
                 if (s.FirstTokenIndex < 0 || s.LastTokenIndex < _cursor) continue;
                 if (tran.Count > 0 && EndsTransaction(s)) tran.Pop().Dispose();
 
-                if (prev != null && (BlankAround(prev) || BlankAround(s))) Blank();
+                // "Line break after label" off: the statement stays on the label's line.
+                bool afterLabel = prev is LabelStatement && !P.Labels.BreakAfterLabel;
+                if (prev != null && ((BlankAround(prev) && !afterLabel) || BlankAround(s))) Blank();
                 _allowBlank = true;
                 EmitTo(s.FirstTokenIndex);
                 _allowBlank = false;
                 if (_last >= 0)
                 {
-                    Hard();
-                    if (P.Misc.MaxBlankLinesBetweenStatements > 0 && NewlinesBefore(s.FirstTokenIndex) >= 2) Blank();
+                    if (afterLabel) ForceSpace(); // a comment in between still forces its line break
+                    else
+                    {
+                        Hard();
+                        if (P.Misc.MaxBlankLinesBetweenStatements > 0 && NewlinesBefore(s.FirstTokenIndex) >= 2) Blank();
+                    }
                 }
-                Emit(s);
+                if (s is LabelStatement)
+                {
+                    using (LabelScope()) Emit(s);
+                }
+                else
+                {
+                    Emit(s);
+                }
                 if (P.Code.IndentTransactionBody && s is BeginTransactionStatement) tran.Push(Ind(I));
                 prev = s;
             }
             while (tran.Count > 0) tran.Pop().Dispose();
+        }
+
+        /// <summary>The indentation of a GOTO label line, per the Labels options.</summary>
+        private DocBuilder.Scope LabelScope()
+        {
+            switch (P.Labels.IndentStyle)
+            {
+                case Settings.LabelIndent.OneLevelLess: return Ind(-I);
+                case Settings.LabelIndent.LeftmostColumn: return B.Column(0);
+                default: return default;
+            }
         }
 
         private static bool EndsTransaction(TSqlStatement s) =>
@@ -498,7 +522,20 @@ namespace Quill.Core.Formatting
             if (type >= 0)
             {
                 EmitTo(type);
-                if (o.BreakBeforeType) Soft();
+                using (Ind(o.IndentType))
+                {
+                    if (o.BreakBeforeType) Soft();
+                    var events = s.TriggerActions;
+                    if (events.Count > 0 && events[0].FirstTokenIndex > type)
+                    {
+                        EmitTo(events[0].FirstTokenIndex); // for / after / instead of
+                        using (Ind(o.IndentEvents))
+                        {
+                            if (o.BreakBeforeFirstEvent) Soft();
+                            EmitList(events, o.StackEvents);
+                        }
+                    }
+                }
             }
             RoutineBody(s.StatementList, o.Body);
         }
@@ -544,6 +581,53 @@ namespace Quill.Core.Formatting
         {
             if (s.SchemaObjectName != null) EmitTo(s.SchemaObjectName.LastTokenIndex + 1);
             if (s.Definition != null) TableDefinitionLayout(s.Definition, P.CreateTable.Columns);
+            StorageOptionsLayout(s);
+        }
+
+        /// <summary>ON filegroup, TEXTIMAGE_ON, FILESTREAM_ON and WITH (...) after the column list.</summary>
+        private void StorageOptionsLayout(CreateTableStatement s)
+        {
+            var ranges = new List<(int start, int end)>();
+            void Keyed(TSqlFragment value)
+            {
+                if (value == null || value.FirstTokenIndex < _cursor) return;
+                int kw = Prev(value.FirstTokenIndex); // on / textimage_on / filestream_on
+                if (kw >= _cursor) ranges.Add((kw, value.LastTokenIndex));
+            }
+            Keyed(s.OnFileGroupOrPartitionScheme);
+            Keyed(s.TextImageOn);
+            Keyed(s.FileStreamOn);
+            if (s.Options.Count > 0 && s.Options[0].FirstTokenIndex >= _cursor)
+            {
+                int with = FindWord(_cursor, s.Options[0].FirstTokenIndex, "with");
+                int open = with >= 0 ? Find(with + 1, s.Options[0].FirstTokenIndex, TSqlTokenType.LeftParenthesis) : -1;
+                int close = open >= 0 ? S.MatchingParen(open) : -1;
+                if (close > 0) ranges.Add((with, close));
+            }
+            if (ranges.Count == 0) return;
+            ranges.Sort((a, b) => a.start.CompareTo(b.start));
+            for (int k = 1; k < ranges.Count; k++)
+                if (ranges[k].start <= ranges[k - 1].end) return; // unexpected shape: keep default spacing
+
+            var o = P.CreateTable.Storage;
+            EmitTo(ranges[0].start);
+            using (Ind(o.IndentOptions))
+            {
+                if (o.BreakBefore) Soft();
+                if (o.Stack == StackMode.Simple || o.Stack == StackMode.Table)
+                {
+                    for (int k = 0; k < ranges.Count; k++)
+                    {
+                        EmitTo(ranges[k].start);
+                        if (k > 0) Soft();
+                        EmitTo(ranges[k].end + 1);
+                    }
+                }
+                else
+                {
+                    EmitFillRanges(ranges);
+                }
+            }
         }
     }
 }

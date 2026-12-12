@@ -475,6 +475,20 @@ try {
   });
   check('onTypeFormatting with formatOnSemicolon off -> []', reloaded ? Array.isArray(r.result) && r.result.length === 0 : isTextEditArray(r.result), r.result ?? r.error);
 
+  // Keyword case while typing (formatWordsWhileTyping, on by default): the space after "SELECT" lowers it.
+  check('  onTypeFormatting also triggers on space', caps?.documentOnTypeFormattingProvider?.moreTriggerCharacter?.includes(' '), caps?.documentOnTypeFormattingProvider);
+  const typedUri = 'file:///c%3A/temp/typed.sql';
+  const typed = 'SELECT a FROM ';
+  lsp.notify('textDocument/didOpen', { textDocument: { uri: typedUri, languageId: 'sql', version: 1, text: typed } });
+  r = await lsp.request('textDocument/onTypeFormatting', {
+    textDocument: { uri: typedUri },
+    position: { line: 0, character: typed.length },
+    ch: ' ',
+    options: { tabSize: 4, insertSpaces: true },
+  });
+  check('onTypeFormatting " " after a keyword -> keyword case edit', isTextEditArray(r.result) && applyEdits(typed, r.result) === 'SELECT a from ', r.result ?? r.error);
+  lsp.notify('textDocument/didClose', { textDocument: { uri: typedUri } });
+
   lsp.notify('textDocument/didClose', { textDocument: { uri } });
   r = await lsp.request('textDocument/formatting', { textDocument: { uri } });
   check('formatting after didClose -> RequestFailed', isError(r, -32803), r.error);

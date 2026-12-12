@@ -36,6 +36,8 @@ The mssql extension also registers a SQL formatter, so tell VS Code which one to
 To format a statement as soon as you type its `;`, also set `"editor.formatOnType": true` in the
 `[sql]` block and `"formatOnSemicolon": true` in Quill's own settings (below). VS Code only sends
 on-type requests when `editor.formatOnType` is on; Quill only acts on them when its setting is on.
+With `editor.formatOnType` on, Quill also gives keywords, functions and types the profile's case as
+you finish them with a space, Enter, `(`, `)` or `,` (`formatWordsWhileTyping`, on by default).
 
 ## Commands and keys
 
