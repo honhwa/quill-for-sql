@@ -390,6 +390,9 @@ namespace Quill.Ssms.CodeCompletion
         /// <summary>The database selected for the window (from its caption, which follows the toolbar database box).</summary>
         private string CurrentDatabase(SsmsConnection c)
         {
+            // Read live from SSMS's editor when possible: the caption may be Quill's own tab template.
+            var live = Features.Chrome.ChromeFeature.DatabaseOf(_view);
+            if (live != null) return live;
             try
             {
                 var dte = SsmsConnection.Dte();

@@ -17,6 +17,7 @@ namespace Quill.Core.Settings
         public NotificationSettings Notifications { get; set; } = new NotificationSettings();
         public HistorySettings History { get; set; } = new HistorySettings();
         public CaptionSettings Caption { get; set; } = new CaptionSettings();
+        public TabColorSettings TabColors { get; set; } = new TabColorSettings();
         public ResultGridSettings ResultGrid { get; set; } = new ResultGridSettings();
         public CsvExportSettings CsvExport { get; set; } = new CsvExportSettings();
     }
@@ -164,6 +165,25 @@ namespace Quill.Core.Settings
         public bool ChangeTabCaption { get; set; } = true;
         public string TabTemplate { get; set; } = "$File$[ - $Server$.$Database$ ($User$)]";
         public bool AdjustTabWidth { get; set; }
+    }
+
+    /// <summary>When the editor shows a thin environment-colored bar above the text.</summary>
+    public enum EnvironmentBarMode
+    {
+        Never,
+        /// <summary>Only when the document tab could not be colored (for example a floating window).</summary>
+        WhenTabNotColored,
+        Always,
+    }
+
+    /// <summary>Where an environment's color (Environments / EnvironmentRules) is shown in SSMS.</summary>
+    public sealed class TabColorSettings
+    {
+        /// <summary>Tint the query window's document tab.</summary>
+        public bool ColorTabs { get; set; } = true;
+        /// <summary>Color the query window's own status bar (server, login, database).</summary>
+        public bool ColorStatusBar { get; set; } = true;
+        public EnvironmentBarMode EditorBar { get; set; } = EnvironmentBarMode.WhenTabNotColored;
     }
 
     public enum SummaryPanelVisibility { Never, Always, WhenMultipleCellsSelected }

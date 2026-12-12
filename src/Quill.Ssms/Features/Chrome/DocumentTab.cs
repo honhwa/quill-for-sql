@@ -1,0 +1,217 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Data;
+using System.Windows.Documents;
+using System.Windows.Media;
+
+namespace Quill.Ssms.Features.Chrome
+{
+    /// <summary>
+    /// The document well tab of one window frame: the shell's DocumentTabItem (Microsoft.VisualStudio.Shell.ViewManager)
+    /// whose DataContext is the frame's View (WindowFrame.FrameView). Same type names in the VS 2015 and VS 2017 shells
+    /// (SSMS 17 and 18-20). Colored with an adorner, so the shell's tab template and its selected/hover states are
+    /// left alone, and widened (Adjust tab width by caption) by lifting the MaxWidth of its TabItemTextControl.
+    /// </summary>
+    internal sealed class DocumentTab
+    {
+        private const int MaxVisuals = 100000;
+        private readonly FrameworkElement _tab;
+        private TabColorAdorner _adorner;
+        private FrameworkElement _text;
+        private object _textMaxWidth;
+
+        private DocumentTab(FrameworkElement tab)
+        {
+            _tab = tab;
+        }
+
+        /// <summary>Still the tab of this view and still on screen (tabs are re-created when a document moves).</summary>
+        public bool IsValidFor(object frameView) =>
+            ReferenceEquals(_tab.DataContext, frameView) && PresentationSource.FromVisual(_tab) != null;
+
+        /// <summary>Finds the tab whose DataContext is <paramref name="frameView"/> in any of the application's windows.</summary>
+        public static DocumentTab Find(object frameView)
+        {
+            if (frameView == null) return null;
+            var app = Application.Current;
+            if (app == null) return null;
+            int budget = MaxVisuals;
+            foreach (Window window in app.Windows)
+            {
+                var tab = FindIn(window, frameView, ref budget);
+                if (tab != null) return new DocumentTab(tab);
+                if (budget <= 0) break;
+            }
+            return null;
+        }
+
+        private static FrameworkElement FindIn(DependencyObject root, object frameView, ref int budget)
+        {
+            var stack = new Stack<DependencyObject>();
+            stack.Push(root);
+            while (stack.Count > 0 && budget-- > 0)
+            {
+                var node = stack.Pop();
+                if (node is FrameworkElement fe && IsTabItem(fe.GetType()))
+                {
+                    if (ReferenceEquals(fe.DataContext, frameView)) return fe;
+                    continue; // tabs do not contain tabs
+                }
+                if (!(node is Visual) && !(node is System.Windows.Media.Media3D.Visual3D)) continue;
+                int n = VisualTreeHelper.GetChildrenCount(node);
+                for (int i = 0; i < n; i++) stack.Push(VisualTreeHelper.GetChild(node, i));
+            }
+            return null;
+        }
+
+        private static readonly Dictionary<Type, bool> TabTypes = new Dictionary<Type, bool>();
+
+        private static bool IsTabItem(Type type)
+        {
+            if (TabTypes.TryGetValue(type, out bool known)) return known;
+            bool isTab = false;
+            for (var t = type; t != null && !isTab; t = t.BaseType) isTab = t.Name == "DocumentTabItem";
+            TabTypes[type] = isTab;
+            return isTab;
+        }
+
+        /// <summary>Tints the tab with the color, or removes the tint for null. False when there is no adorner layer.</summary>
+        public bool SetColor(Color? color)
+        {
+            if (color == null)
+            {
+                _adorner?.Detach();
+                _adorner = null;
+                return true;
+            }
+            if (_adorner != null)
+            {
+                _adorner.SetColor(color.Value);
+                return true;
+            }
+            var layer = AdornerLayer.GetAdornerLayer(_tab);
+            if (layer == null) return false;
+            _adorner = new TabColorAdorner(_tab, layer, color.Value);
+            layer.Add(_adorner);
+            return true;
+        }
+
+        /// <summary>Lets the tab grow to its whole caption (true) or restores the shell's width limit (false).</summary>
+        public void SetAdjustWidth(bool adjust)
+        {
+            if (adjust)
+            {
+                if (_text == null)
+                {
+                    _text = FindDescendant(_tab, "TabItemTextControl");
+                    if (_text == null) return;
+                    _textMaxWidth = _text.ReadLocalValue(FrameworkElement.MaxWidthProperty);
+                }
+                if (!double.IsPositiveInfinity(_text.MaxWidth))
+                {
+                    _text.MaxWidth = double.PositiveInfinity;
+                    Refit(_text);
+                }
+            }
+            else if (_text != null)
+            {
+                if (_textMaxWidth == DependencyProperty.UnsetValue) _text.ClearValue(FrameworkElement.MaxWidthProperty);
+                else if (_textMaxWidth is BindingExpressionBase binding) _text.SetBinding(FrameworkElement.MaxWidthProperty, binding.ParentBindingBase);
+                else _text.SetValue(FrameworkElement.MaxWidthProperty, _textMaxWidth);
+                Refit(_text);
+                _text = null;
+            }
+        }
+
+        /// <summary>Removes everything Quill added to the tab.</summary>
+        public void Reset()
+        {
+            SetColor(null);
+            SetAdjustWidth(false);
+        }
+
+        /// <summary>TabItemTextControl only re-fits (middle ellipsis) when its text changes.</summary>
+        private static void Refit(FrameworkElement text)
+        {
+            try
+            {
+                Reflect.Invoke(text, "UpdateTextContent");
+            }
+            catch (Exception ex)
+            {
+                QuillHost.LogOnce("chrome-refit", "Tab width: re-fitting the caption failed: " + ex.Message);
+            }
+        }
+
+        private static FrameworkElement FindDescendant(DependencyObject root, string typeName)
+        {
+            var stack = new Stack<DependencyObject>();
+            stack.Push(root);
+            int budget = 5000;
+            while (stack.Count > 0 && budget-- > 0)
+            {
+                var node = stack.Pop();
+                if (!ReferenceEquals(node, root) && node is FrameworkElement fe && Reflect.IsType(fe, typeName)) return fe;
+                int n = VisualTreeHelper.GetChildrenCount(node);
+                for (int i = 0; i < n; i++) stack.Push(VisualTreeHelper.GetChild(node, i));
+            }
+            return null;
+        }
+    }
+
+    /// <summary>A translucent fill plus a solid stripe along the top of a document tab. Not hit-testable.</summary>
+    internal sealed class TabColorAdorner : Adorner
+    {
+        private const byte FillAlpha = 0x55;
+        private const double StripeHeight = 3;
+        private readonly AdornerLayer _layer;
+        private Brush _fill;
+        private Brush _stripe;
+
+        public TabColorAdorner(UIElement tab, AdornerLayer layer, Color color) : base(tab)
+        {
+            _layer = layer;
+            IsHitTestVisible = false;
+            SetColor(color);
+            tab.IsVisibleChanged += OnTabVisibleChanged;
+        }
+
+        public void SetColor(Color color)
+        {
+            _fill = Frozen(Color.FromArgb(FillAlpha, color.R, color.G, color.B));
+            _stripe = Frozen(Color.FromRgb(color.R, color.G, color.B));
+            InvalidateVisual();
+        }
+
+        public void Detach()
+        {
+            AdornedElement.IsVisibleChanged -= OnTabVisibleChanged;
+            try
+            {
+                _layer.Remove(this);
+            }
+            catch (Exception ex)
+            {
+                QuillHost.LogOnce("chrome-adorner-remove", "Tab color: removing the adorner failed: " + ex.Message);
+            }
+        }
+
+        private void OnTabVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => InvalidateVisual();
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            var size = AdornedElement.RenderSize;
+            if (!AdornedElement.IsVisible || size.Width <= 0 || size.Height <= 0) return;
+            dc.DrawRectangle(_fill, null, new Rect(size));
+            dc.DrawRectangle(_stripe, null, new Rect(0, 0, size.Width, Math.Min(StripeHeight, size.Height)));
+        }
+
+        private static Brush Frozen(Color c)
+        {
+            var b = new SolidColorBrush(c);
+            b.Freeze();
+            return b;
+        }
+    }
+}

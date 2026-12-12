@@ -82,6 +82,19 @@ namespace Quill.Core
         public EnvironmentDefinition ResolveEnvironment(string server, string database) =>
             EnvironmentResolver.Resolve(Settings, server, database);
 
+        /// <summary>
+        /// The query tab caption from Caption.TabTemplate, or null when tab captions are off or the template
+        /// renders empty (the host then keeps its own caption).
+        /// </summary>
+        public string TabCaption(CaptionValues values) =>
+            Settings.Caption?.ChangeTabCaption == true ? NullIfEmpty(CaptionTemplate.Render(Settings.Caption.TabTemplate, values)) : null;
+
+        /// <summary>The main window title from Caption.MainWindowTemplate, or null when it is off or renders empty.</summary>
+        public string MainWindowCaption(CaptionValues values) =>
+            Settings.Caption?.ChangeMainWindowTitle == true ? NullIfEmpty(CaptionTemplate.Render(Settings.Caption.MainWindowTemplate, values)) : null;
+
+        private static string NullIfEmpty(string s) => string.IsNullOrEmpty(s) ? null : s;
+
         /// <summary>The completion list at the caret. Never throws; an analysis error gives an empty list.</summary>
         public CompletionList Complete(string text, int caret, ICompletionMetadata metadata)
         {
