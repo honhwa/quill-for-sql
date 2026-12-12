@@ -74,6 +74,16 @@ namespace Quill.Ssms.CodeCompletion
             return entry.Model;
         }
 
+        /// <summary>
+        /// The model only if it is already loaded: never starts a load or a refresh and never blocks. Used by
+        /// formatting ("Identifier case: as in database"), which must not wait for or cause database traffic.
+        /// </summary>
+        public static DatabaseModel PeekModel(SsmsConnection c, string database)
+        {
+            if (c == null || string.IsNullOrEmpty(database)) return null;
+            return Dbs.TryGetValue(c.Key + "|" + database, out var entry) ? entry.Model : null;
+        }
+
         public static List<string> GetDatabaseNames(SsmsConnection c)
         {
             var entry = Servers.GetOrAdd(c.Key, _ => new ServerEntry());

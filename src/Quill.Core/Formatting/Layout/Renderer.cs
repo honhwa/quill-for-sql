@@ -77,8 +77,8 @@ namespace Quill.Core.Formatting.Layout
                         for (int i = c.Parts.Count - 1; i >= 0; i--) stack.Add(new Cmd(cmd.Indent, cmd.Align, cmd.Mode, c.Parts[i]));
                         break;
                     case IndentDoc ind:
-                        stack.Add(ind.Align
-                            ? new Cmd(cmd.Indent, cmd.Align + ind.Columns, cmd.Mode, ind.Content)
+                        stack.Add(ind.Absolute ? new Cmd(ind.Columns, 0, cmd.Mode, ind.Content)
+                            : ind.Align ? new Cmd(cmd.Indent, cmd.Align + ind.Columns, cmd.Mode, ind.Content)
                             : new Cmd(cmd.Indent + ind.Columns, cmd.Align, cmd.Mode, ind.Content));
                         break;
                     case GroupDoc g:

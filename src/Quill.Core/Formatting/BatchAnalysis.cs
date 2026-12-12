@@ -26,15 +26,20 @@ namespace Quill.Core.Formatting
         /// <summary>Alias references and the spelling of their declaration.</summary>
         public readonly Dictionary<int, string> AliasReferences = new Dictionary<int, string>();
         public readonly Dictionary<TSqlFragment, SubqueryKind> SubqueryKinds = new Dictionary<TSqlFragment, SubqueryKind>();
+        /// <summary>Identifier tokens and their spelling in the database ("Identifier case: as in database").</summary>
+        public readonly Dictionary<int, string> IdentifierSpellings = new Dictionary<int, string>();
         private readonly Dictionary<int, List<TSqlFragment>> _handlerStarts = new Dictionary<int, List<TSqlFragment>>();
 
-        public BatchAnalysis(TSqlFragment root, IList<TSqlParserToken> tokens, TextCaseOptions textCase)
+        /// <param name="names">Database spellings; only used when the identifier case is "as in database".</param>
+        public BatchAnalysis(TSqlFragment root, IList<TSqlParserToken> tokens, TextCaseOptions textCase, IdentifierCatalog names = null)
         {
             _tokens = tokens;
             _case = textCase;
             var v = new Collector(this);
             root.Accept(v);
             v.ResolveAliases();
+            if (names != null && textCase.Identifier == CaseStyle.AsDeclared)
+                NameResolver.Resolve(root, tokens, names, IdentifierSpellings, i => DataTypeTokens.Contains(i) || BuiltinTokens.Contains(i));
             foreach (var list in _handlerStarts.Values)
                 list.Sort((a, b) => (b.LastTokenIndex - b.FirstTokenIndex).CompareTo(a.LastTokenIndex - a.FirstTokenIndex));
         }
@@ -101,7 +106,8 @@ namespace Quill.Core.Formatting
             if (AliasDeclarationTokens.Contains(index)) return _case.Alias == CaseStyle.AsDeclared ? text : ApplyCase(_case.Alias, text);
             if (DataTypeTokens.Contains(index)) return ApplyCase(_case.DataType, text);
             if (BuiltinTokens.Contains(index)) return ApplyCase(_case.BuiltinFunction, text);
-            if (_case.Identifier == CaseStyle.AsDeclared) return text; // needs database metadata
+            // As in the database: the catalog's spelling when the host passed one and the name is known.
+            if (_case.Identifier == CaseStyle.AsDeclared) return IdentifierSpellings.TryGetValue(index, out var spelled) ? spelled : text;
             return ApplyCase(_case.Identifier, text);
         }
 

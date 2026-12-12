@@ -15,6 +15,7 @@ namespace Quill.Core
     {
         private readonly SqlFormatter _formatter;
         private readonly CompletionEngine _completion;
+        private readonly TypingCase _typingCase;
 
         public QuillEngine(QuillSettings settings, FormatProfile profile)
         {
@@ -22,6 +23,7 @@ namespace Quill.Core
             Profile = profile ?? new FormatProfile();
             _formatter = new SqlFormatter(Profile, Settings.Formatting);
             _completion = new CompletionEngine(Settings.Completion, Profile, Settings.Formatting.SqlVersion, Settings.Formatting);
+            _typingCase = new TypingCase(Profile, Settings.Formatting.SqlVersion);
         }
 
         public QuillSettings Settings { get; }
@@ -55,6 +57,64 @@ namespace Quill.Core
         /// </summary>
         public FormatResult FormatCompletedStatement(string text, int semicolonOffset) =>
             Guard(() => _formatter.FormatRange(text ?? "", Clamp(text, semicolonOffset), Clamp(text, semicolonOffset), quiet: true));
+
+        // Overloads taking database spellings for the text case option "Identifier case: as in database".
+        // Hosts pass names only from metadata they already have loaded; null behaves like the overloads above.
+
+        /// <summary>Format Document, spelling known identifiers as the database does.</summary>
+        public FormatResult FormatDocument(string text, IdentifierCatalog names) => Guard(() => _formatter.FormatDocument(text ?? "", names));
+
+        /// <summary>Format Selection, spelling known identifiers as the database does.</summary>
+        public FormatResult FormatRange(string text, int start, int length, IdentifierCatalog names) =>
+            Guard(() => _formatter.FormatRange(text ?? "", Clamp(text, start), Clamp(text, start + Math.Max(0, length)), names: names));
+
+        /// <summary>Format Current Statement, spelling known identifiers as the database does.</summary>
+        public FormatResult FormatStatementAt(string text, int offset, IdentifierCatalog names) =>
+            Guard(() => _formatter.FormatRange(text ?? "", Clamp(text, offset), Clamp(text, offset), names: names));
+
+        /// <summary>Format on ';', spelling known identifiers as the database does.</summary>
+        public FormatResult FormatCompletedStatement(string text, int semicolonOffset, IdentifierCatalog names) =>
+            Guard(() => _formatter.FormatRange(text ?? "", Clamp(text, semicolonOffset), Clamp(text, semicolonOffset), quiet: true, names: names));
+
+        /// <summary>
+        /// Keyword case while typing (formatting.formatWordsWhileTyping). Call after a space, tab, line break,
+        /// '(', ')', ',' or ';' was typed, with <paramref name="caret"/> just after it: returns the edit that gives
+        /// the word before it the profile's keyword, function or data type case, or null (setting off, not a
+        /// keyword in this context, already cased, or inside a comment, string or quoted name). Only the text
+        /// before the caret is read. The edit never changes the text's length.
+        /// </summary>
+        public TextEdit? CaseWordBeforeCaret(string text, int caret)
+        {
+            if (!Settings.Formatting.FormatWordsWhileTyping || string.IsNullOrEmpty(text)) return null;
+            try
+            {
+                return _typingCase.WordBeforeCaret(text, Clamp(text, caret));
+            }
+            catch (Exception)
+            {
+                return null; // never let a typing helper disturb the editor
+            }
+        }
+
+        /// <summary>
+        /// Cheap pre-check for <see cref="CaseWordBeforeCaret"/> that hosts can run on every keystroke before
+        /// fetching the document text: false when the setting is off or no case style would change the word.
+        /// </summary>
+        public bool MayRecaseWord(string word)
+        {
+            if (!Settings.Formatting.FormatWordsWhileTyping) return false;
+            try
+            {
+                return _typingCase.MayRecase(word);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>The characters that finish a word for <see cref="CaseWordBeforeCaret"/>.</summary>
+        public static bool IsWordDelimiter(char c) => TypingCase.IsDelimiter(c);
 
         /// <summary>Span of the innermost statement at an offset, or null.</summary>
         public TextSpan? FindStatementAt(string text, int offset) => _formatter.FindStatementAt(text ?? "", Clamp(text, offset));

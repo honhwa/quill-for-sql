@@ -63,18 +63,21 @@ namespace Quill.Core.Formatting.Layout
     /// <summary>
     /// Content whose line breaks are indented by Columns more than the surrounding text. An aligning
     /// indent (Align = true) is always written as spaces after the tab indentation, so text lined up
-    /// under a column stays lined up whatever the reader's tab width.
+    /// under a column stays lined up whatever the reader's tab width. An absolute indent puts the line
+    /// breaks at column Columns whatever the surrounding indentation (labels in the first column).
     /// </summary>
     internal sealed class IndentDoc : Doc
     {
-        public IndentDoc(int columns, bool align = false)
+        public IndentDoc(int columns, bool align = false, bool absolute = false)
         {
             Columns = columns;
             Align = align;
+            Absolute = absolute;
         }
 
         public int Columns { get; }
         public bool Align { get; }
+        public bool Absolute { get; }
         public ConcatDoc Content { get; } = new ConcatDoc();
     }
 

@@ -18,7 +18,7 @@ namespace Quill.Ssms
         private const string UndoName = "Quill: Format";
 
         public static void FormatDocument(ITextView view, string file) =>
-            Run(view, file, "Format Document", (engine, text) => engine.FormatDocument(text), quiet: false);
+            Run(view, file, "Format Document", (engine, text) => engine.FormatDocument(text, FormatNames.For(engine, text, 0, text.Length)), quiet: false);
 
         /// <summary>Format Selection; an empty selection formats the statement at the caret (Core widens ranges to statements).</summary>
         public static void FormatSelection(ITextView view, string file)
@@ -35,20 +35,20 @@ namespace Quill.Ssms
                 start = span.Start.Position;
                 length = span.Length;
             }
-            Run(view, file, "Format Selection", (engine, text) => engine.FormatRange(text, start, length), quiet: false);
+            Run(view, file, "Format Selection", (engine, text) => engine.FormatRange(text, start, length, FormatNames.For(engine, text, start, start + length)), quiet: false);
         }
 
         public static void FormatStatement(ITextView view, string file)
         {
             int caret = view.Caret.Position.BufferPosition.Position;
-            Run(view, file, "Format Current Statement", (engine, text) => engine.FormatStatementAt(text, caret), quiet: false);
+            Run(view, file, "Format Current Statement", (engine, text) => engine.FormatStatementAt(text, caret, FormatNames.For(engine, text, caret, caret)), quiet: false);
         }
 
         public static void FormatCompletedStatement(ITextView view, string file, int semicolonOffset) =>
-            Run(view, file, "Format on ;", (engine, text) => engine.FormatCompletedStatement(text, semicolonOffset), quiet: true);
+            Run(view, file, "Format on ;", (engine, text) => engine.FormatCompletedStatement(text, semicolonOffset, FormatNames.For(engine, text, semicolonOffset, semicolonOffset)), quiet: true);
 
         public static void FormatPasted(ITextView view, string file, int start, int length) =>
-            Run(view, file, "Format on paste", (engine, text) => engine.FormatRange(text, start, length), quiet: true);
+            Run(view, file, "Format on paste", (engine, text) => engine.FormatRange(text, start, length, FormatNames.For(engine, text, start, start + length)), quiet: true);
 
         private static void Run(ITextView view, string file, string operation, Func<QuillEngine, string, FormatResult> format, bool quiet)
         {

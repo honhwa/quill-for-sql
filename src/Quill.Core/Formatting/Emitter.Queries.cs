@@ -91,7 +91,31 @@ namespace Quill.Core.Formatting
             using (Group(P.Select.SingleLine))
             {
                 QueryExpr(s.QueryExpression, P.Select, s.Into);
+                Compute(s.ComputeClauses, P.Select.Compute);
                 OptionHints(s.OptimizerHints, P.Select.Option);
+            }
+        }
+
+        /// <summary>COMPUTE sum(a), max(b) [BY a]: one clause each, the body with normal spacing.</summary>
+        private void Compute(IList<ComputeClause> clauses, ClauseOptions o)
+        {
+            if (clauses == null) return;
+            foreach (var c in clauses)
+            {
+                if (c.FirstTokenIndex < _cursor) continue;
+                EmitWith(c, () => Clause(o, c.FirstTokenIndex, Next(c.FirstTokenIndex), () =>
+                {
+                    // sum(b): the function keyword is not a FunctionCall here, so keep its '(' attached.
+                    foreach (var f in c.ComputeFunctions)
+                    {
+                        int open = Find(_cursor, f.LastTokenIndex + 1, TSqlTokenType.LeftParenthesis);
+                        if (open < 0) continue;
+                        EmitTo(open);
+                        NoSpace();
+                        EmitTo(f.LastTokenIndex + 1);
+                    }
+                    EmitTo(c.LastTokenIndex + 1);
+                }));
             }
         }
 

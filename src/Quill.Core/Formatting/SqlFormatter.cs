@@ -29,7 +29,8 @@ namespace Quill.Core.Formatting
 
         // ------------------------------------------------------------------ whole document
 
-        public FormatResult FormatDocument(string text)
+        /// <param name="names">Optional database spellings for "Identifier case: as in database".</param>
+        public FormatResult FormatDocument(string text, IdentifierCatalog names = null)
         {
             if (string.IsNullOrWhiteSpace(text)) return FormatResult.Unchanged("Nothing to format");
             var nl = NewlineOf(text);
@@ -73,7 +74,7 @@ namespace Quill.Core.Formatting
                 }
                 else
                 {
-                    var output = FormatBatch(batch, nl, 0);
+                    var output = FormatBatch(batch, nl, 0, names);
                     if (output == null)
                     {
                         piece = TrimBlankLines(raw, out int cut);
@@ -126,7 +127,7 @@ namespace Quill.Core.Formatting
 
         // ------------------------------------------------------------------ ranges
 
-        public FormatResult FormatRange(string text, int start, int end, bool quiet = false)
+        public FormatResult FormatRange(string text, int start, int end, bool quiet = false, IdentifierCatalog names = null)
         {
             if (string.IsNullOrWhiteSpace(text)) return FormatResult.Unchanged(quiet ? null : "Nothing to format");
             start = Clamp(start, 0, text.Length);
@@ -141,7 +142,7 @@ namespace Quill.Core.Formatting
                 s = start;
                 e = start;
             }
-            if (s == 0 && e >= LastNonWhite(text)) return FormatDocument(text);
+            if (s == 0 && e >= LastNonWhite(text)) return FormatDocument(text, names);
 
             var nl = NewlineOf(text);
             var lines = new LineIndex(text);
@@ -162,7 +163,7 @@ namespace Quill.Core.Formatting
                 var batch = SqlScript.Parse(text, seg, Version, lines);
                 if (!batch.Ok)
                 {
-                    var para = FormatParagraph(text, seg, ls, le, nl, lines);
+                    var para = FormatParagraph(text, seg, ls, le, nl, lines, names);
                     if (para != null)
                     {
                         replacements.Add(para);
@@ -175,7 +176,7 @@ namespace Quill.Core.Formatting
                 var targets = Targets(batch, ls, le);
                 if (targets == null) continue;
 
-                var output = FormatBatch(batch, nl, 0);
+                var output = FormatBatch(batch, nl, 0, names);
                 if (output == null)
                 {
                     diagnostics.Add(VerifyFailure(seg.Start, lines));
@@ -372,7 +373,7 @@ namespace Quill.Core.Formatting
         }
 
         /// <summary>For a batch that does not parse: format the blank-line separated paragraph under the range, if that parses alone.</summary>
-        private Replacement FormatParagraph(string text, Segment seg, int ls, int le, string nl, LineIndex lines)
+        private Replacement FormatParagraph(string text, Segment seg, int ls, int le, string nl, LineIndex lines, IdentifierCatalog names)
         {
             int ps = seg.Start + ls, pe = seg.Start + le;
             ps = SqlScript.LineStart(text, ps);
@@ -402,7 +403,7 @@ namespace Quill.Core.Formatting
             while (indentChars < raw.Length && (raw[indentChars] == ' ' || raw[indentChars] == '\t')) indentChars++;
             int columns = 0;
             for (int i = 0; i < indentChars; i++) columns = raw[i] == '\t' ? (columns / _p.Text.TabSize + 1) * _p.Text.TabSize : columns + 1;
-            var output = FormatBatch(batch, nl, columns);
+            var output = FormatBatch(batch, nl, columns, names);
             if (output == null) return null;
             var trimmed = raw.TrimEnd();
             var r = new Replacement(ps, trimmed.Length, output.Text);
@@ -485,9 +486,9 @@ namespace Quill.Core.Formatting
             public Dictionary<int, int> Offsets;
         }
 
-        private BatchOutput FormatBatch(ParsedBatch batch, string nl, int baseIndent)
+        private BatchOutput FormatBatch(ParsedBatch batch, string nl, int baseIndent, IdentifierCatalog names)
         {
-            var analysis = new BatchAnalysis(batch.Script, batch.Tokens, _p.TextCase);
+            var analysis = new BatchAnalysis(batch.Script, batch.Tokens, _p.TextCase, names);
             var noFormat = TagRegions.Find(batch.Tokens, _p.Misc.NoFormatStartTag, _p.Misc.NoFormatEndTag);
             var emitter = new Emitter(batch.Tokens, _p, analysis, noFormat);
             var doc = emitter.EmitBatch(batch.Statements);

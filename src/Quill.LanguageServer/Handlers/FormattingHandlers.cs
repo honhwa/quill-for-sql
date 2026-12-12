@@ -7,7 +7,8 @@ using Quill.LanguageServer.Protocol;
 namespace Quill.LanguageServer.Handlers
 {
     /// <summary>
-    /// textDocument/formatting, rangeFormatting, onTypeFormatting (";") and quill/formatStatement.
+    /// textDocument/formatting, rangeFormatting, onTypeFormatting (";" formats the statement; space, Enter,
+    /// '(', ')' and ',' give the word before them keyword case) and quill/formatStatement.
     /// Each maps an LSP position or range to offsets, calls the engine, and turns the single Core edit
     /// into an LSP TextEdit. Range semantics (widening to whole statements, which is what makes
     /// VSCodeVim's = and == work) live in Core.
@@ -41,7 +42,13 @@ namespace Quill.LanguageServer.Handlers
         {
             capabilities.DocumentFormattingProvider = true;
             capabilities.DocumentRangeFormattingProvider = true;
-            capabilities.DocumentOnTypeFormattingProvider = new DocumentOnTypeFormattingOptions { FirstTriggerCharacter = ";" };
+            // The extra triggers serve keyword case while typing; the setting is checked per request, so it can
+            // change without re-registering. VS Code only sends these when editor.formatOnType is on.
+            capabilities.DocumentOnTypeFormattingProvider = new DocumentOnTypeFormattingOptions
+            {
+                FirstTriggerCharacter = ";",
+                MoreTriggerCharacter = new[] { " ", "\n", "(", ")", "," },
+            };
         }
 
         private LspTextEdit[] FormatDocument(DocumentFormattingParams p)
@@ -65,16 +72,31 @@ namespace Quill.LanguageServer.Handlers
         private LspTextEdit[] FormatOnType(DocumentOnTypeFormattingParams p)
         {
             var engine = _engine.Engine;
-            if (!engine.Settings.Formatting.FormatOnSemicolon || p.Ch != ";") return NoEdits;
+            bool statement = engine.Settings.Formatting.FormatOnSemicolon && p.Ch == ";";
+            if (!statement && !engine.Settings.Formatting.FormatWordsWhileTyping) return NoEdits;
             if (p.Position == null) throw RpcException.InvalidParams("position is required");
 
-            // The position is just after the typed character.
+            // The position is just after the typed character (for Enter: after the new line's indentation).
             var doc = _documents.Get(p.TextDocument);
-            int semicolon = doc.Lines.ToOffset(p.Position) - 1;
+            int caret = doc.Lines.ToOffset(p.Position);
+            if (!statement) return CaseWord(doc, caret);
+
+            int semicolon = caret - 1;
             if (semicolon < 0 || doc.Text[semicolon] != ';') return NoEdits;
 
             // Typing is not an explicit request: stay quiet unless something happened.
             return Complete(doc, engine, engine.FormatCompletedStatement(doc.Text, semicolon), explicitRequest: false);
+        }
+
+        /// <summary>Keyword case while typing: recases the word before the typed character, silently.</summary>
+        private LspTextEdit[] CaseWord(TextDocument doc, int caret)
+        {
+            if (caret <= 0 || caret > doc.Text.Length) return NoEdits;
+            var edit = _engine.Engine.CaseWordBeforeCaret(doc.Text, caret);
+            if (!edit.HasValue) return NoEdits;
+            var edits = ToLspEdits(doc, edit, out var invalidEdit);
+            if (invalidEdit != null) _log.Error(invalidEdit);
+            return edits;
         }
 
         private LspTextEdit[] FormatStatement(FormatStatementParams p)
