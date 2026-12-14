@@ -1179,6 +1179,8 @@ namespace Quill.Core.Completion
             if (!alter.Is("ALTER")) return null;
             if (k - 3 >= 0 && !IsLineBreakBetween(c.Text, c.T[k - 3].End, alter.Start) && c.T[k - 3].Kind != TokKind.Semicolon) return null;
             if (last + 1 < c.T.Count && !IsLineBreakBetween(c.Text, c.T[last].End, c.T[last + 1].Start)) return null;
+            // The definition is already there (parameters, AS, RETURNS, ON ...): Tab again must not fill it in twice.
+            if (last + 1 < c.T.Count && ContinuesDefinition(c.T[last + 1])) return null;
 
             string name = parts[parts.Count - 1];
             string schema = parts.Count >= 2 ? parts[parts.Count - 2] : null;
@@ -1199,6 +1201,10 @@ namespace Quill.Core.Completion
             int nameEnd = NameEndInAlter(body, _version);
             return new ExpansionEdit { Start = alter.Start, Length = c.Caret - alter.Start, NewText = body, Caret = alter.Start + (nameEnd >= 0 ? nameEnd : body.Length) };
         }
+
+        private static bool ContinuesDefinition(Tok t) =>
+            t.Kind == TokKind.Variable || t.Kind == TokKind.LParen || t.Kind == TokKind.Comma || t.Kind == TokKind.Equals
+            || t.Is("AS") || t.Is("RETURNS") || t.Is("ON") || t.Is("WITH") || t.Is("FOR") || t.Is("AFTER") || t.Is("INSTEAD");
 
         /// <summary>
         /// Where the object's name ends in an "ALTER kind [schema.]name ..." definition, or -1 when the

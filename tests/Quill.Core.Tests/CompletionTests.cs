@@ -510,6 +510,21 @@ namespace Quill.Core.Tests
             Assert.Equal("use Shop\ngo\n-- gets one customer\nalter PROCEDURE dbo.uspGetCustomer", result.Substring(0, edit.Caret));
         }
 
+        [Fact]
+        public void Alter_TabAgainDoesNotFillTwice()
+        {
+            string text = "alter procedure dbo.uspGetCustomer";
+            var edit = Engine.TryExpand(text, text.Length, Md);
+            string once = text.Substring(0, edit.Start) + edit.NewText + text.Substring(edit.Start + edit.Length);
+            Assert.Null(Engine.TryExpand(once, edit.Caret, Md));
+        }
+
+        [Fact]
+        public void Alter_FillsWhenAnotherStatementFollows()
+        {
+            Assert.NotNull(Expand("alter procedure dbo.uspGetCustomer|\n\nselect 1"));
+        }
+
         [Theory]
         [InlineData("ALTER VIEW [dbo] . [v] AS SELECT 1", "ALTER VIEW [dbo] . [v]")]
         [InlineData("/* c */ ALTER FUNCTION f() RETURNS int AS BEGIN RETURN 1 END", "/* c */ ALTER FUNCTION f")]
