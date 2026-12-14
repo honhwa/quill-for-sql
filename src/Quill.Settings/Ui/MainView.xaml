@@ -241,11 +241,21 @@
                         <DataTemplate>
                             <Grid Margin="{Binding Indent}">
                                 <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Label}" FontSize="{Binding LabelSize}" TextTrimming="CharacterEllipsis" Margin="6,0,6,0" />
-                                <Border Grid.Column="1" Visibility="{Binding CustomizedVisibility}" ToolTip="{Binding CustomizedTooltip}"
+                                <Button Style="{x:Null}" Width="14" Focusable="False" Cursor="Hand" Click="OnNavChevron" Visibility="{Binding ChevronVisibility}" ToolTip="{Binding ChevronTooltip}">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="Transparent">
+                                                <Path Data="{Binding ChevronData}" Stroke="{DynamicResource Fg.Muted}" StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                                <TextBlock Grid.Column="1" Text="{Binding Label}" FontSize="{Binding LabelSize}" TextTrimming="CharacterEllipsis" Margin="6,0,6,0" />
+                                <Border Grid.Column="2" Visibility="{Binding CustomizedVisibility}" ToolTip="{Binding CustomizedTooltip}"
                                         CornerRadius="8" Padding="6,0" MinWidth="18" Background="{DynamicResource Bg.Pressed}">
                                     <TextBlock Text="{Binding CustomizedText}" FontSize="11" HorizontalAlignment="Center" Foreground="{DynamicResource Fg.Muted}" />
                                 </Border>

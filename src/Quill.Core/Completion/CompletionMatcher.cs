@@ -20,6 +20,13 @@ namespace Quill.Core.Completion
             if (string.IsNullOrEmpty(candidate)) return NoMatch;
             if (string.Equals(candidate, typed, StringComparison.OrdinalIgnoreCase)) return 0;
             if (candidate.StartsWith(typed, StringComparison.OrdinalIgnoreCase)) return 1;
+            // #temp, ##global and @variable: the name starts after the sign, so "moo" is a prefix of #moo.
+            string bare = candidate.TrimStart('#', '@');
+            if (bare.Length > 0 && bare.Length < candidate.Length && typed[0] != '#' && typed[0] != '@')
+            {
+                if (bare.StartsWith(typed, StringComparison.OrdinalIgnoreCase)) return 1;
+                if (camelCase && typed.Length >= 2 && HumpCost(AliasGenerator.Words(bare), 0, typed, 0) >= 0) return 2;
+            }
             if (camelCase && typed.Length >= 2 && HumpCost(AliasGenerator.Words(candidate), 0, typed, 0) >= 0) return 2;
             int at = candidate.IndexOf(typed, StringComparison.OrdinalIgnoreCase);
             if (at > 0)
@@ -40,7 +47,10 @@ namespace Quill.Core.Completion
         public static int HumpCost(string candidate, string typed)
         {
             if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(typed) || typed.Length < 2) return -1;
-            return HumpCost(AliasGenerator.Words(candidate), 0, typed, 0);
+            int cost = HumpCost(AliasGenerator.Words(candidate), 0, typed, 0);
+            string bare = candidate.TrimStart('#', '@');
+            if (cost < 0 && bare.Length > 0 && bare.Length < candidate.Length) cost = HumpCost(AliasGenerator.Words(bare), 0, typed, 0);
+            return cost;
         }
 
         /// <summary>

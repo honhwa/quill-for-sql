@@ -39,6 +39,7 @@ namespace Quill.Settings.Ui
         private readonly List<OptionRow> _optionRows = new List<OptionRow>();
         private readonly Dictionary<OptionDef, OptionRow> _byDef = new Dictionary<OptionDef, OptionRow>();
         private readonly List<SectionItem> _nav = new List<SectionItem>();
+        private SectionItem _formatterNav;
         private readonly List<SampleItem> _sampleItems;
         private readonly TextEditor _formatted;
         private readonly TextEditor _source;
@@ -160,7 +161,8 @@ namespace Quill.Settings.Ui
             // Formatting first: its title row shows only while searching (the profile bar says it otherwise).
             _formatterTitle = new HeaderRow("Formatting", FormatterPage);
             _rows.Add(_formatterTitle);
-            var formatterNav = new SectionItem(FormatterPage, "Formatting", null, false);
+            var formatterNav = new SectionItem(FormatterPage, "Formatting", null, false) { HasChildren = true, Expanded = !NavState.FormattingCollapsed };
+            _formatterNav = formatterNav;
             _nav.Add(formatterNav);
             foreach (var section in _formatCatalog.Sections)
             {
@@ -842,7 +844,7 @@ namespace Quill.Settings.Ui
                 SearchBox.Text = "";
             }
             _page = page;
-            foreach (var n in _nav) n.Shown = !n.IsSub || page == FormatterPage;
+            foreach (var n in _nav) n.Shown = !n.IsSub || (page == FormatterPage && _formatterNav.Expanded);
             var item = scrollTo != null ? _nav.FirstOrDefault(n => n.Header == scrollTo) : _nav.FirstOrDefault(n => n.Page == page && !n.IsSub);
             _syncingNav = true;
             SectionList.SelectedItem = item;
@@ -952,7 +954,7 @@ namespace Quill.Settings.Ui
                 _syncingNav = true;
                 SectionList.SelectedItem = searching ? null : _nav.FirstOrDefault(n => n.Page == _page && !n.IsSub);
                 _syncingNav = false;
-                foreach (var n in _nav) n.Shown = !n.IsSub || (!searching && _page == FormatterPage);
+                foreach (var n in _nav) n.Shown = !n.IsSub || (!searching && _page == FormatterPage && _formatterNav.Expanded);
             }
             ApplyFilter();
             OptionsScroll.ScrollToTop();
@@ -1045,7 +1047,7 @@ namespace Quill.Settings.Ui
             }
             if (_searching || _page != FormatterPage) return;
             SectionItem current = null;
-            foreach (var s in _nav.Where(n => n.IsSub))
+            foreach (var s in _nav.Where(n => n.IsSub && _formatterNav.Expanded))
             {
                 var c = OptionsList.ItemContainerGenerator.ContainerFromItem(s.Header) as FrameworkElement;
                 if (c == null || !s.Header.IsVisible) continue;
@@ -1059,6 +1061,29 @@ namespace Quill.Settings.Ui
             SectionList.SelectedItem = current;
             SectionList.ScrollIntoView(current);
             _syncingNav = false;
+        }
+
+        /// <summary>The arrow on Formatting: folds or unfolds its sections (remembered), or opens the page.</summary>
+        private void OnNavChevron(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (!((sender as FrameworkElement)?.DataContext is SectionItem item) || !item.HasChildren) return;
+            if (_page != item.Page || _searching)
+            {
+                item.Expanded = true;
+                NavState.FormattingCollapsed = false;
+                SectionList.SelectedItem = item;
+                return;
+            }
+            item.Expanded = !item.Expanded;
+            NavState.FormattingCollapsed = !item.Expanded;
+            foreach (var n in _nav.Where(n => n.IsSub && n.Page == item.Page)) n.Shown = item.Expanded;
+            if (!item.Expanded && SectionList.SelectedItem is SectionItem selected && selected.IsSub)
+            {
+                _syncingNav = true;
+                SectionList.SelectedItem = item;
+                _syncingNav = false;
+            }
         }
 
         private void OnKeys(object sender, KeyEventArgs e)

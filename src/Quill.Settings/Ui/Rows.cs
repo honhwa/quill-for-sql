@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows;
+using System.Windows.Media;
 using Quill.Core.Settings;
 using Quill.Settings.Model;
 
@@ -333,7 +334,40 @@ namespace Quill.Settings.Ui
         public bool IsSub { get; }
         /// <summary>Options counted for the badge.</summary>
         public List<OptionRow> Rows { get; } = new List<OptionRow>();
-        public Thickness Indent => IsSub ? new Thickness(14, 0, 0, 0) : new Thickness(0);
+        public Thickness Indent => IsSub ? new Thickness(28, 0, 0, 0) : new Thickness(0);
+
+        private static readonly Geometry Open = FrozenGeometry("M0,2 L4,6 L8,2");
+        private static readonly Geometry Closed = FrozenGeometry("M2,0 L6,4 L2,8");
+        private bool _expanded = true;
+
+        /// <summary>Has sections under it in the list (Formatting): shows an arrow that folds them.</summary>
+        public bool HasChildren { get; set; }
+
+        /// <summary>Its sections are listed (while its page is open).</summary>
+        public bool Expanded
+        {
+            get => _expanded;
+            set
+            {
+                if (_expanded == value) return;
+                _expanded = value;
+                Raise();
+                Raise(nameof(ChevronData));
+                Raise(nameof(ChevronTooltip));
+            }
+        }
+
+        /// <summary>Pages keep the arrow's room so their labels line up; sections have none.</summary>
+        public Visibility ChevronVisibility => IsSub ? Visibility.Collapsed : HasChildren ? Visibility.Visible : Visibility.Hidden;
+        public Geometry ChevronData => _expanded ? Open : Closed;
+        public string ChevronTooltip => _expanded ? "Hide the sections" : "Show the sections";
+
+        private static Geometry FrozenGeometry(string data)
+        {
+            var g = Geometry.Parse(data);
+            g.Freeze();
+            return g;
+        }
         public double LabelSize => IsSub ? 12 : 12.5;
 
         /// <summary>Formatter sections show only while the formatter page is open.</summary>

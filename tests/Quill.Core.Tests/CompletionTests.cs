@@ -619,6 +619,20 @@ namespace Quill.Core.Tests
             Assert.Equal(1, CompletionMatcher.HumpCost("Order_Notes", typed));
         }
 
+        [Theory]
+        [InlineData("#moo", "moo", 1)]
+        [InlineData("#moo", "mo", 1)]
+        [InlineData("##moo", "moo", 1)]
+        [InlineData("#moo", "#moo", 0)]
+        [InlineData("@TotalCount", "tot", 1)]
+        [InlineData("@TotalCount", "TC", 2)]
+        [InlineData("#OrderLines", "OL", 2)]
+        [InlineData("#moo", "oo", 4)]
+        public void Matcher_TempTablesAndVariablesMatchAfterTheSign(string candidate, string typed, int expected)
+        {
+            Assert.Equal(expected, CompletionMatcher.Score(candidate, typed));
+        }
+
         [Fact]
         public void Matcher_PrefixBeatsCamelCase()
         {
