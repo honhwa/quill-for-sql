@@ -142,21 +142,22 @@ namespace Quill.Core.Settings
         public string Name { get; set; } = "";
         /// <summary>CSS color name or #rrggbb.</summary>
         public string Color { get; set; } = "";
-        public bool WarnOnDelete { get; set; }
-        public bool WarnOnDrop { get; set; }
-        public bool WarnOnTruncate { get; set; }
-        public bool WarnOnUpdate { get; set; }
+        // Every warning is on until turned off, also for an environment the user adds.
+        public bool WarnOnDelete { get; set; } = true;
+        public bool WarnOnDrop { get; set; } = true;
+        public bool WarnOnTruncate { get; set; } = true;
+        public bool WarnOnUpdate { get; set; } = true;
 
         /// <summary>Name used for servers that no rule matches.</summary>
         public const string NotSpecified = "(Not specified)";
 
         public static List<EnvironmentDefinition> Defaults() => new List<EnvironmentDefinition>
         {
-            new EnvironmentDefinition { Name = "Production", Color = "Tomato", WarnOnDelete = true, WarnOnDrop = true, WarnOnTruncate = true, WarnOnUpdate = true },
-            new EnvironmentDefinition { Name = "Sandbox", Color = "DodgerBlue", WarnOnDelete = true, WarnOnDrop = true, WarnOnTruncate = true, WarnOnUpdate = true },
+            new EnvironmentDefinition { Name = "Production", Color = "Tomato" },
+            new EnvironmentDefinition { Name = "Sandbox", Color = "DodgerBlue" },
             new EnvironmentDefinition { Name = "Development", Color = "LimeGreen" },
             new EnvironmentDefinition { Name = "Test", Color = "Orange" },
-            new EnvironmentDefinition { Name = NotSpecified, Color = "", WarnOnDelete = true, WarnOnDrop = true, WarnOnTruncate = true, WarnOnUpdate = true },
+            new EnvironmentDefinition { Name = NotSpecified, Color = "" },
         };
     }
 

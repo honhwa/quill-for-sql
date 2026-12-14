@@ -119,6 +119,14 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
+        public void NewEnvironmentsWarnOnEverything()
+        {
+            var env = new EnvironmentDefinition { Name = "Staging" };
+            Assert.True(env.WarnOnDelete && env.WarnOnDrop && env.WarnOnTruncate && env.WarnOnUpdate);
+            Assert.All(EnvironmentDefinition.Defaults(), e => Assert.True(e.WarnOnDelete && e.WarnOnDrop && e.WarnOnTruncate && e.WarnOnUpdate));
+        }
+
+        [Fact]
         public void WarningsFollowTheEnvironment()
         {
             var engine = EngineWith(
@@ -130,6 +138,10 @@ namespace Quill.Core.Tests
             Assert.Equal(new[] { DestructiveKind.Update, DestructiveKind.Truncate }, prod.Select(w => w.Kind).ToArray());
             Assert.Equal(new[] { 1, 2 }, prod.Select(w => w.Line).ToArray());
 
+            // Every environment warns until its warnings are turned off.
+            Assert.Equal(2, engine.CheckExecution(sql, "DEVSQL01", "Shop").Count);
+            var dev = engine.Settings.Environments.First(e => e.Name == "Development");
+            dev.WarnOnUpdate = dev.WarnOnTruncate = dev.WarnOnDelete = dev.WarnOnDrop = false;
             Assert.Empty(engine.CheckExecution(sql, "DEVSQL01", "Shop"));
             // Unmapped servers fall into "(Not specified)", which warns on everything.
             Assert.Equal(2, engine.CheckExecution(sql, "LAPTOP", "Shop").Count);
