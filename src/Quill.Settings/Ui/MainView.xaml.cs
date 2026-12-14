@@ -1,0 +1,1360 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using ICSharpCode.AvalonEdit;
+using Quill.Core.Json;
+using Quill.Core.Settings;
+using Quill.Settings.Model;
+
+namespace Quill.Settings.Ui
+{
+    /// <summary>
+    /// The whole UI: pages on the left (the formatter's with its sections under it), the options of the page, and
+    /// for the formatter the profile bar and the live preview. Edits three files: settings.json, the profile and
+    /// snippets.json; Save writes whichever changed. The window hosts it (the screenshot mode renders it alone).
+    /// </summary>
+    public partial class MainView : UserControl, ITablePolicy
+    {
+        internal const string FormatterPage = "formatting";
+        internal const string SnippetsPage = "snippets";
+
+        private const string UserSqlPlaceholder =
+            "-- Your SQL: paste some with the Paste button, or type it under Original.\n" +
+            "-- Opened from SSMS (Quill > Settings...), this is the query you have open, or its selection.\n";
+
+        private readonly AppOptions _opts;
+        private readonly SettingsStore _store;
+        private readonly ProfileFiles _files;
+        private readonly OptionCatalog _formatCatalog;
+        private readonly OptionCatalog _settingsCatalog;
+        private readonly List<Row> _rows = new List<Row>();
+        private readonly List<OptionRow> _optionRows = new List<OptionRow>();
+        private readonly Dictionary<OptionDef, OptionRow> _byDef = new Dictionary<OptionDef, OptionRow>();
+        private readonly List<SectionItem> _nav = new List<SectionItem>();
+        private readonly List<SampleItem> _sampleItems;
+        private readonly TextEditor _formatted;
+        private readonly TextEditor _source;
+        private readonly DispatcherTimer _previewTimer;
+        private readonly DispatcherTimer _filesTimer;
+        private HeaderRow _formatterTitle;
+        private LinkRow _snippetLink;
+        private SettingsSession _settings;
+        private ProfileSession _session;
+        private SnippetSession _snippets;
+        private string _profileName;
+        private bool _brokenProfile;
+        private bool _brokenSettings;
+        private bool _brokenSnippets;
+        private string _page = FormatterPage;
+        private bool _searching;
+        private bool _formatterShown = true;
+        private GridLength _optionsWidth = new GridLength(520);
+        private OptionRow _selected;
+        private string _userSql;
+        private FileSystemWatcher _watcher;
+        private int _previewVersion;
+        private int _pickVersion;
+        private int _busy;
+        private bool _markChanges;
+        private bool _revealImpact;
+        private string _lastFormatted;
+        private string _lastKey;
+        private bool _loadingProfiles;
+        private bool _syncingNav;
+        private bool _suppressSpy;
+        private bool _pickingSample;
+        private bool _settingSource;
+
+        /// <summary>Raised when the window title should change (unsaved marker).</summary>
+        public event Action<string> TitleChanged;
+
+        internal MainView(AppOptions opts)
+        {
+            _opts = opts;
+            InitializeComponent();
+            TableHost.Policy = this;
+            _store = new SettingsStore(opts.SettingsDir);
+            _files = new ProfileFiles(_store);
+            var docs = LoadDocs();
+            _formatCatalog = OptionCatalog.Build(docs);
+            _settingsCatalog = OptionCatalog.BuildSettings(docs);
+            Logo.Source = LoadLogo();
+
+            LoadSettingsFile();
+            LoadSnippetsFile();
+            BuildRows();
+
+            string font = !string.IsNullOrWhiteSpace(opts.Font) ? opts.Font : DefaultMonoFont();
+            _formatted = SqlEditor.Create(true, font, opts.FontSize);
+            _source = SqlEditor.Create(false, font, opts.FontSize);
+            _source.Visibility = Visibility.Collapsed;
+            _source.TextChanged += OnSourceEdited;
+            EditorHost.Children.Add(_formatted);
+            EditorHost.Children.Add(_source);
+            SnippetsPane.Init(font, opts.FontSize);
+            SnippetsPane.Session = _snippets;
+
+            _previewTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(40) };
+            _previewTimer.Tick += (s, e) =>
+            {
+                _previewTimer.Stop();
+                RunPreview();
+            };
+            _filesTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(400) };
+            _filesTimer.Tick += (s, e) =>
+            {
+                _filesTimer.Stop();
+                OnFilesChanged();
+            };
+
+            bool given = ReadSample(opts.SamplePath, out _userSql);
+            _sampleItems = new List<SampleItem> { new SampleItem(null) };
+            _sampleItems.AddRange(Samples.All.Select(s => new SampleItem(s)));
+            _pickingSample = true;
+            SampleBox.ItemsSource = _sampleItems;
+            SampleBox.SelectedIndex = given ? 0 : 1;
+            FollowBox.IsChecked = !given;
+            _pickingSample = false;
+            ShowSourceText();
+
+            LoadProfileList(opts.Profile ?? _files.ActiveName());
+            ShowPage(PageKey(opts.Page), null);
+            WatchFiles();
+            Status(opts.Host != null ? "Opened from " + opts.Host + "." : "Pick an option to see what it changes.");
+            if (_store.LastError != null) Status(_store.LastError, error: true);
+
+            PreviewKeyDown += OnKeys;
+        }
+
+        /// <summary>A preview or sample search is still running (the screenshot mode waits for it).</summary>
+        public bool IsBusy => _busy > 0 || _previewTimer.IsEnabled;
+
+        private int DirtyCount =>
+            (_settings?.DirtyOptions().Count ?? 0) + (_session?.DirtyOptions().Count ?? 0) + (_snippets != null && _snippets.IsDirty ? 1 : 0);
+
+        public bool HasUnsavedChanges => DirtyCount > 0;
+
+        // ---------------------------------------------------------------- setup
+
+        /// <summary>The page a --page argument names: a page key, its label, or a few short names.</summary>
+        private string PageKey(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return FormatterPage;
+            var n = name.Trim().Replace(" ", "").Replace("-", "").ToLowerInvariant();
+            if (n == "format" || n == "formatter" || n == "formatting" || n == "profile") return FormatterPage;
+            if (n == "snippet" || n == "snippets") return SnippetsPage;
+            var page = _nav.FirstOrDefault(p => !p.IsSub && (p.Page.ToLowerInvariant() == n || p.Label.Replace(" ", "").ToLowerInvariant() == n));
+            return page?.Page ?? FormatterPage;
+        }
+
+        private void BuildRows()
+        {
+            // Formatting first: its title row shows only while searching (the profile bar says it otherwise).
+            _formatterTitle = new HeaderRow("Formatting", FormatterPage);
+            _rows.Add(_formatterTitle);
+            var formatterNav = new SectionItem(FormatterPage, "Formatting", null, false);
+            _nav.Add(formatterNav);
+            foreach (var section in _formatCatalog.Sections)
+            {
+                var header = new HeaderRow(section, FormatterPage);
+                _rows.Add(header);
+                var sub = new SectionItem(FormatterPage, section.Label, header, true);
+                _nav.Add(sub);
+                AddGroup(section, FormatterPage, () => _session, sub, formatterNav);
+            }
+
+            foreach (var section in _settingsCatalog.Sections)
+            {
+                var header = new HeaderRow(section, section.Path);
+                _rows.Add(header);
+                var nav = new SectionItem(section.Path, section.Label, header, false);
+                _nav.Add(nav);
+                AddGroup(section, section.Path, () => _settings, nav, null);
+                if (section.Path == "completion")
+                {
+                    // Snippets come right after completion.
+                    _nav.Add(new SectionItem(SnippetsPage, "Snippets", null, false));
+                    _snippetLink = new LinkRow(SnippetsPage, "Show them");
+                    _rows.Add(_snippetLink);
+                }
+            }
+            if (_snippetLink == null)
+            {
+                _nav.Add(new SectionItem(SnippetsPage, "Snippets", null, false));
+                _snippetLink = new LinkRow(SnippetsPage, "Show them");
+                _rows.Add(_snippetLink);
+            }
+            OptionsList.ItemsSource = _rows;
+            SectionList.ItemsSource = _nav;
+        }
+
+        private void AddGroup(OptionGroup g, string page, Func<OptionSession> session, SectionItem nav, SectionItem pageNav)
+        {
+            if (g.Depth > 0 && g.Options.Count > 0) _rows.Add(new HeaderRow(g, page));
+            foreach (var o in g.Options)
+            {
+                var row = new OptionRow(o, session, page);
+                _rows.Add(row);
+                _optionRows.Add(row);
+                _byDef[o] = row;
+                nav.Rows.Add(row);
+                pageNav?.Rows.Add(row);
+            }
+            foreach (var c in g.Groups) AddGroup(c, page, session, nav, pageNav);
+        }
+
+        private static IDocSource LoadDocs()
+        {
+            try
+            {
+                using (var s = typeof(MainView).Assembly.GetManifestResourceStream("Quill.Core.xml"))
+                    return s != null ? DocSource.Load(s) : DocSource.Empty;
+            }
+            catch (Exception)
+            {
+                return DocSource.Empty;
+            }
+        }
+
+        private static ImageSource LoadLogo()
+        {
+            try
+            {
+                return BitmapFrame.Create(new Uri("pack://application:,,,/QuillSettings;component/Quill.ico", UriKind.Absolute));
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static string DefaultMonoFont()
+        {
+            foreach (var name in new[] { "Cascadia Mono", "Consolas" })
+                if (Fonts.SystemFontFamilies.Any(f => string.Equals(f.Source, name, StringComparison.OrdinalIgnoreCase))) return name;
+            return "Courier New";
+        }
+
+        /// <summary>The SQL the host passed (its temp file is removed after reading), or the placeholder.</summary>
+        private static bool ReadSample(string path, out string sql)
+        {
+            sql = UserSqlPlaceholder;
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return false;
+            try
+            {
+                sql = File.ReadAllText(path);
+                string temp = Path.GetFullPath(Path.GetTempPath());
+                if (Path.GetFullPath(path).StartsWith(temp, StringComparison.OrdinalIgnoreCase)) File.Delete(path);
+                if (string.IsNullOrWhiteSpace(sql))
+                {
+                    sql = UserSqlPlaceholder;
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return !string.IsNullOrEmpty(sql) && sql != UserSqlPlaceholder;
+            }
+        }
+
+        /// <summary>Another start of Quill Settings handed over its page and SQL (SSMS, with this window already open).</summary>
+        internal void HandOver(string page, string samplePath)
+        {
+            if (!string.IsNullOrEmpty(page)) ShowPage(PageKey(page), null);
+            if (!ReadSample(samplePath, out var sql)) return;
+            _userSql = sql;
+            SelectSample(null);
+            FollowBox.IsChecked = false;
+            ShowSourceText();
+            SchedulePreview(false);
+        }
+
+        // ---------------------------------------------------------------- settings.json and snippets.json
+
+        private static string ReadShared(string path)
+        {
+            if (!File.Exists(path)) return null;
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var r = new StreamReader(fs)) return r.ReadToEnd();
+        }
+
+        private void LoadSettingsFile()
+        {
+            _brokenSettings = false;
+            SettingsSession session;
+            try
+            {
+                session = new SettingsSession(ReadShared(_store.SettingsPath), _settingsCatalog);
+            }
+            catch (Exception ex)
+            {
+                // Show the defaults, but never write over a file that could not be read.
+                _brokenSettings = true;
+                session = new SettingsSession(null, _settingsCatalog);
+                Status($"settings.json could not be read ({ex.Message}). Fix the file; until then these pages show Quill's defaults and Save leaves it alone.", error: true);
+            }
+            if (_settings != null) _settings.Changed -= OnSessionChanged;
+            _settings = session;
+            _settings.Changed += OnSessionChanged;
+        }
+
+        private void LoadSnippetsFile()
+        {
+            _brokenSnippets = false;
+            SnippetSession session;
+            try
+            {
+                session = new SnippetSession(ReadShared(_store.SnippetsPath));
+            }
+            catch (Exception ex)
+            {
+                _brokenSnippets = true;
+                session = new SnippetSession(null);
+                Status($"snippets.json could not be read ({ex.Message}). Fix the file; until then Save leaves it alone.", error: true);
+            }
+            if (_snippets != null) _snippets.Changed -= OnSnippetsChanged;
+            _snippets = session;
+            _snippets.Changed += OnSnippetsChanged;
+            if (SnippetsPane != null && _formatted != null) SnippetsPane.Session = _snippets;
+        }
+
+        private void OnSnippetsChanged(Core.Completion.Snippet s) => UpdateChrome();
+
+        // ---------------------------------------------------------------- profiles
+
+        private sealed class ProfileItem
+        {
+            public ProfileItem(string name, bool active)
+            {
+                Name = name;
+                IsActive = active;
+            }
+
+            public string Name { get; }
+            public bool IsActive { get; }
+            public Visibility ActiveVisibility => IsActive ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void LoadProfileList(string select)
+        {
+            var active = _files.ActiveName();
+            var names = _files.List();
+            if (!names.Any(n => Same(n, select))) select = names.FirstOrDefault(n => Same(n, active)) ?? names[0];
+            var items = names.Select(n => new ProfileItem(n, Same(n, active))).ToList();
+            _loadingProfiles = true;
+            ProfileBox.ItemsSource = items;
+            ProfileBox.SelectedItem = items.First(i => Same(i.Name, select));
+            _loadingProfiles = false;
+            if (!Same(select, _profileName)) OpenProfile(select);
+            else UpdateChrome();
+        }
+
+        private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+        private void OpenProfile(string name)
+        {
+            _brokenProfile = false;
+            ProfileSession session;
+            try
+            {
+                session = new ProfileSession(name, _files.ReadText(name), _formatCatalog);
+            }
+            catch (Exception ex)
+            {
+                // Show Quill's defaults, but never write over a file that could not be read.
+                _brokenProfile = true;
+                session = new ProfileSession(name, null, _formatCatalog);
+                Status($"{Path.GetFileName(_files.PathOf(name))} could not be read ({ex.Message}). Fix the file, or pick another profile.", error: true);
+            }
+            if (_session != null) _session.Changed -= OnSessionChanged;
+            _session = session;
+            _profileName = name;
+            _session.Changed += OnSessionChanged;
+            _formatterTitle.Title = "Formatting, profile " + name;
+            foreach (var r in _optionRows.Where(r => r.IsFormatter)) r.Refresh();
+            _lastKey = null;
+            UpdateChrome();
+            UpdateSectionCounts();
+            ApplyFilter();
+            SchedulePreview(false);
+        }
+
+        private void OnProfilePicked(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loadingProfiles || !(ProfileBox.SelectedItem is ProfileItem item) || Same(item.Name, _profileName)) return;
+            if (!ConfirmLeaveProfile())
+            {
+                _loadingProfiles = true;
+                ProfileBox.SelectedItem = ((IEnumerable<ProfileItem>)ProfileBox.ItemsSource).FirstOrDefault(i => Same(i.Name, _profileName));
+                _loadingProfiles = false;
+                return;
+            }
+            OpenProfile(item.Name);
+        }
+
+        /// <summary>Before another profile opens: what to do with this one's unsaved changes. False: stay.</summary>
+        private bool ConfirmLeaveProfile()
+        {
+            if (_session == null || !_session.AnyDirty()) return true;
+            var answer = MessageBox.Show(Window.GetWindow(this), $"Save your changes to the {_profileName} profile first?", "Quill Settings",
+                MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Cancel) return false;
+            if (answer == MessageBoxResult.Yes) return SaveProfile(out _);
+            return true;
+        }
+
+        /// <summary>Before the window closes: what to do with unsaved changes. False: stay open.</summary>
+        internal bool ConfirmClose()
+        {
+            if (!HasUnsavedChanges) return true;
+            var answer = MessageBox.Show(Window.GetWindow(this), "Save your changes first?", "Quill Settings",
+                MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Cancel) return false;
+            if (answer == MessageBoxResult.Yes) return SaveAll();
+            return true;
+        }
+
+        private void UpdateChrome()
+        {
+            if (_session == null || _settings == null) return;
+            bool active = Same(_files.ActiveName(), _profileName);
+            ActiveBadge.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            UseButton.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+            int dirty = DirtyCount;
+            DirtyText.Text = dirty == 0 ? "" : dirty == 1 ? "1 unsaved change" : dirty + " unsaved changes";
+            SaveButton.IsEnabled = dirty > 0;
+            RevertButton.IsEnabled = dirty > 0;
+            string path = _page == FormatterPage ? _files.PathOf(_profileName ?? "Default")
+                : _page == SnippetsPage ? _store.SnippetsPath : _store.SettingsPath;
+            bool exists = File.Exists(path);
+            FileLink.Content = exists ? path : "Saving creates " + path;
+            FileLink.Tag = path;
+            TitleChanged?.Invoke("Quill Settings" + (dirty > 0 ? " *" : ""));
+        }
+
+        private void UpdateSectionCounts()
+        {
+            foreach (var s in _nav) s.Customized = s.Rows.Count(r => r.Session != null && r.IsCustomized);
+        }
+
+        private void OnSessionChanged(OptionDef def)
+        {
+            if (def == null)
+            {
+                foreach (var r in _optionRows) r.Refresh();
+            }
+            else if (_byDef.TryGetValue(def, out var row))
+            {
+                row.Refresh();
+            }
+            UpdateChrome();
+            UpdateSectionCounts();
+            // The preview formats with settings.json too (its T-SQL version): any change may show there.
+            SchedulePreview(markChanges: def != null && (def.Catalog.IsFormatter || def.Path.StartsWith("formatting.", StringComparison.Ordinal)));
+            if (def != null && !def.Catalog.IsFormatter && def.Kind == OptionKind.Table) RefreshTables(def);
+        }
+
+        // ---------------------------------------------------------------- saving
+
+        private void OnSave(object sender, RoutedEventArgs e) => SaveAll();
+
+        internal bool SaveAll()
+        {
+            var parts = new List<string>();
+            bool ok = true;
+            if (_settings.AnyDirty())
+            {
+                if (SaveSettings(out var n)) parts.Add(Count(n, "setting"));
+                else ok = false;
+            }
+            if (_session.AnyDirty())
+            {
+                if (SaveProfile(out var n)) parts.Add(Count(n, "option") + " of " + _profileName);
+                else ok = false;
+            }
+            if (_snippets.IsDirty)
+            {
+                if (SaveSnippets()) parts.Add("the snippets");
+                else ok = false;
+            }
+            if (ok && parts.Count > 0)
+                Status("Saved " + string.Join(", ", parts) + ". SSMS and VS Code pick it up on their own."
+                    + (Same(_files.ActiveName(), _profileName) || !parts.Any(p => p.Contains(" of ")) ? "" : " (They format with " + _files.ActiveName() + ": Use this profile switches.)"));
+            UpdateChrome();
+            return ok;
+        }
+
+        private static string Count(int n, string what) => n == 1 ? "1 " + what : n + " " + what + "s";
+
+        private bool SaveSettings(out int count)
+        {
+            count = 0;
+            if (_brokenSettings)
+            {
+                Status("settings.json could not be read when it was opened, so it is not saved over. Fix it and reopen.", error: true);
+                return false;
+            }
+            try
+            {
+                var dirty = _settings.DirtyOptions();
+                string text = _settings.BuildSaveText(ReadShared(_store.SettingsPath));
+                var check = JsonBinder.Read<QuillSettings>(text);
+                var wrong = dirty.FirstOrDefault(d => !d.SameValue(d.GetValue(check), d.GetValue(_settings.Root)));
+                if (wrong != null) throw new InvalidOperationException("the file would not hold the new value of " + wrong.Path);
+                ProfileFiles.WriteText(_store.SettingsPath, text);
+                _settings.MarkSaved(text);
+                foreach (var r in _optionRows.Where(r => !r.IsFormatter)) r.Refresh();
+                count = dirty.Count;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Status("Could not save settings.json: " + ex.Message, error: true);
+                return false;
+            }
+        }
+
+        private bool SaveProfile(out int count)
+        {
+            count = 0;
+            if (_brokenProfile)
+            {
+                Status($"{Path.GetFileName(_files.PathOf(_profileName))} could not be read when it was opened, so it is not saved over.", error: true);
+                return false;
+            }
+            try
+            {
+                var dirty = _session.DirtyOptions();
+                string text = _session.BuildSaveText(_files.ReadText(_profileName));
+                // Read it back the way the hosts will before it goes to disk.
+                var check = JsonBinder.Read<FormatProfile>(text);
+                var wrong = dirty.FirstOrDefault(d => !d.SameValue(d.GetValue(check), d.GetValue(_session.Profile)));
+                if (wrong != null) throw new InvalidOperationException("the file would not hold the new value of " + wrong.Path);
+                _files.Write(_profileName, text);
+                _session.MarkSaved(text);
+                foreach (var r in _optionRows.Where(r => r.IsFormatter)) r.Refresh();
+                count = dirty.Count;
+                UpdateChrome();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Status("Could not save the profile: " + ex.Message, error: true);
+                return false;
+            }
+        }
+
+        private bool SaveSnippets()
+        {
+            if (_brokenSnippets)
+            {
+                Status("snippets.json could not be read when it was opened, so it is not saved over. Fix it and reopen.", error: true);
+                return false;
+            }
+            try
+            {
+                string text = _snippets.BuildSaveText(ReadShared(_store.SnippetsPath));
+                Core.Completion.SnippetFile.Parse(text);
+                ProfileFiles.WriteText(_store.SnippetsPath, text);
+                _snippets.MarkSaved(text);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Status("Could not save snippets.json: " + ex.Message, error: true);
+                return false;
+            }
+        }
+
+        private void OnRevert(object sender, RoutedEventArgs e)
+        {
+            int n = DirtyCount;
+            if (n == 0) return;
+            if (MessageBox.Show(Window.GetWindow(this), $"Throw away {Count(n, "unsaved change")}?", "Quill Settings",
+                    MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            if (_settings.AnyDirty())
+            {
+                LoadSettingsFile();
+                foreach (var r in _optionRows.Where(r => !r.IsFormatter)) r.Refresh();
+                RefreshTables(null);
+            }
+            if (_session.AnyDirty()) OpenProfile(_profileName);
+            if (_snippets.IsDirty) LoadSnippetsFile();
+            UpdateChrome();
+            UpdateSectionCounts();
+            ApplyFilter();
+            SchedulePreview(false);
+            Status("Back to what is saved.");
+        }
+
+        private void OnMakeActive(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string text = _files.SetActive(_profileName);
+                if (!_brokenSettings) _settings.FileWritten(text);
+                LoadProfileList(_profileName);
+                Status($"SSMS and VS Code now format with {_profileName}" + (_session.AnyDirty() ? " (as saved: Save to include your changes)." : "."));
+            }
+            catch (Exception ex)
+            {
+                Status("Could not change the active profile: " + ex.Message, error: true);
+            }
+        }
+
+        private void OnMore(object sender, RoutedEventArgs e)
+        {
+            var menu = new ContextMenu { PlacementTarget = MoreButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            foreach (var t in ProfileTemplates.All)
+            {
+                var item = new MenuItem { Header = "New profile: " + t.Title, ToolTip = t.Description };
+                item.Click += (s, a) => NewFromTemplate(t);
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new Separator());
+            var copy = new MenuItem { Header = "Copy to a new profile...", ToolTip = "A new profile with this one's options, unsaved changes included. This one stays as saved." };
+            copy.Click += (s, a) => Duplicate();
+            menu.Items.Add(copy);
+            var rename = new MenuItem { Header = "Rename...", IsEnabled = _files.Exists(_profileName) };
+            rename.Click += (s, a) => Rename();
+            menu.Items.Add(rename);
+            menu.Items.Add(new Separator());
+            var open = new MenuItem { Header = "Open the profile file", IsEnabled = _files.Exists(_profileName) };
+            open.Click += (s, a) => OpenFile(_files.PathOf(_profileName));
+            menu.Items.Add(open);
+            var folder = new MenuItem { Header = "Show the profiles folder" };
+            folder.Click += (s, a) => ShowInExplorer(_files.PathOf(_profileName));
+            menu.Items.Add(folder);
+            menu.IsOpen = true;
+        }
+
+        private string AskName(string title, string initial, string except = null) =>
+            InputDialog.Ask(Window.GetWindow(this), title, "Name", initial, n => _files.ValidateNewName(n, except));
+
+        private string UniqueName(string stem)
+        {
+            string name = stem;
+            for (int i = 2; _files.ValidateNewName(name) != null && i < 100; i++) name = stem + " " + i;
+            return name;
+        }
+
+        private void NewFromTemplate(ProfileTemplates.Template t)
+        {
+            if (!ConfirmLeaveProfile()) return;
+            var name = AskName("New profile: " + t.Title, UniqueName(t.Title == "Quill default" ? "My profile" : t.Title));
+            if (name == null) return;
+            try
+            {
+                _files.Create(name, t.Profile);
+                _profileName = null;
+                LoadProfileList(name);
+                Status($"Created {name} from {t.Title}.");
+            }
+            catch (Exception ex)
+            {
+                Status("Could not create the profile: " + ex.Message, error: true);
+            }
+        }
+
+        private void Duplicate()
+        {
+            var name = AskName("Copy " + _profileName, UniqueName(_profileName + " copy"));
+            if (name == null) return;
+            try
+            {
+                bool hadChanges = _session.AnyDirty();
+                _files.CreateFromText(name, _session.HasFile ? _session.BuildSaveText() : null, _session.Profile);
+                string from = _profileName;
+                _profileName = null;
+                LoadProfileList(name);
+                Status(hadChanges ? $"Copied to {name}, with your changes. {from} stays as it was saved." : $"Copied {from} to {name}.");
+            }
+            catch (Exception ex)
+            {
+                Status("Could not copy the profile: " + ex.Message, error: true);
+            }
+        }
+
+        private void Rename()
+        {
+            var name = AskName("Rename " + _profileName, _profileName, except: _profileName);
+            if (name == null || name == _profileName) return;
+            try
+            {
+                var carry = _session.DirtyOptions().Select(d => (d, v: _session.Get(d))).ToList();
+                bool wasActive = Same(_files.ActiveName(), _profileName);
+                _files.Rename(_profileName, name);
+                if (wasActive && !_brokenSettings) _settings.FileWritten(ReadShared(_store.SettingsPath));
+                _profileName = null;
+                LoadProfileList(name);
+                foreach (var (d, v) in carry) _session.Set(d, v);
+                Status($"Renamed to {name}.");
+            }
+            catch (Exception ex)
+            {
+                Status("Could not rename the profile: " + ex.Message, error: true);
+            }
+        }
+
+        private void OnShowInFolder(object sender, RoutedEventArgs e) => ShowInExplorer(FileLink.Tag as string ?? _store.SettingsPath);
+
+        private void ShowInExplorer(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + path + "\"")?.Dispose();
+                else
+                {
+                    var dir = Path.GetDirectoryName(path);
+                    Directory.CreateDirectory(dir);
+                    System.Diagnostics.Process.Start("explorer.exe", "\"" + dir + "\"")?.Dispose();
+                }
+            }
+            catch (Exception ex)
+            {
+                Status(ex.Message, error: true);
+            }
+        }
+
+        private void OpenFile(string path)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Status(ex.Message, error: true);
+            }
+        }
+
+        // ---------------------------------------------------------------- files changed on disk
+
+        private void WatchFiles()
+        {
+            try
+            {
+                Directory.CreateDirectory(_store.Directory);
+                _watcher = new FileSystemWatcher(_store.Directory, "*.json")
+                {
+                    IncludeSubdirectories = true,
+                    NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
+                };
+                FileSystemEventHandler changed = (s, e) => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _filesTimer.Stop();
+                    _filesTimer.Start();
+                }));
+                _watcher.Changed += changed;
+                _watcher.Created += changed;
+                _watcher.Deleted += changed;
+                _watcher.Renamed += (s, e) => changed(s, e);
+                _watcher.EnableRaisingEvents = true;
+            }
+            catch (Exception)
+            {
+                // Without watching, changes made elsewhere show after reopening.
+            }
+        }
+
+        /// <summary>A file changed on disk: reload what has no unsaved changes; say so for the rest (Save merges into the new file).</summary>
+        private void OnFilesChanged()
+        {
+            var notes = new List<string>();
+            try
+            {
+                var disk = ReadShared(_store.SettingsPath);
+                if (disk != _settings.FileText && !_brokenSettings)
+                {
+                    if (!_settings.AnyDirty())
+                    {
+                        LoadSettingsFile();
+                        foreach (var r in _optionRows.Where(r => !r.IsFormatter)) r.Refresh();
+                        RefreshTables(null);
+                    }
+                    else notes.Add("settings.json");
+                }
+            }
+            catch (Exception)
+            {
+                // Half written: the next change event reads it again.
+            }
+
+            LoadProfileList(_profileName);
+            try
+            {
+                var disk = _files.ReadText(_profileName);
+                if (disk != _session.FileText && !(disk == null && !_session.HasFile) && !_brokenProfile)
+                {
+                    if (!_session.AnyDirty()) OpenProfile(_profileName);
+                    else notes.Add(Path.GetFileName(_files.PathOf(_profileName)));
+                }
+            }
+            catch (Exception)
+            {
+                // As above.
+            }
+
+            try
+            {
+                var disk = ReadShared(_store.SnippetsPath);
+                if (disk != _snippets.FileText && !_brokenSnippets)
+                {
+                    if (!_snippets.IsDirty) LoadSnippetsFile();
+                    else notes.Add("snippets.json");
+                }
+            }
+            catch (Exception)
+            {
+                // As above.
+            }
+
+            if (notes.Count > 0)
+                Status(string.Join(" and ", notes) + " changed on disk. Saving writes only your changes into it.", error: true);
+            UpdateChrome();
+            UpdateSectionCounts();
+            SchedulePreview(false);
+        }
+
+        internal void StopWatching()
+        {
+            _watcher?.Dispose();
+            _watcher = null;
+        }
+
+        // ---------------------------------------------------------------- pages and the options list
+
+        /// <summary>Opens a page (and scrolls to a formatter section on it).</summary>
+        private void ShowPage(string page, HeaderRow scrollTo)
+        {
+            if (_searching)
+            {
+                _searching = false;
+                SearchBox.Text = "";
+            }
+            _page = page;
+            foreach (var n in _nav) n.Shown = !n.IsSub || page == FormatterPage;
+            var item = scrollTo != null ? _nav.FirstOrDefault(n => n.Header == scrollTo) : _nav.FirstOrDefault(n => n.Page == page && !n.IsSub);
+            _syncingNav = true;
+            SectionList.SelectedItem = item;
+            _syncingNav = false;
+            ApplyFilter();
+            UpdateChrome();
+            if (scrollTo != null) Dispatcher.BeginInvoke(new Action(() => ScrollTo(scrollTo)), DispatcherPriority.Loaded);
+            else OptionsScroll.ScrollToTop();
+        }
+
+        private void ScrollTo(Row row)
+        {
+            var c = OptionsList.ItemContainerGenerator.ContainerFromItem(row) as FrameworkElement;
+            if (c == null || !row.IsVisible) return;
+            var p = c.TransformToAncestor(OptionsList).Transform(new Point(0, 0));
+            _suppressSpy = true;
+            OptionsScroll.ScrollToVerticalOffset(Math.Max(0, p.Y + 10));
+        }
+
+        /// <summary>Which parts show: the formatter's (profile bar, preview), the options, or the snippets page.</summary>
+        private void UpdateLayout(bool formatterVisible)
+        {
+            bool snippets = !_searching && _page == SnippetsPage;
+            SnippetsPane.Visibility = snippets ? Visibility.Visible : Visibility.Collapsed;
+            OptionsPane.Visibility = snippets ? Visibility.Collapsed : Visibility.Visible;
+            bool formatter = !snippets && formatterVisible;
+            ProfileBar.Visibility = formatter ? Visibility.Visible : Visibility.Collapsed;
+            if (formatter == _formatterShown && PreviewPane.Visibility == (formatter ? Visibility.Visible : Visibility.Collapsed)) return;
+            if (!formatter && _formatterShown) _optionsWidth = OptionsColumn.Width;
+            _formatterShown = formatter;
+            PreviewPane.Visibility = formatter && !snippets ? Visibility.Visible : Visibility.Collapsed;
+            PreviewSplitter.Visibility = PreviewPane.Visibility;
+            OptionsColumn.Width = formatter ? _optionsWidth : new GridLength(1, GridUnitType.Star);
+            // Without the preview the options get the room, but lines past ~1000 px are hard to follow.
+            OptionsList.MaxWidth = formatter ? double.PositiveInfinity : 1000;
+            OptionsList.HorizontalAlignment = formatter ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+            PreviewSplitColumn.Width = new GridLength(formatter ? 5 : 0);
+            PreviewColumn.Width = formatter ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            if (!formatter) PreviewColumn.Width = new GridLength(0);
+        }
+
+        private void OnRowPressed(object sender, MouseButtonEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is OptionRow row) SelectRow(row);
+        }
+
+        private void OnRowFocused(object sender, KeyboardFocusChangedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is OptionRow row) SelectRow(row);
+        }
+
+        private void SelectRow(OptionRow row)
+        {
+            if (_selected == row) return;
+            if (_selected != null) _selected.IsSelected = false;
+            _selected = row;
+            if (row == null) return;
+            row.IsSelected = true;
+            if (!row.IsFormatter) return;
+            _revealImpact = true;
+            if (FollowBox.IsChecked == true) PickSampleFor(row.Def);
+            else SchedulePreview(false);
+        }
+
+        private OptionDef SelectedFormatterOption => _selected != null && _selected.IsFormatter ? _selected.Def : null;
+
+        private void OnReset(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is OptionRow row)
+            {
+                SelectRow(row);
+                row.Session.ResetToDefault(row.Def);
+            }
+        }
+
+        private void OnUseBuiltIn(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is OptionRow row && row.BuiltInText != null) row.TextValue = row.BuiltInText;
+        }
+
+        private void OnStep(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is OptionRow row && int.TryParse((sender as FrameworkElement).Tag as string, out int d))
+            {
+                SelectRow(row);
+                row.Step(d);
+            }
+        }
+
+        private void OnNumberKey(object sender, KeyEventArgs e)
+        {
+            if (!((sender as FrameworkElement)?.DataContext is OptionRow row)) return;
+            int d = e.Key == Key.Up ? 1 : e.Key == Key.Down ? -1 : e.Key == Key.PageUp ? 10 : e.Key == Key.PageDown ? -10 : 0;
+            if (d == 0) return;
+            row.Step(d);
+            e.Handled = true;
+        }
+
+        private void OnSearch(object sender, TextChangedEventArgs e)
+        {
+            SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ClearSearch.Visibility = SearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            bool searching = SearchBox.Text.Trim().Length > 0;
+            if (searching != _searching)
+            {
+                _searching = searching;
+                _syncingNav = true;
+                SectionList.SelectedItem = searching ? null : _nav.FirstOrDefault(n => n.Page == _page && !n.IsSub);
+                _syncingNav = false;
+                foreach (var n in _nav) n.Shown = !n.IsSub || (!searching && _page == FormatterPage);
+            }
+            ApplyFilter();
+            OptionsScroll.ScrollToTop();
+        }
+
+        private void OnSearchKey(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && SearchBox.Text.Length > 0)
+            {
+                SearchBox.Clear();
+                e.Handled = true;
+            }
+        }
+
+        private void OnClearSearch(object sender, RoutedEventArgs e)
+        {
+            SearchBox.Clear();
+            SearchBox.Focus();
+        }
+
+        private void OnFilterToggled(object sender, RoutedEventArgs e) => ApplyFilter();
+
+        private static int Level(HeaderRow h) => h.IsPageTitle ? 0 : h.IsSection ? 1 : 2;
+
+        private void ApplyFilter()
+        {
+            if (_session == null || _settings == null) return;
+            var terms = SearchBox.Text.ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            bool changedOnly = ChangedOnly.IsChecked == true;
+            int shown = 0;
+            foreach (var r in _optionRows)
+            {
+                bool onPage = _searching || r.Page == _page;
+                r.IsVisible = onPage && terms.All(t => r.SearchText.Contains(t)) && (!changedOnly || r.IsCustomized);
+                if (r.IsVisible) shown++;
+            }
+            int snippetMatches = _searching && !changedOnly
+                ? _snippets.Snippets.Count(s => terms.All(t => (s.Shortcut + " " + s.Description + " " + s.Body).ToLowerInvariant().Contains(t)))
+                : 0;
+            _snippetLink.IsVisible = snippetMatches > 0;
+            _snippetLink.Text = snippetMatches == 1 ? "1 snippet matches." : snippetMatches + " snippets match.";
+            if (snippetMatches > 0) shown++;
+
+            // A heading shows when anything under it does, up to the next heading of its level or above.
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                if (!(_rows[i] is HeaderRow h)) continue;
+                bool any = false;
+                if (!h.IsPageTitle || _searching)
+                {
+                    for (int j = i + 1; j < _rows.Count; j++)
+                    {
+                        if (_rows[j] is HeaderRow next && Level(next) <= Level(h)) break;
+                        if (_rows[j] is LinkRow) break;
+                        if (_rows[j] is OptionRow o && o.IsVisible)
+                        {
+                            any = true;
+                            break;
+                        }
+                    }
+                }
+                h.IsVisible = any;
+            }
+            NoMatches.Visibility = shown == 0 ? Visibility.Visible : Visibility.Collapsed;
+            NoMatches.Text = _searching ? "Nothing matches." : "Everything here is at Quill's default.";
+            UpdateLayout(_searching ? _optionRows.Any(r => r.IsFormatter && r.IsVisible) : _page == FormatterPage);
+        }
+
+        private void OnLinkRow(object sender, RoutedEventArgs e)
+        {
+            if (!((sender as FrameworkElement)?.DataContext is LinkRow link)) return;
+            string search = SearchBox.Text.Trim();
+            ShowPage(link.Page, null);
+            if (link.Page == SnippetsPage) SnippetsPane.Filter(search);
+        }
+
+        private void OnSectionPicked(object sender, SelectionChangedEventArgs e)
+        {
+            if (_syncingNav || !(SectionList.SelectedItem is SectionItem item)) return;
+            ShowPage(item.Page, item.IsSub ? item.Header : null);
+        }
+
+        private void OnOptionsScrolled(object sender, ScrollChangedEventArgs e)
+        {
+            if (e.VerticalChange == 0 && e.ExtentHeightChange == 0) return;
+            if (_suppressSpy)
+            {
+                _suppressSpy = false;
+                return;
+            }
+            if (_searching || _page != FormatterPage) return;
+            SectionItem current = null;
+            foreach (var s in _nav.Where(n => n.IsSub))
+            {
+                var c = OptionsList.ItemContainerGenerator.ContainerFromItem(s.Header) as FrameworkElement;
+                if (c == null || !s.Header.IsVisible) continue;
+                var p = c.TransformToAncestor(OptionsList).Transform(new Point(0, 0));
+                if (p.Y <= OptionsScroll.VerticalOffset + 40) current = s;
+                else break;
+            }
+            current = current ?? _nav.First(n => n.Page == FormatterPage && !n.IsSub);
+            if (SectionList.SelectedItem == current) return;
+            _syncingNav = true;
+            SectionList.SelectedItem = current;
+            SectionList.ScrollIntoView(current);
+            _syncingNav = false;
+        }
+
+        private void OnKeys(object sender, KeyEventArgs e)
+        {
+            if (Keyboard.Modifiers != ModifierKeys.Control) return;
+            if (e.Key == Key.F)
+            {
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.S)
+            {
+                if (SaveButton.IsEnabled) SaveAll();
+                e.Handled = true;
+            }
+        }
+
+        // ---------------------------------------------------------------- tables (ITablePolicy)
+
+        private static bool IsNotSpecified(object row) => row is EnvironmentDefinition env && env.Name == EnvironmentDefinition.NotSpecified;
+
+        IEnumerable<string> ITablePolicy.Suggestions(OptionDef table, ColumnDef column)
+        {
+            if (column.Property.DeclaringType == typeof(EnvironmentRule) && column.Property.Name == nameof(EnvironmentRule.Environment))
+                return _settings.Settings.Environments.Select(x => x.Name).Where(n => !string.IsNullOrWhiteSpace(n));
+            return null;
+        }
+
+        bool ITablePolicy.CanEdit(OptionDef table, object row, ColumnDef column) =>
+            !(IsNotSpecified(row) && column.Property.Name == nameof(EnvironmentDefinition.Name));
+
+        bool ITablePolicy.CanRemove(OptionDef table, object row) => !IsNotSpecified(row);
+
+        object ITablePolicy.NewRow(OptionDef table)
+        {
+            var row = Activator.CreateInstance(table.ElementType);
+            if (row is EnvironmentRule rule) rule.Environment = _settings.Settings.Environments.FirstOrDefault()?.Name ?? "";
+            if (row is EnvironmentDefinition env) env.Name = "New environment";
+            return row;
+        }
+
+        void ITablePolicy.CellChanged(OptionDef table, object row, ColumnDef column, object oldValue, object newValue)
+        {
+            // Renaming an environment renames it in the rules that name it.
+            if (row is EnvironmentDefinition && column.Property.Name == nameof(EnvironmentDefinition.Name) && oldValue is string from && newValue is string to)
+            {
+                var rules = _settings.Settings.EnvironmentRules.Where(r => r.Environment == from).ToList();
+                foreach (var r in rules) r.Environment = to;
+                if (rules.Count > 0)
+                {
+                    var rulesDef = _settingsCatalog.Find("environmentRules");
+                    if (rulesDef != null) _settings.Touch(rulesDef);
+                }
+            }
+        }
+
+        /// <summary>Tables that show values from another one (the rules' environment list) rebuild when it changes.</summary>
+        private void RefreshTables(OptionDef changed)
+        {
+            if (changed != null && changed.Path != "environments") return;
+            var rules = _settingsCatalog.Find("environmentRules");
+            if (rules != null && _byDef.TryGetValue(rules, out var row)) row.RefreshTable();
+        }
+
+        // ---------------------------------------------------------------- preview
+
+        private SampleItem CurrentSample => SampleBox.SelectedItem as SampleItem ?? _sampleItems[0];
+        private string CurrentSql => CurrentSample.IsUser ? _userSql : CurrentSample.Sample.Sql;
+        private string CurrentKey => CurrentSample.IsUser ? "user" : CurrentSample.Sample.Id;
+
+        private void SelectSample(Sample sample)
+        {
+            _pickingSample = true;
+            SampleBox.SelectedItem = _sampleItems.First(i => i.Sample == sample);
+            _pickingSample = false;
+            ShowSourceText();
+        }
+
+        private void ShowSourceText()
+        {
+            _settingSource = true;
+            _source.IsReadOnly = !CurrentSample.IsUser;
+            _source.Text = CurrentSql;
+            _source.ScrollToHome();
+            _settingSource = false;
+        }
+
+        private void OnSamplePicked(object sender, SelectionChangedEventArgs e)
+        {
+            if (_pickingSample || _source == null) return;
+            if (CurrentSample.IsUser) FollowBox.IsChecked = false;
+            ShowSourceText();
+            _revealImpact = true;
+            SchedulePreview(false);
+        }
+
+        private void OnFollowToggled(object sender, RoutedEventArgs e)
+        {
+            if (_pickingSample || _source == null) return;
+            if (FollowBox.IsChecked == true && SelectedFormatterOption != null) PickSampleFor(SelectedFormatterOption);
+        }
+
+        private void OnModeChanged(object sender, RoutedEventArgs e)
+        {
+            if (_source == null) return;
+            bool original = ShowOriginal.IsChecked == true;
+            _source.Visibility = original ? Visibility.Visible : Visibility.Collapsed;
+            _formatted.Visibility = original ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void OnPaste(object sender, RoutedEventArgs e)
+        {
+            string text = null;
+            try
+            {
+                text = Clipboard.GetText();
+            }
+            catch (Exception)
+            {
+                // Clipboard busy: nothing to paste.
+            }
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                Status("The clipboard has no text.");
+                return;
+            }
+            _userSql = text;
+            FollowBox.IsChecked = false;
+            SelectSample(null);
+            SchedulePreview(false);
+        }
+
+        private void OnSourceEdited(object sender, EventArgs e)
+        {
+            if (_settingSource || !CurrentSample.IsUser) return;
+            _userSql = _source.Text;
+            SchedulePreview(false);
+        }
+
+        private QuillSettings PreviewSettings() =>
+            JsonBinder.Read<QuillSettings>(JsonBinder.Write(_settings.Settings));
+
+        private void PickSampleFor(OptionDef def)
+        {
+            int v = ++_pickVersion;
+            var profile = _session.Profile.Clone();
+            var settings = PreviewSettings();
+            RunOffThread(() => Preview.SampleFor(def, profile, settings), sample =>
+            {
+                if (v != _pickVersion || SelectedFormatterOption != def || FollowBox.IsChecked != true) return;
+                if (CurrentSample.Sample != sample) SelectSample(sample);
+                _revealImpact = true;
+                SchedulePreview(false);
+            });
+        }
+
+        private void SchedulePreview(bool markChanges)
+        {
+            _markChanges |= markChanges;
+            _previewTimer.Stop();
+            _previewTimer.Start();
+        }
+
+        private void RunPreview()
+        {
+            if (_session == null) return;
+            string sql = CurrentSql;
+            string key = CurrentKey;
+            var profile = _session.Profile.Clone();
+            var settings = PreviewSettings();
+            var def = SelectedFormatterOption;
+            bool mark = _markChanges;
+            _markChanges = false;
+            bool reveal = _revealImpact;
+            _revealImpact = false;
+            string previous = _lastKey == key ? _lastFormatted : null;
+            int v = ++_previewVersion;
+            RunOffThread(() =>
+            {
+                var r = Preview.Format(profile, settings, sql);
+                // No earlier text to compare with (the first preview still running): no marks rather than wrong ones.
+                var changed = mark && previous != null && r.Success ? LineDiff.ChangedLines(previous, r.Text) : null;
+                var impact = def != null && r.Success && def.Kind != OptionKind.Text
+                    ? Preview.AffectedLines(def, profile, settings, sql, r.Text) : new HashSet<int>();
+                return (r, changed, impact);
+            }, res =>
+            {
+                if (v != _previewVersion) return;
+                var (r, changed, impact) = res;
+                bool sameDoc = _lastKey == key;
+                if (sameDoc) SqlEditor.SetTextKeepingScroll(_formatted, r.Text);
+                else
+                {
+                    _formatted.Text = r.Text;
+                    _formatted.ScrollToHome();
+                }
+                _formatted.Options.IndentationSize = Math.Max(1, profile.Text.TabSize);
+                _source.Options.IndentationSize = _formatted.Options.IndentationSize;
+                _lastFormatted = r.Text;
+                _lastKey = key;
+
+                var highlights = SqlEditor.Highlights(_formatted);
+                highlights.Set(!sameDoc ? new HashSet<int>() : changed, impact, _formatted.TextArea.TextView);
+                if (!sameDoc) ChangedLegend.Text = "Changed by your last edit";
+                if (changed != null)
+                    ChangedLegend.Text = changed.Count == 0 ? "Your last edit changes nothing here"
+                        : $"Changed by your last edit ({changed.Count} line{(changed.Count == 1 ? "" : "s")})";
+                ImpactLegend.Text = def == null ? "Pick an option to see what it changes"
+                    : impact.Count == 0 ? $"\"{def.Label}\" makes no difference to this SQL"
+                    : $"What \"{def.Label}\" changes ({impact.Count} line{(impact.Count == 1 ? "" : "s")})";
+
+                MessageBar.Visibility = r.Success && r.Message == null ? Visibility.Collapsed : Visibility.Visible;
+                MessageText.Text = r.Success ? r.Message : "Not formatted: " + r.Message;
+
+                if (changed != null && changed.Count > 0) SqlEditor.Reveal(_formatted, changed.Min());
+                else if (reveal && impact.Count > 0) SqlEditor.Reveal(_formatted, impact.Min());
+            });
+        }
+
+        /// <summary>Runs work off the UI thread and the continuation back on it.</summary>
+        private void RunOffThread<T>(Func<T> work, Action<T> done)
+        {
+            _busy++;
+            Task.Run(work).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _busy--;
+                if (t.IsFaulted)
+                {
+                    Status("Preview failed: " + t.Exception?.GetBaseException().Message, error: true);
+                    return;
+                }
+                try
+                {
+                    done(t.Result);
+                }
+                catch (Exception ex)
+                {
+                    Status("Preview failed: " + ex.Message, error: true);
+                }
+            })));
+        }
+
+        private void Status(string text, bool error = false)
+        {
+            StatusText.Text = text;
+            StatusText.SetResourceReference(TextBlock.ForegroundProperty, error ? "Fg.Error" : "Fg.Muted");
+        }
+
+        // ---------------------------------------------------------------- screenshots
+
+        /// <summary>Puts the view in the state the screenshot options ask for (search, selected option, sample).</summary>
+        internal void Prepare(AppOptions o)
+        {
+            if (!string.IsNullOrEmpty(o.Search)) SearchBox.Text = o.Search;
+            if (!string.IsNullOrEmpty(o.SampleId) && Samples.Find(o.SampleId) is Sample s)
+            {
+                FollowBox.IsChecked = false;
+                SelectSample(s);
+                SchedulePreview(false);
+            }
+            var def = _formatCatalog.Find(o.Select) ?? _settingsCatalog.Find(o.Select);
+            if (def != null && _byDef.TryGetValue(def, out var row))
+            {
+                SelectRow(row);
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    var c = OptionsList.ItemContainerGenerator.ContainerFromItem(row) as FrameworkElement;
+                    if (c == null) return;
+                    var p = c.TransformToAncestor(OptionsList).Transform(new Point(0, 0));
+                    OptionsScroll.ScrollToVerticalOffset(Math.Max(0, p.Y - OptionsScroll.ViewportHeight / 3));
+                }), DispatcherPriority.Loaded);
+            }
+        }
+
+        /// <summary>Screenshot mode, after the first preview is in: change the selected option (to show the change marks).</summary>
+        internal void SimulateChange()
+        {
+            if (_selected == null) return;
+            var alt = Preview.Alternatives(_selected.Def, _selected.Value).FirstOrDefault();
+            if (alt != null) _selected.Session.Set(_selected.Def, alt);
+        }
+
+        /// <summary>Screenshot mode: some unsaved edits on a settings page (an environment rule and a changed option).</summary>
+        internal void SimulateSettingsEdits()
+        {
+            var rules = _settingsCatalog.Find("environmentRules");
+            if (rules != null && _settings.Get(rules) is List<EnvironmentRule> list)
+            {
+                list.Add(new EnvironmentRule { Server = "nursery-sql-01", Database = "*", Environment = "Production" });
+                list.Add(new EnvironmentRule { Server = "nursery-dev*", Database = "*", Environment = "Development" });
+                _settings.Touch(rules);
+                if (_byDef.TryGetValue(rules, out var row)) row.Refresh();
+            }
+            var bar = _settingsCatalog.Find("tabColors.editorBar");
+            if (bar != null) _settings.Set(bar, EnvironmentBarMode.Always);
+        }
+    }
+}

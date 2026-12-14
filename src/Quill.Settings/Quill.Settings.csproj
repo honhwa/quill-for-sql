@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Quill Formatting (QuillSettings.exe): edits the formatter profiles with a live preview.
+
+    - net472 WPF, so it runs on any Windows that runs SSMS, with no .NET runtime to install.
+    - Its own process: SSMS (Quill > Formatting Settings...) and VS Code start it, so a problem here never
+      takes the editor down. It writes the same profile files every host reads, and the hosts reload
+      them when they change.
+    - Ships in the SSMS extension folder next to Quill.Core.dll and ScriptDom (see the layout targets of
+      Quill.Ssms and Quill.Ssms21), so Quill Setup installs it with the extension.
+    - Model\ holds the logic without WPF (options, profile files, preview); the tests compile those files too.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Quill.Settings</RootNamespace>
+    <AssemblyName>QuillSettings</AssemblyName>
+    <AssemblyTitle>Quill Formatting</AssemblyTitle>
+    <ApplicationIcon>..\Quill.Setup\Quill.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- English only: ScriptDom's translated messages are not needed here. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Quill.Core\Quill.Core.csproj" />
+    <PackageReference Include="AvalonEdit" Version="6.3.0.90" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="..\Quill.Setup\Quill.ico" Link="Quill.ico" />
+  </ItemGroup>
+
+  <!-- Quill.Core's doc comments are the option descriptions: embed its XML documentation file. -->
+  <Target Name="QuillEmbedCoreDocs" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <_QuillCoreDoc Include="@(ReferencePath->'%(RootDir)%(Directory)%(Filename).xml')" Condition="'%(Filename)' == 'Quill.Core'" />
+      <EmbeddedResource Include="@(_QuillCoreDoc)" Condition="Exists('%(FullPath)')" LogicalName="Quill.Core.xml" />
+    </ItemGroup>
+    <Warning Condition="'@(_QuillCoreDoc)' == ''" Text="Quill.Core.xml not found: option descriptions will be missing." />
+  </Target>
+</Project>
