@@ -39,7 +39,7 @@ namespace Quill.Settings
 
             DispatcherUnhandledException += (s, a) =>
             {
-                MessageBox.Show("Something went wrong: " + a.Exception.Message, "Quill Formatting", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("Something went wrong: " + a.Exception.Message, "Quill Settings", MessageBoxButton.OK, MessageBoxImage.Warning);
                 a.Handled = true;
             };
             var window = new MainWindow(opts);

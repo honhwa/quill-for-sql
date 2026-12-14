@@ -15,6 +15,7 @@ src/Shared                source files compiled into more than one project (the 
 src/Quill.LanguageServer  net8.0 LSP server over stdio, used by VS Code (and ADS)
 src/Quill.Ssms            net472 VSIX for SSMS 17 through 20
 src/Quill.Ssms21          the same source built against the VS 2022 SDK, for SSMS 21 and 22
+src/Quill.Settings        net472 WPF settings window (QuillSettings.exe), shipped in the SSMS extension folder
 src/Quill.Setup           net472 WinForms installer (artifacts\Quill-Setup.exe) with the SSMS and VS Code packages embedded
 hosts/vscode              VS Code / Azure Data Studio extension (TypeScript LSP client)
 tests/Quill.Core.Tests    golden-file tests for the formatter
@@ -110,6 +111,8 @@ logs/                  ssms.log, setup.log
 JSON allows comments and trailing commas. `SettingsStore.EnableWatching()` raises `Changed` when
 any of these files change; hosts reload the engine on that event.
 
+Quill Settings (below) edits all three files; hand edits keep working.
+
 Core deliberately has no JSON library dependency (`Quill.Core.Json`): SSMS loads its own copies of
 System.Text.Json and Newtonsoft.Json and a second version in-process fails to bind.
 
@@ -124,6 +127,33 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
    policies, fill for wrapped lists, tables for aligned columns) rendered against the right margin.
 5. Safety net: the output is re-lexed and its tokens compared with the input (ignoring whitespace
    and case where case does not matter). Any difference aborts that batch and leaves it untouched.
+
+## Quill Settings (`src/Quill.Settings`)
+
+`QuillSettings.exe`: one window for every setting, so nobody has to edit the JSON by hand.
+
+- Opened by Quill > Settings... in SSMS (`Features/SettingsWindow.cs`, cmdid 0x0208) and Quill: Settings...
+  in VS Code (`settingsWindow.ts`; the VSIX bundles the app in `server/settings`, `quill.settingsAppPath`
+  overrides). Both pass the editor's selection, or the whole query, as a temp file (`--sample`, deleted once
+  read), plus `--page`, `--theme dark|light`, `--font`, `--font-size` and `--settings-dir`. One window at a
+  time: a second start hands its page and SQL to the open one (WM_COPYDATA) and exits.
+- Pages come from Quill.Core's models by reflection (`Model/OptionCatalog.cs`): every `FormatProfile` option
+  and every `QuillSettings` section, so a new setting shows up without UI work. Labels and descriptions:
+  Quill.Core's XML doc comments (`GenerateDocumentationFile`, embedded in the exe), overridden or filled in by
+  `OptionText` (formatter) and `SettingsText` (settings.json: page order, labels, fixed value lists, ranges).
+  The editor follows the type: switch, list (enums, and strings or numbers with a fixed set), number, text,
+  color, comma-separated list, table (a `List<T>` of objects: add, remove, reorder, a cell per property),
+  multi-line template. Search covers every page; snippets have their own page.
+- Saving writes only what changed into the file as it is on disk now (`Model/JsonTextEditor.cs` edits the
+  text by spans), so comments, key order and keys Quill does not know stay, including unknown keys on the
+  rows of a table and on snippets. No file yet: a profile is written whole, settings.json gets only the
+  changed keys. The hosts reload on the file change, as for hand edits.
+- The formatter page previews `QuillEngine.FormatDocument` on every change, colored with ScriptDom's token
+  stream: the lines the last edit changed are marked, and the lines the selected option affects (the text
+  formatted with that option's other values, diffed). Built-in samples use an invented plant-nursery schema;
+  "Follow selection" picks the sample the selected option changes.
+- `--screenshot file.png` renders the window offscreen (no window shown) for checking the layout.
+- `Model/` is WPF-free and compiled into `tests/Quill.Core.Tests` too (`SettingsWindowTests`).
 
 ## Hosts
 

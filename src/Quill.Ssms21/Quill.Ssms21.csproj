@@ -40,6 +40,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Quill.Core\Quill.Core.csproj" />
+    <!-- Quill Settings (QuillSettings.exe) ships in the extension folder; built first, not referenced. -->
+    <ProjectReference Include="..\Quill.Settings\Quill.Settings.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
     <Compile Include="$(QuillSource)**\*.cs" Exclude="$(QuillSource)obj\**;$(QuillSource)bin\**" LinkBase="Ssms" />
     <Compile Include="..\Shared\SqlCompleteHistory.cs" Link="Ssms\Features\History\SqlCompleteHistory.cs" />
   </ItemGroup>
@@ -120,6 +122,10 @@
       <_QuillLayoutFile Include="$(TargetDir)Microsoft.SqlServer.TransactSql.ScriptDom.dll" />
       <_QuillLayoutFile Include="$(TargetDir)LiteDB.dll" />
       <_QuillLayoutFile Include="$(TargetDir)System.Buffers.dll" />
+      <!-- Quill Settings, the settings window (Quill > Settings...). It runs on the Quill.Core.dll and ScriptDom above. -->
+      <_QuillLayoutFile Include="$(MSBuildThisFileDirectory)..\Quill.Settings\bin\$(Configuration)\QuillSettings.exe" />
+      <_QuillLayoutFile Include="$(MSBuildThisFileDirectory)..\Quill.Settings\bin\$(Configuration)\QuillSettings.exe.config" />
+      <_QuillLayoutFile Include="$(MSBuildThisFileDirectory)..\Quill.Settings\bin\$(Configuration)\ICSharpCode.AvalonEdit.dll" />
     </ItemGroup>
     <RemoveDir Directories="$(QuillArtifactsDir)" />
     <MakeDir Directories="$(QuillArtifactsDir)" />

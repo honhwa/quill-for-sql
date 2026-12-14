@@ -43,7 +43,7 @@ namespace Quill.Settings.Model
             new Page("resultGrid", "Results grid", "The summary of selected cells, and row shading.", "ResultGrid"),
             new Page("csvExport", "CSV export", "Copy and save results as CSV.", "CsvExport"),
             new Page("crud", "CRUD procedures", "Script select, insert, update and delete procedures for a table.", "Crud"),
-            new Page("objectExplorer", "Object Explorer", null, "ObjectExplorer"),
+            new Page("objectExplorer", "Object Explorer", "The server tree, and a query window opened for you when you connect.", "ObjectExplorer"),
         };
 
         /// <summary>Not shown as an option: the formatter page's profile picker sets it.</summary>
@@ -87,6 +87,7 @@ namespace Quill.Settings.Model
             ["CompletionSettings.TurnOffSsmsLists"] = "Turn off SSMS's own lists",
             ["CompletionSettings.HighlightOccurrences"] = "Highlight occurrences",
             ["CompletionSettings.TriggerDelayMs"] = "Delay before the list shows (ms)",
+            ["CompletionSettings.HoverPreviewDelayMs"] = "Hover preview delay (ms)",
             ["CompletionSettings.QualifyColumnsWithAlias"] = "Qualify columns with the alias",
             ["CompletionSettings.IncludeDefaultSchema"] = "Include the default schema",
             ["CompletionSettings.ReverseJoinCondition"] = "JOIN conditions: new table first",
@@ -181,6 +182,7 @@ namespace Quill.Settings.Model
             // Object Explorer
             ["ObjectExplorerSettings.DarkTree"] = "Dark tree in dark themes",
             ["ObjectExplorerSettings.OpenQueryOnConnect"] = "Open a query window when connecting",
+            ["ObjectExplorerSettings.OpenQuerySelectsDatabase"] = "Select that database in the tree",
             ["ObjectExplorerSettings.OpenQueryRules"] = "Which database to open",
             ["OpenQueryRule.Enabled"] = "On",
             ["OpenQueryRule.Server"] = "Server",
@@ -192,13 +194,14 @@ namespace Quill.Settings.Model
             ["FormattingSettings.FormatOnPaste"] = "Format the SQL you paste into a query window.",
             ["FormattingSettings.ReportSyntaxErrors"] = "Say which batch could not be formatted, and where its error is.",
             ["FormattingSettings.SqlVersion"] = "The SQL Server grammar Quill reads your SQL with.",
-            ["FormattingSettings.RangeMode"] = "What Format Selection (and vim's = operator) does with part of a statement.",
+            ["FormattingSettings.RangeMode"] = "What Format Selection (and vim's = operator) formats: just the selected part or lines, or the whole statements they touch.",
 
             ["CompletionSettings.Enabled"] = "Quill's completion list, parameter info and occurrence highlighting.",
             ["CompletionSettings.AutoListMembers"] = "Off: the list shows only when you ask for it (Ctrl+Space).",
             ["CompletionSettings.AutoParameterInfo"] = "Show a procedure's or function's parameters as you type its arguments.",
             ["CompletionSettings.HighlightOccurrences"] = "Mark the other places the name under the caret is used.",
             ["CompletionSettings.TriggerDelayMs"] = "How long typing pauses before the list shows.",
+            ["CompletionSettings.HoverPreviewDelayMs"] = "SSMS only: how long the mouse rests on a list item before its tooltip shows, without selecting it. 0 turns the preview off.",
             ["CompletionSettings.QualifyColumnsWithAlias"] = "Insert p.PlantName, not PlantName, when the table has an alias.",
             ["CompletionSettings.IncludeDefaultSchema"] = "Insert dbo.Plant, not Plant, for objects in your default schema.",
             ["CompletionSettings.ReverseJoinCondition"] = "Suggested JOINs read new.Id = old.Id. Off: old.Id = new.Id.",
@@ -250,7 +253,9 @@ namespace Quill.Settings.Model
 
             ["CrudProcedureSettings.Enabled"] = "Off: this procedure is left out of the script.",
 
-            ["ObjectExplorerSettings.OpenQueryRules"] = "The first enabled rule that matches the server picks the database. * and ? are wildcards.",
+            ["ObjectExplorerSettings.OpenQueryOnConnect"] = "When Object Explorer connects to a server, open a query window on the database a rule below names for it (one window per matching rule).",
+            ["ObjectExplorerSettings.OpenQuerySelectsDatabase"] = "Also expand the server's Databases folder and select the database the window opened on.",
+            ["ObjectExplorerSettings.OpenQueryRules"] = "Server as Object Explorer shows it, with * and ? wildcards. \".\", \"(local)\" and \"localhost\" match a rule naming this machine.",
         };
 
         /// <summary>Strings and numbers with a fixed set of values, shown as a list.</summary>
@@ -293,9 +298,9 @@ namespace Quill.Settings.Model
         private static readonly Dictionary<Type, Dictionary<string, string>> EnumLabels = new Dictionary<Type, Dictionary<string, string>>
         {
             [typeof(SyntaxErrorBehavior)] = new Dictionary<string, string> { ["SkipBatch"] = "Skip that batch", ["Abort"] = "Format nothing" },
-            [typeof(RangeFormatMode)] = new Dictionary<string, string> { ["Statement"] = "Whole statements", ["Reindent"] = "Re-indent the lines only" },
+            [typeof(RangeFormatMode)] = new Dictionary<string, string> { ["Statement"] = "Just what's selected", ["WholeStatements"] = "Whole statements", ["Reindent"] = "Re-indent only (not implemented)" },
             [typeof(IdentifierBracketing)] = new Dictionary<string, string> { ["Always"] = "Always", ["IfKeyword"] = "Keywords and odd names", ["IfRequired"] = "Only when required" },
-            [typeof(EnvironmentBarMode)] = new Dictionary<string, string> { ["Never"] = "Never", ["WhenTabNotColored"] = "When the tab cannot be colored", ["Always"] = "Always" },
+            [typeof(EnvironmentBarMode)] = new Dictionary<string, string> { ["Never"] = "Never", ["WhenTabNotColored"] = "If the tab can't be colored", ["Always"] = "Always" },
             [typeof(SummaryPanelVisibility)] = new Dictionary<string, string> { ["Never"] = "Never", ["Always"] = "Always", ["WhenMultipleCellsSelected"] = "When several cells are selected" },
             [typeof(CrudColumnOrder)] = new Dictionary<string, string> { ["OrdinalNumber"] = "Table order", ["Alphabetical"] = "Alphabetical" },
         };
@@ -305,6 +310,7 @@ namespace Quill.Settings.Model
         private static readonly Dictionary<string, (int Min, int Max)> Ranges = new Dictionary<string, (int, int)>
         {
             ["TriggerDelayMs"] = (0, 2000),
+            ["HoverPreviewDelayMs"] = (0, 5000),
             ["MetadataRefreshMinutes"] = (1, 1440),
             ["LongQuerySeconds"] = (1, 86400),
             ["DurationSeconds"] = (0, 600),

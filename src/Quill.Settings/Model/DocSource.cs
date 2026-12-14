@@ -16,7 +16,7 @@ namespace Quill.Settings.Model
         string EnumValue(Type enumType, string name);
     }
 
-    /// <summary>Reads Quill.Core's XML documentation file (built with the assembly, embedded in Quill Formatting).</summary>
+    /// <summary>Reads Quill.Core's XML documentation file (built with the assembly, embedded in Quill Settings).</summary>
     public sealed class DocSource : IDocSource
     {
         public static readonly IDocSource Empty = new DocSource(new Dictionary<string, string>());
@@ -80,7 +80,8 @@ namespace Quill.Settings.Model
                         break;
                 }
             }
-            return Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
+            // Shown as UI text: plain hyphens, never long dashes.
+            return Regex.Replace(sb.ToString(), @"\s+", " ").Replace('\u2014', '-').Replace('\u2013', '-').Trim();
         }
     }
 }

@@ -106,10 +106,18 @@
           <LocCanonicalName>.Quill.CopyResultsAsCsv</LocCanonicalName>
         </Strings>
       </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidSettingsWindow" priority="0x0050" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
+        <Strings>
+          <ButtonText>Settin&amp;gs...</ButtonText>
+          <CanonicalName>.Quill.Settings</CanonicalName>
+          <LocCanonicalName>.Quill.Settings</LocCanonicalName>
+        </Strings>
+      </Button>
       <Button guid="guidQuillCmdSet" id="cmdidOpenSettings" priority="0x0100" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
         <Strings>
-          <ButtonText>Open S&amp;ettings</ButtonText>
+          <ButtonText>Open Settings &amp;File</ButtonText>
           <CanonicalName>.Quill.OpenSettings</CanonicalName>
           <LocCanonicalName>.Quill.OpenSettings</LocCanonicalName>
         </Strings>
@@ -180,6 +188,7 @@
       <IDSymbol name="cmdidGenerateCrud" value="0x0205" />
       <IDSymbol name="cmdidOpenSnippets" value="0x0206" />
       <IDSymbol name="cmdidCopyResultsAsCsv" value="0x0207" />
+      <IDSymbol name="cmdidSettingsWindow" value="0x0208" />
     </GuidSymbol>
 
     <!-- SSMS: context menu of the SQL query editor window. -->

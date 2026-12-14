@@ -6,7 +6,7 @@
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <RootNamespace>Quill.Core</RootNamespace>
-    <!-- The doc comments are the option descriptions in Quill Formatting (src\Quill.Settings), which embeds this file. -->
+    <!-- The doc comments are the option descriptions in Quill Settings (src\Quill.Settings), which embeds this file. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1573</NoWarn>
   </PropertyGroup>

@@ -1,11 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Quill Formatting (QuillSettings.exe): edits the formatter profiles with a live preview.
+    Quill Settings (QuillSettings.exe): every Quill setting in one window. The formatter profiles with a live
+    preview, settings.json (completion, environments, warnings, history, ...) and snippets.json.
 
     - net472 WPF, so it runs on any Windows that runs SSMS, with no .NET runtime to install.
-    - Its own process: SSMS (Quill > Formatting Settings...) and VS Code start it, so a problem here never
-      takes the editor down. It writes the same profile files every host reads, and the hosts reload
-      them when they change.
+    - Its own process: SSMS (Quill > Settings...) and VS Code (Quill: Settings...) start it, so a problem here
+      never takes the editor down. It writes the same files every host reads, and the hosts reload them when
+      they change.
     - Ships in the SSMS extension folder next to Quill.Core.dll and ScriptDom (see the layout targets of
       Quill.Ssms and Quill.Ssms21), so Quill Setup installs it with the extension.
     - Model\ holds the logic without WPF (options, profile files, preview); the tests compile those files too.
@@ -16,12 +17,14 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>Quill.Settings</RootNamespace>
     <AssemblyName>QuillSettings</AssemblyName>
-    <AssemblyTitle>Quill Formatting</AssemblyTitle>
+    <AssemblyTitle>Quill Settings</AssemblyTitle>
     <ApplicationIcon>..\Quill.Setup\Quill.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- Always bin\<Configuration>\, whatever platform the solution builds: the SSMS layouts copy from there. -->
+    <OutputPath>bin\$(Configuration)\</OutputPath>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- English only: ScriptDom's translated messages are not needed here. -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
