@@ -64,6 +64,11 @@ namespace Quill.Core.Settings
         public bool Enabled { get; set; } = true;
         public bool AutoListMembers { get; set; } = true;
         public bool AutoParameterInfo { get; set; } = true;
+        /// <summary>
+        /// SSMS only: the first time Quill runs in an SSMS install, switch off SSMS's own "Auto list members" and
+        /// "Parameter information" (they would show next to Quill's). Once per install; turning them back on sticks.
+        /// </summary>
+        public bool TurnOffSsmsLists { get; set; } = true;
         public bool HighlightOccurrences { get; set; } = true;
         public int TriggerDelayMs { get; set; } = 100;
         public bool QualifyColumnsWithAlias { get; set; } = true;

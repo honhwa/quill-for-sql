@@ -28,6 +28,7 @@ namespace Quill.Ssms.Features
 
         public static void AttachView(IWpfTextView view, IVsTextView adapter, string file, SqlCommandFilter filter)
         {
+            Run("turn off SSMS's own lists", () => SsmsListsOff.Run(adapter));
             // First: it only takes Tab / Shift+Tab while a snippet's placeholders are active.
             Run("snippets", () => Snippets.SnippetSession.Attach(view, filter));
             Run("parameter info", () => SignatureHelp.SignatureHelpFeature.Attach(view, filter));

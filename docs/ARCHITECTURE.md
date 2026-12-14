@@ -132,8 +132,10 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   `CompletionSet`; the command filter drives it (typing, Tab, Enter, Esc, arrows, Ctrl+Space, Ctrl+J).
   The window's connection is read by reflection from SSMS's `ServiceCache.ScriptFactory`, the current
   database from the window caption (or a USE in the script); metadata loads on Quill's own pooled
-  connections in the background. SSMS's own "Auto list members" should be off (Text Editor >
-  Transact-SQL > General) so only one list appears. Ctrl+Space always opens the list (it never
+  connections in the background. SSMS's own "Auto list members" and "Parameter information" (Text
+  Editor > Transact-SQL > General) are switched off by `Features/SsmsListsOff` the first time Quill runs
+  in an SSMS install (`IVsTextManager.SetUserPreferences` for the SQL buffer's language service; once
+  per install, recorded in `ssms-lists-turned-off.txt`; `completion.turnOffSsmsLists` = false skips it). Ctrl+Space always opens the list (it never
   commits a single match). Tables, views and modules get a WPF tooltip (`ObjectToolTip`, an
   `IUIElementProvider<Completion, ICompletionSession>`) with every column, key and index marks and the
   estimated row count; VS Code gets the same as a Markdown table. `StarExpansionHint` shows "Press Tab
