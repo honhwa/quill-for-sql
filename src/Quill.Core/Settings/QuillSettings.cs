@@ -22,6 +22,7 @@ namespace Quill.Core.Settings
         public CsvExportSettings CsvExport { get; set; } = new CsvExportSettings();
         public CrudSettings Crud { get; set; } = new CrudSettings();
         public ObjectExplorerSettings ObjectExplorer { get; set; } = new ObjectExplorerSettings();
+        public VimSettings Vim { get; set; } = new VimSettings();
     }
 
     public enum SyntaxErrorBehavior
@@ -235,6 +236,16 @@ namespace Quill.Core.Settings
         /// toward black on a light one. Clamped to 1-40.
         /// </summary>
         public int StripeAmount { get; set; } = 6;
+    }
+
+    /// <summary>Extras on top of VsVim (SSMS 21 and later, when VsVim is installed).</summary>
+    public sealed class VimSettings
+    {
+        /// <summary>
+        /// vim-surround's ys, yss, cs, ds and visual S, with quotes, brackets and other punctuation. . does not
+        /// repeat them (VsVim's repeat only knows its own commands).
+        /// </summary>
+        public bool Surround { get; set; } = true;
     }
 
     public sealed class ObjectExplorerSettings

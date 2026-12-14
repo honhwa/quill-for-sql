@@ -45,6 +45,7 @@ in `tests/golden/private/` (git-ignored) must come back unchanged from Quill.
 | Tab colors per environment (tab tint and stripe, query status bar, editor bar fallback) | SSMS written, not yet run there |
 | Result grid summary bar, Copy Results as CSV (Quill menu and grid context menu) | Done in Core (tests); grid access checked against SSMS 17's and 19's grid control outside SSMS; not yet run inside SSMS |
 | CRUD procedure generation (Quill > Generate CRUD Procedures, `quill crud`) | Done in Core (tests; all tables of a real database generate and parse); SSMS command not yet run there |
+| vim-surround for VsVim in SSMS 21/22 (`ys{motion}{char}`, `yss`, `ds`, `cs`, visual `S`; `vim.surround`) | Done in Core (`Quill.Core.Vim`, tests); the VsVim members it uses were checked against VsVim 2.11's Vim.Core; not yet run inside SSMS. `.` does not repeat a surround |
 
 Follow-ups: SQL Complete's Object Explorer server colors; CRUD from the Object Explorer context menu and
 temporal (GENERATED ALWAYS) columns; parameter info and highlights in VS Code; one shared "new query window"

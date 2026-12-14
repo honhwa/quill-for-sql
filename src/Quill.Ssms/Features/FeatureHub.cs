@@ -39,6 +39,7 @@ namespace Quill.Ssms.Features
             Run("keyword case while typing", () => TypingCase.TypingCaseFeature.Attach(view, filter));
             Run("execution monitor (view)", () => Execution.ExecutionFeature.AttachView(view, adapter, file, filter));
             Run("window captions and tab colors (view)", () => Chrome.ChromeFeature.AttachView(view, adapter, file));
+            Run("vim surround (VsVim)", () => Vim.VsVimSurround.Attach(view));
         }
 
         private static void Run(string name, Action action)
