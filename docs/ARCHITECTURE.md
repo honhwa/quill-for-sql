@@ -140,13 +140,19 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   `IUIElementProvider<Completion, ICompletionSession>`) with every column, key and index marks and the
   estimated row count; VS Code gets the same as a Markdown table. `StarExpansionHint` shows "Press Tab
   to expand columns" in its own adornment layer when the caret rests after an expandable `*`.
+  `CompletionHoverPreview` shows the same tooltip for an item the mouse rests on
+  (`completion.hoverPreviewDelayMs`, default 400, 0 = off) without selecting it. It watches the mouse on
+  the presenter's `SurfaceElement` (`IPopupIntellisensePresenter`). It maps the `ListBoxItem` to its
+  `Completion` through the presenter's internal `CompletionView.Completion`, the same in the SSMS 19 and 22
+  shells. It shows a WPF `Popup` beside the list.
 - Editor features hang off the MEF text view listener: `Features/FeatureHub` starts global features once
   and attaches per-view ones. Global features start with SSMS (`QuillStartup`, once the shell is idle):
   SSMS 17-20 auto-load `QuillPackage` (Autoload.Ssms17.pkgdef, synchronous, which those shells allow);
   SSMS 21+ block synchronous auto-load, so the Ssms21 build adds `QuillLoader`, a small MPF
   `AsyncPackage` that loads in the background (Autoload.Ssms21.pkgdef, the only MPF use, so the SSMS
   17-20 build stays free of version-specific MPF assemblies). The first SQL editor still starts them
-  if neither ran. The build appends the right Autoload pkgdef to Quill.Ssms.pkgdef; per-view command hooks implement `IViewCommandHandler` and are chained after
+  if neither ran. The build appends the right Autoload pkgdef to Quill.Ssms.pkgdef. Per-view command
+  hooks implement `IViewCommandHandler` and are chained after
   completion in `SqlCommandFilter` (snippets first, so Tab moves between placeholders).
 - `Features/`:
   - `Snippets`: placeholder sessions (Tab / Shift+Tab) and Edit Snippets.
