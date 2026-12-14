@@ -339,6 +339,7 @@ namespace Quill.Settings.Ui
         private static readonly Geometry Open = FrozenGeometry("M0,2 L4,6 L8,2");
         private static readonly Geometry Closed = FrozenGeometry("M2,0 L6,4 L2,8");
         private bool _expanded = true;
+        private bool _childrenShown = true;
 
         /// <summary>Has sections under it in the list (Formatting): shows an arrow that folds them.</summary>
         public bool HasChildren { get; set; }
@@ -352,6 +353,18 @@ namespace Quill.Settings.Ui
                 if (_expanded == value) return;
                 _expanded = value;
                 Raise();
+            }
+        }
+
+        /// <summary>Its sections are on screen now (folded, or another page open: not). The arrow follows this.</summary>
+        public bool ChildrenShown
+        {
+            get => _childrenShown;
+            set
+            {
+                if (_childrenShown == value) return;
+                _childrenShown = value;
+                Raise();
                 Raise(nameof(ChevronData));
                 Raise(nameof(ChevronTooltip));
             }
@@ -359,8 +372,8 @@ namespace Quill.Settings.Ui
 
         /// <summary>Pages keep the arrow's room so their labels line up; sections have none.</summary>
         public Visibility ChevronVisibility => IsSub ? Visibility.Collapsed : HasChildren ? Visibility.Visible : Visibility.Hidden;
-        public Geometry ChevronData => _expanded ? Open : Closed;
-        public string ChevronTooltip => _expanded ? "Hide the sections" : "Show the sections";
+        public Geometry ChevronData => _childrenShown ? Open : Closed;
+        public string ChevronTooltip => _childrenShown ? "Hide the sections" : "Show the sections";
 
         private static Geometry FrozenGeometry(string data)
         {

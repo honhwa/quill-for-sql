@@ -847,6 +847,7 @@ namespace Quill.Settings.Ui
             }
             _page = page;
             foreach (var n in _nav) n.Shown = !n.IsSub || (page == FormatterPage && _formatterNav.Expanded);
+            _formatterNav.ChildrenShown = page == FormatterPage && _formatterNav.Expanded;
             var item = scrollTo != null ? _nav.FirstOrDefault(n => n.Header == scrollTo) : _nav.FirstOrDefault(n => n.Page == page && !n.IsSub);
             _syncingNav = true;
             SectionList.SelectedItem = item;
@@ -957,6 +958,7 @@ namespace Quill.Settings.Ui
                 SectionList.SelectedItem = searching ? null : _nav.FirstOrDefault(n => n.Page == _page && !n.IsSub);
                 _syncingNav = false;
                 foreach (var n in _nav) n.Shown = !n.IsSub || (!searching && _page == FormatterPage && _formatterNav.Expanded);
+                _formatterNav.ChildrenShown = !searching && _page == FormatterPage && _formatterNav.Expanded;
             }
             ApplyFilter();
             OptionsScroll.ScrollToTop();
@@ -1080,6 +1082,7 @@ namespace Quill.Settings.Ui
             item.Expanded = !item.Expanded;
             NavState.FormattingCollapsed = !item.Expanded;
             foreach (var n in _nav.Where(n => n.IsSub && n.Page == item.Page)) n.Shown = item.Expanded;
+            item.ChildrenShown = item.Expanded;
             if (!item.Expanded && SectionList.SelectedItem is SectionItem selected && selected.IsSub)
             {
                 _syncingNav = true;
