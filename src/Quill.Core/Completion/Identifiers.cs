@@ -60,12 +60,15 @@ namespace Quill.Core.Completion
         public static string Generate(string objectName, AliasSettings settings, ICollection<string> taken)
         {
             settings = settings ?? new AliasSettings();
-            string alias = FromRules(objectName, settings.Rules) ?? Initials(StripPrefix(objectName, settings.IgnoredPrefixes));
+            string ruled = FromRules(objectName, settings.Rules);
+            string alias = ruled ?? Initials(StripPrefix(objectName, settings.IgnoredPrefixes));
             if (string.IsNullOrEmpty(alias)) alias = "t";
             alias = settings.UpperCase ? alias.ToUpperInvariant() : alias.ToLowerInvariant();
 
+            // Initials that spell a reserved word (Order_Notes -> on) take a number, as a taken alias does;
+            // an alias from the user's own rules is kept (and bracketed if it must be).
             string candidate = alias;
-            for (int n = 1; taken != null && taken.Contains(candidate, StringComparer.OrdinalIgnoreCase); n++)
+            for (int n = 1; (taken != null && taken.Contains(candidate, StringComparer.OrdinalIgnoreCase)) || (ruled == null && Identifiers.IsReserved(candidate)); n++)
                 candidate = alias + n;
             return Identifiers.IsReserved(candidate) ? Identifiers.Quote(candidate) : candidate;
         }

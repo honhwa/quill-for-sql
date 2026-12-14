@@ -46,16 +46,17 @@ namespace Quill.Ssms.CodeCompletion
         private const int MaxRows = 100;
 
         private static readonly Geometry KeyShape = Freeze(Geometry.Parse("M1,6 A2.6,2.6 0 1 1 6.2,6 A2.6,2.6 0 1 1 1,6 Z M6.2,6 H12 M9.6,6 V8.6 M11.4,6 V8"));
+        private static readonly Geometry ForeignKeyShape = Freeze(Geometry.Parse("M1,6.5 H10.5 M7.5,3.5 L10.5,6.5 L7.5,9.5 M1,4 V9"));
         private static readonly Geometry IndexShape = Freeze(Geometry.Parse("M1.5,1 H5 V4 H1.5 Z M3.2,4 V10.5 M3.2,6.5 H7.5 M3.2,10.5 H7.5 M7.5,5 H11 V8 H7.5 Z M7.5,9 H11 V12 H7.5 Z"));
 
         /// <summary>The colors of one theme. The tooltip's own text color cannot be trusted (it is gray), so all are set here.</summary>
         private sealed class Palette
         {
-            public Brush Text, Dim, Type, Key;
+            public Brush Text, Dim, Type, Key, Link;
 
             public static Palette For(bool dark) => dark
-                ? new Palette { Text = Solid(0xF1, 0xF1, 0xF1), Dim = Solid(0xA0, 0xA0, 0xA0), Type = Solid(0x56, 0x9C, 0xD6), Key = Solid(0xE2, 0xC0, 0x8D) }
-                : new Palette { Text = Solid(0x1E, 0x1E, 0x1E), Dim = Solid(0x6D, 0x6D, 0x6D), Type = Solid(0x1A, 0x50, 0xB8), Key = Solid(0xB8, 0x86, 0x0B) };
+                ? new Palette { Text = Solid(0xF1, 0xF1, 0xF1), Dim = Solid(0xA0, 0xA0, 0xA0), Type = Solid(0x56, 0x9C, 0xD6), Key = Solid(0xE2, 0xC0, 0x8D), Link = Solid(0x4E, 0xC9, 0xB0) }
+                : new Palette { Text = Solid(0x1E, 0x1E, 0x1E), Dim = Solid(0x6D, 0x6D, 0x6D), Type = Solid(0x1A, 0x50, 0xB8), Key = Solid(0xB8, 0x86, 0x0B), Link = Solid(0x26, 0x7F, 0x99) };
 
             private static Brush Solid(byte r, byte g, byte b)
             {
@@ -87,17 +88,27 @@ namespace Quill.Ssms.CodeCompletion
             if (o.Columns.Count > 0)
             {
                 var grid = NewGrid();
+                bool anyKey = false, anyLink = false, anyIndex = false;
                 foreach (var c in o.Columns.Take(MaxRows))
                 {
+                    // One mark per column: the primary key first, then a foreign key, then an index.
                     var mark = c.IsPrimaryKey ? Icon(KeyShape, colors.Key, "primary key")
+                        : c.References != null ? Icon(ForeignKeyShape, colors.Link, "foreign key")
                         : c.IsIndexed ? Icon(IndexShape, colors.Dim, "in an index")
                         : null;
+                    anyKey |= c.IsPrimaryKey;
+                    anyLink |= !c.IsPrimaryKey && c.References != null;
+                    anyIndex |= !c.IsPrimaryKey && c.References == null && c.IsIndexed;
                     string flags = c.IsIdentity ? "identity" : c.IsComputed ? "computed" : c.Nullable ? "" : "not null";
                     AddRow(grid, mark, c.Name, c.DataType, flags, colors);
+                    if (c.References != null)
+                        Place(grid, new TextBlock { Text = "\u2192 " + c.References, Foreground = colors.Link, Margin = new Thickness(12, 0, 0, 0) }, grid.RowDefinitions.Count - 1, 4);
                 }
                 root.Children.Add(grid);
                 if (o.Columns.Count > MaxRows)
                     root.Children.Add(Line(new Run($"... {o.Columns.Count - MaxRows} more columns") { Foreground = colors.Dim }));
+                if (anyKey || anyLink || anyIndex)
+                    root.Children.Add(Legend(colors, anyKey, anyLink, anyIndex));
             }
 
             if (o.BaseObjectName != null)
@@ -166,7 +177,25 @@ namespace Quill.Ssms.CodeCompletion
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             return grid;
+        }
+
+        /// <summary>What the marks shown mean, as one line under the columns (only the marks that appear).</summary>
+        private static UIElement Legend(Palette colors, bool key, bool link, bool index)
+        {
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            void Add(Geometry shape, Brush brush, string text)
+            {
+                var icon = Icon(shape, brush, null);
+                ((FrameworkElement)icon).Margin = new Thickness(0, 0, 4, 0);
+                line.Children.Add(icon);
+                line.Children.Add(new TextBlock { Text = text, Foreground = colors.Dim, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center });
+            }
+            if (key) Add(KeyShape, colors.Key, "primary key");
+            if (link) Add(ForeignKeyShape, colors.Link, "foreign key");
+            if (index) Add(IndexShape, colors.Dim, "indexed");
+            return line;
         }
 
         private static void AddRow(Grid grid, UIElement mark, string name, string type, string flags, Palette colors)

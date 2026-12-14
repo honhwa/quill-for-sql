@@ -30,6 +30,11 @@ namespace Quill.Core.Completion
         public bool IsIndexed { get; set; }
         /// <summary>Has a default constraint (tables only; table types and views leave it false).</summary>
         public bool HasDefault { get; set; }
+        /// <summary>
+        /// What a foreign key from this column points at, as "Table.Column" ("Schema.Table.Column" in another
+        /// schema); null when none does. Filled from the model's foreign keys by <see cref="DatabaseModel.Seal"/>.
+        /// </summary>
+        public string References { get; set; }
         public override string ToString() => Name + " " + DataType;
     }
 
@@ -103,6 +108,16 @@ namespace Quill.Core.Completion
                 Add(fk.ParentSchema + "." + fk.ParentTable, fk);
                 if (!string.Equals(fk.ParentSchema + "." + fk.ParentTable, fk.ReferencedSchema + "." + fk.ReferencedTable, StringComparison.OrdinalIgnoreCase))
                     Add(fk.ReferencedSchema + "." + fk.ReferencedTable, fk);
+            }
+            foreach (var fk in ForeignKeys)
+            {
+                if (!_byFullName.TryGetValue(fk.ParentSchema + "." + fk.ParentTable, out var parent)) continue;
+                string target = (string.Equals(fk.ParentSchema, fk.ReferencedSchema, StringComparison.OrdinalIgnoreCase) ? "" : fk.ReferencedSchema + ".") + fk.ReferencedTable;
+                foreach (var pair in fk.Columns)
+                {
+                    var col = parent.Columns.FirstOrDefault(c => string.Equals(c.Name, pair.Key, StringComparison.OrdinalIgnoreCase));
+                    if (col != null && col.References == null) col.References = target + "." + pair.Value;
+                }
             }
             foreach (var s in Objects.Select(o => o.Schema).Distinct(StringComparer.OrdinalIgnoreCase))
                 if (!Schemas.Contains(s, StringComparer.OrdinalIgnoreCase)) Schemas.Add(s);

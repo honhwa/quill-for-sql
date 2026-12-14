@@ -160,7 +160,9 @@ namespace Quill.Core.Tests
             Assert.Equal("co", AliasGenerator.Generate("vCustomerOrders", s, null));
             Assert.Equal("v", AliasGenerator.Generate("Vendor", s, null));
             Assert.Equal("c1", AliasGenerator.Generate("Customer", s, new[] { "c" }));
-            Assert.Equal("[on]", AliasGenerator.Generate("Order_Number", s, null));
+            // Initials that spell a reserved word take a number; a rule's own alias is kept, bracketed.
+            Assert.Equal("on1", AliasGenerator.Generate("Order_Number", s, null));
+            Assert.Equal("[on]", AliasGenerator.Generate("Order_Number", new AliasSettings { Rules = { new AliasRule { Mask = "Order_*", Alias = "on" } } }, null));
             Assert.Equal("pc", AliasGenerator.Generate("ProductCategory", new AliasSettings { Rules = { new AliasRule { Mask = "Product*", Alias = "pc" } } }, null));
         }
 

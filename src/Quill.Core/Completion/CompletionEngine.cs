@@ -593,25 +593,30 @@ namespace Quill.Core.Completion
                 foreach (var src in sources)
                 {
                     var srcCols = src.Object.Columns;
-                    string srcKey = JoinNaming.KeyOf(src.Object.Name, srcCols.Select(c => (c.Name, c.IsPrimaryKey)));
+                    var srcShape = srcCols.Select(c => (c.Name, c.DataType, c.IsPrimaryKey)).ToList();
                     foreach (var other in db.Objects)
                     {
                         if (other.Kind != DbObjectKind.Table || ReferenceEquals(other, src.Object)) continue;
-                        // other has a column named after src: other.OrderId = src.Id
-                        if (srcKey != null)
+                        // other has a column named after src: other.OrderId = src.Id (the best target only)
+                        foreach (var oc in other.Columns)
                         {
-                            var key = srcCols.First(c => string.Equals(c.Name, srcKey, StringComparison.OrdinalIgnoreCase));
-                            foreach (var oc in other.Columns)
-                                if (JoinNaming.Refers(oc.Name, src.Object.Name) && JoinNaming.Compatible(oc.DataType, key.DataType))
-                                    AddJoinItem(db, src, other, new[] { (oc.Name, key.Name) }, taken, group, 1, Named(oc.Name, src.Object.Name, key.Name), added);
+                            var m = JoinNaming.Match(oc.Name, src.Object.Name, allowPrefix: false);
+                            if (!m.Found) continue;
+                            var t = JoinNaming.Targets(src.Object.Name, srcShape, oc.Name, oc.DataType, m.Ending).FirstOrDefault();
+                            if (t.Column != null)
+                                AddJoinItem(db, src, other, new[] { (oc.Name, t.Column) }, taken, group, 1 + t.Rank, Named(oc.Name, src.Object.Name, t.Column), added);
                         }
                         // src has a column named after other: other.Id = src.CustomerId
-                        string otherKey = JoinNaming.KeyOf(other.Name, other.Columns.Select(c => (c.Name, c.IsPrimaryKey)));
-                        if (otherKey == null) continue;
-                        var ok = other.Columns.First(c => string.Equals(c.Name, otherKey, StringComparison.OrdinalIgnoreCase));
+                        List<(string, string, bool)> otherShape = null;
                         foreach (var sc in srcCols)
-                            if (JoinNaming.Refers(sc.Name, other.Name) && JoinNaming.Compatible(sc.DataType, ok.DataType))
-                                AddJoinItem(db, src, other, new[] { (ok.Name, sc.Name) }, taken, group, 1, Named(sc.Name, other.Name, ok.Name), added);
+                        {
+                            var m = JoinNaming.Match(sc.Name, other.Name, allowPrefix: false);
+                            if (!m.Found) continue;
+                            otherShape = otherShape ?? other.Columns.Select(c => (c.Name, c.DataType, c.IsPrimaryKey)).ToList();
+                            var t = JoinNaming.Targets(other.Name, otherShape, sc.Name, sc.DataType, m.Ending).FirstOrDefault();
+                            if (t.Column != null)
+                                AddJoinItem(db, src, other, new[] { (t.Column, sc.Name) }, taken, group, 1 + t.Rank, Named(sc.Name, other.Name, t.Column), added);
+                        }
                     }
                 }
             }
@@ -690,23 +695,27 @@ namespace Quill.Core.Completion
                     }
                     if (any) continue;
 
-                    // No foreign key. Names: joined.OrderId = other.Id, or joined.Id = other.CustomerId.
+                    // No foreign key. Names and types: joined.OrderId = other.Id, joined.Id = other.CustomerId,
+                    // joined.Order_Guid = other.OrderGuid; a prefixed name (FromShipmentId) after the plain ones.
                     string jName = joined.Object?.Name ?? joined.Name, oName = other.Object?.Name ?? other.Name;
-                    string oKey = JoinNaming.KeyOf(oName, other.Columns.Select(c => (c.Name, c.IsPrimaryKey)));
-                    if (oKey != null)
+                    var jShape = joined.Columns.Select(c => (c.Name, c.DataType, c.IsPrimaryKey)).ToList();
+                    var oShape = other.Columns.Select(c => (c.Name, c.DataType, c.IsPrimaryKey)).ToList();
+                    bool self = joined.Object != null && ReferenceEquals(joined.Object, other.Object);
+                    foreach (var jc in joined.Columns)
                     {
-                        var key = other.Columns.First(c => string.Equals(c.Name, oKey, StringComparison.OrdinalIgnoreCase));
-                        foreach (var jc in joined.Columns)
-                            if (JoinNaming.Refers(jc.Name, oName) && JoinNaming.Compatible(jc.DataType, key.DataType))
-                                AddCondition(new[] { (jc.Name, key.Name) }, jRef, oRef, group, Named(jc.Name, oName, key.Name), 1, added);
+                        var m = JoinNaming.Match(jc.Name, oName, allowPrefix: true);
+                        if (!m.Found) continue;
+                        foreach (var t in JoinNaming.Targets(oName, oShape, jc.Name, jc.DataType, m.Ending))
+                            if (!(self && string.Equals(t.Column, jc.Name, StringComparison.OrdinalIgnoreCase)))
+                                AddCondition(new[] { (jc.Name, t.Column) }, jRef, oRef, group, Named(jc.Name, oName, t.Column), 1 + t.Rank + (m.Prefixed ? 8 : 0), added);
                     }
-                    string jKey = JoinNaming.KeyOf(jName, joined.Columns.Select(c => (c.Name, c.IsPrimaryKey)));
-                    if (jKey != null)
+                    foreach (var oc in other.Columns)
                     {
-                        var key = joined.Columns.First(c => string.Equals(c.Name, jKey, StringComparison.OrdinalIgnoreCase));
-                        foreach (var oc in other.Columns)
-                            if (JoinNaming.Refers(oc.Name, jName) && JoinNaming.Compatible(oc.DataType, key.DataType))
-                                AddCondition(new[] { (key.Name, oc.Name) }, jRef, oRef, group, Named(oc.Name, jName, key.Name), 1, added);
+                        var m = JoinNaming.Match(oc.Name, jName, allowPrefix: true);
+                        if (!m.Found) continue;
+                        foreach (var t in JoinNaming.Targets(jName, jShape, oc.Name, oc.DataType, m.Ending))
+                            if (!(self && string.Equals(t.Column, oc.Name, StringComparison.OrdinalIgnoreCase)))
+                                AddCondition(new[] { (t.Column, oc.Name) }, jRef, oRef, group, Named(oc.Name, jName, t.Column), 1 + t.Rank + (m.Prefixed ? 8 : 0), added);
                     }
 
                     // Then same-named columns where one side is a key, or named like an id (not two surrogate keys both called Id).
@@ -715,7 +724,7 @@ namespace Quill.Core.Completion
                         var oc = other.Columns.FirstOrDefault(x => string.Equals(x.Name, jc.Name, StringComparison.OrdinalIgnoreCase));
                         if (oc == null || JoinNaming.IsGeneric(jc.Name) || !JoinNaming.Compatible(jc.DataType, oc.DataType)) continue;
                         bool keyish = jc.IsPrimaryKey || oc.IsPrimaryKey || jc.Name.EndsWith("id", StringComparison.OrdinalIgnoreCase) || jc.Name.EndsWith("key", StringComparison.OrdinalIgnoreCase) || jc.Name.EndsWith("code", StringComparison.OrdinalIgnoreCase);
-                        if (keyish) AddCondition(new[] { (jc.Name, oc.Name) }, jRef, oRef, group, "matching column names", 2, added);
+                        if (keyish) AddCondition(new[] { (jc.Name, oc.Name) }, jRef, oRef, group, "matching column names", 30, added);
                     }
                 }
             }

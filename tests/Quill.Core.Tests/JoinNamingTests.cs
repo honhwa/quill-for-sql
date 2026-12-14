@@ -29,6 +29,22 @@ namespace Quill.Core.Tests
                 Table("Carriers", Col("Id", "bigint", pk: true), Col("Name", "nvarchar(100)")),
                 Table("tblInvoice", Col("InvoiceID", "int", pk: true), Col("ShipmentId", "bigint")),
                 Table("Leg_Container", Col("Id", "bigint", pk: true), Col("Code", "varchar(10)")),
+                // A bigint key plus a guid named after the table; children point at the guid.
+                Table("Order", Col("Id", "bigint", pk: true), Col("OrderId", "uniqueidentifier"), Col("Total", "money")),
+                Table("OrderNote", Col("Id", "bigint", pk: true), Col("OrderId", "uniqueidentifier"), Col("Note", "nvarchar(max)")),
+                Table("OrderLine", Col("Id", "bigint", pk: true), Col("OrderId", "bigint"), Col("Qty", "int")),
+                // snake_case, one int key.
+                Table("customer", Col("id", "int", pk: true), Col("name", "nvarchar(100)")),
+                Table("invoice", Col("id", "int", pk: true), Col("customer_id", "int"), Col("amount", "money")),
+                // Guids named differently on each side.
+                Table("Parcel", Col("Id", "bigint", pk: true), Col("ParcelGuid", "uniqueidentifier")),
+                Table("Parcel_Scan", Col("Id", "bigint", pk: true), Col("Parcel_Guid", "uniqueidentifier")),
+                Table("Parcel_Label", Col("Id", "bigint", pk: true), Col("ParcelUid", "uniqueidentifier")),
+                // Two references to the same table, each with a word before its name.
+                Table("Transfer", Col("Id", "bigint", pk: true), Col("FromShipmentId", "bigint"), Col("ToShipmentId", "bigint")),
+                // An int key and a bigint named after the table: the reference is a bigint, so the bigint wins.
+                Table("Batch", Col("Id", "int", pk: true), Col("BatchId", "bigint")),
+                Table("Batch_Item", Col("Id", "bigint", pk: true), Col("BatchId", "bigint")),
             },
             ForeignKeys =
             {
@@ -63,6 +79,12 @@ namespace Quill.Core.Tests
         [InlineData("Id", "Order", false)]
         [InlineData("OrderDate", "Order", false)]
         [InlineData("ReorderId", "Order", false)]
+        [InlineData("order_id", "Order", true)]
+        [InlineData("Order_Guid", "Order", true)]
+        [InlineData("OrderUid", "Orders", true)]
+        [InlineData("OrderNo", "Order", true)]
+        [InlineData("OrderNumber", "Order", true)]
+        [InlineData("FromShipmentId", "Shipment", false)]
         public void Refers(string column, string table, bool expected) =>
             Assert.Equal(expected, JoinNaming.Refers(column, table));
 
@@ -82,6 +104,84 @@ namespace Quill.Core.Tests
             // tblInvoice.ShipmentId and Shipment_Leg.ShipmentId: no table is named Shipment here, so the shared name is the guess.
             var joins = Joins(At("select * from Shipment_Leg as sl join tblInvoice as ti on |"));
             Assert.Equal(new[] { "ti.ShipmentId = sl.ShipmentId" }, joins);
+        }
+
+        [Fact]
+        public void ForeignKeyColumnsKnowWhatTheyPointAt()
+        {
+            var db = Md.Current;
+            var col = db.Find("dbo", "Shipment_Leg").Columns.First(c => c.Name == "Leg_ContainerId");
+            Assert.Equal("Leg_Container.Id", col.References);
+            Assert.Null(db.Find("dbo", "Shipment_Leg").Columns.First(c => c.Name == "ShipmentId").References);
+        }
+
+        [Fact]
+        public void Prefixed_OnlyWhenAllowed()
+        {
+            Assert.True(JoinNaming.Match("FromShipmentId", "Shipment", allowPrefix: true).Prefixed);
+            Assert.False(JoinNaming.Match("FromShipmentId", "Shipment", allowPrefix: false).Found);
+            Assert.False(JoinNaming.Match("ReorderId", "Order", allowPrefix: true).Found);
+            Assert.True(JoinNaming.Match("ToShipmentId", "Shipment", allowPrefix: true).Found);
+            Assert.True(JoinNaming.Match("to_shipment_id", "Shipment", allowPrefix: true).Found);
+            Assert.False(JoinNaming.Match("Reorder_Id", "Order", allowPrefix: true).Found);
+        }
+
+        [Fact]
+        public void On_GuidReferencePointsAtTheGuidNotTheBigintKey()
+        {
+            var joins = Joins(At("select * from [Order] as o join OrderNote as n on |"));
+            Assert.Equal("n.OrderId = o.OrderId", joins[0]);
+            Assert.DoesNotContain("n.OrderId = o.Id", joins);
+        }
+
+        [Fact]
+        public void On_BigintReferencePointsAtTheBigintKey()
+        {
+            var joins = Joins(At("select * from [Order] as o join OrderLine as ol on |"));
+            Assert.Equal("ol.OrderId = o.Id", joins[0]);
+            Assert.DoesNotContain("ol.OrderId = o.OrderId", joins);
+        }
+
+        [Fact]
+        public void On_SnakeCase()
+        {
+            Assert.Equal("i.customer_id = c.id", Joins(At("select * from customer as c join invoice as i on |"))[0]);
+        }
+
+        [Fact]
+        public void On_GuidsNamedDifferently()
+        {
+            Assert.Equal("ps.Parcel_Guid = p.ParcelGuid", Joins(At("select * from Parcel as p join Parcel_Scan as ps on |"))[0]);
+            Assert.Equal("pl.ParcelUid = p.ParcelGuid", Joins(At("select * from Parcel as p join Parcel_Label as pl on |"))[0]);
+        }
+
+        [Fact]
+        public void On_PrefixedReferencesAreOffered()
+        {
+            var joins = Joins(At("select * from Shipment as s join Transfer as t on |"));
+            Assert.Contains("t.FromShipmentId = s.Id", joins);
+            Assert.Contains("t.ToShipmentId = s.Id", joins);
+        }
+
+        [Fact]
+        public void Join_PrefixedReferencesAreNotOfferedAsTables()
+        {
+            Assert.DoesNotContain(Joins(At("select * from Shipment as s join |")), j => j.StartsWith("Transfer"));
+        }
+
+        [Fact]
+        public void On_ExactTypeBeatsCompatibleType()
+        {
+            var joins = Joins(At("select * from Batch as b join Batch_Item as bi on |"));
+            Assert.Equal(new[] { "bi.BatchId = b.BatchId", "bi.BatchId = b.Id" }, joins.Take(2));
+        }
+
+        [Fact]
+        public void Join_GuidChildIsOfferedOnItsGuid()
+        {
+            var joins = Joins(At("select * from [Order] as o join |"));
+            Assert.Contains("OrderNote as on1 on on1.OrderId = o.OrderId", joins); // "on" is reserved
+            Assert.Contains("OrderLine as ol on ol.OrderId = o.Id", joins);
         }
 
         [Fact]
