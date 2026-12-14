@@ -82,6 +82,8 @@
       <GenerateSource>false</GenerateSource>
     </EmbeddedResource>
     <None Include="Quill.Ssms.pkgdef" />
+    <None Include="Autoload.Ssms17.pkgdef" />
+    <None Include="Autoload.Ssms21.pkgdef" />
     <None Include="Manifests\*" />
     <None Include="install.ps1" />
   </ItemGroup>
@@ -101,10 +103,13 @@
       <Version ParameterType="System.String" Required="true" />
       <Utf16 ParameterType="System.Boolean" />
       <MenuFile ParameterType="System.String" />
+      <Append ParameterType="System.String" />
     </ParameterGroup>
     <Task>
       <Code Type="Fragment" Language="cs"><![CDATA[
-        var text = System.IO.File.ReadAllText(Source).Replace("\r\n", "\n").Replace("\n", "\r\n").Replace("$QuillVersion$", Version);
+        var source = System.IO.File.ReadAllText(Source);
+        if (!string.IsNullOrEmpty(Append)) source = source.TrimEnd('\r', '\n') + "\n" + System.IO.File.ReadAllText(Append);
+        var text = source.Replace("\r\n", "\n").Replace("\n", "\r\n").Replace("$QuillVersion$", Version);
         if (!string.IsNullOrEmpty(MenuFile))
         {
             // The shell re-merges a package's menus when this number changes: derive it from the .vsct
@@ -132,7 +137,7 @@
     <RemoveDir Directories="$(QuillArtifactsDir)" />
     <MakeDir Directories="$(QuillArtifactsDir)" />
     <Copy SourceFiles="@(_QuillLayoutFile)" DestinationFolder="$(QuillArtifactsDir)" />
-    <QuillDetokenize Source="$(MSBuildThisFileDirectory)Quill.Ssms.pkgdef" Destination="$(QuillArtifactsDir)Quill.Ssms.pkgdef" Version="$(Version)" Utf16="true" MenuFile="$(MSBuildThisFileDirectory)Quill.vsct" />
+    <QuillDetokenize Source="$(MSBuildThisFileDirectory)Quill.Ssms.pkgdef" Destination="$(QuillArtifactsDir)Quill.Ssms.pkgdef" Version="$(Version)" Utf16="true" MenuFile="$(MSBuildThisFileDirectory)Quill.vsct" Append="$(MSBuildThisFileDirectory)Autoload.Ssms17.pkgdef" />
     <!-- SSMS 17-20 manifest (Vsix 2010 schema, IsolatedShell "ssms"), the one loaded by default. -->
     <QuillDetokenize Source="$(MSBuildThisFileDirectory)Manifests\extension.vsixmanifest" Destination="$(QuillArtifactsDir)extension.vsixmanifest" Version="$(Version)" />
     <!-- SSMS 21+ manifest (2011 schema, Microsoft.VisualStudio.Ssms, amd64/arm64). install.ps1 copies it as

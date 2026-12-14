@@ -1,0 +1,13 @@
+; SSMS 21+: QuillLoader (an AsyncPackage) loads in the background when SSMS starts and starts Quill.
+[$RootKey$\Packages\{731eb71a-eecd-42a8-8863-faee6fc9125f}]
+@="QuillLoader"
+"InprocServer32"="$WinDir$\SYSTEM32\MSCOREE.DLL"
+"Class"="Quill.Ssms.QuillLoader"
+"CodeBase"="$PackageFolder$\Quill.Ssms.dll"
+"AllowsBackgroundLoad"=dword:00000001
+[$RootKey$\AutoLoadPackages\{ADFC4E64-0397-11D1-9F4E-00A0C911004F}]
+"{731eb71a-eecd-42a8-8863-faee6fc9125f}"=dword:00000002
+[$RootKey$\AutoLoadPackages\{f1536ef8-92ec-443c-9ed7-fdadf150da82}]
+"{731eb71a-eecd-42a8-8863-faee6fc9125f}"=dword:00000002
+[$RootKey$\AutoLoadPackages\{E80EF1CB-6D64-4609-8FAA-FEACFD3BC89F}]
+"{731eb71a-eecd-42a8-8863-faee6fc9125f}"=dword:00000002

@@ -225,6 +225,29 @@ namespace Quill.Core.Settings
         /// the light [+]/[-] boxes, and a dark selection when the pane does not have focus.
         /// </summary>
         public bool DarkTree { get; set; } = true;
+
+        /// <summary>
+        /// When Object Explorer connects to a server, open a new query window on the database that a rule in
+        /// <see cref="OpenQueryRules"/> names for that server (one window per matching rule).
+        /// </summary>
+        public bool OpenQueryOnConnect { get; set; } = true;
+
+        /// <summary>Server and database pairs for <see cref="OpenQueryOnConnect"/>.</summary>
+        public List<OpenQueryRule> OpenQueryRules { get; set; } = new List<OpenQueryRule>();
+    }
+
+    public sealed class OpenQueryRule
+    {
+        public bool Enabled { get; set; } = true;
+
+        /// <summary>
+        /// Server name as shown in Object Explorer; * and ? wildcards. ".", "(local)" and "localhost" match a
+        /// rule naming this machine, and the other way round.
+        /// </summary>
+        public string Server { get; set; } = "";
+
+        /// <summary>Database the new query window opens on.</summary>
+        public string Database { get; set; } = "";
     }
 
     public sealed class CsvExportSettings

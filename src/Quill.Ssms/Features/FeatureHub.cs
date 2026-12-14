@@ -24,6 +24,7 @@ namespace Quill.Ssms.Features
             Run("window captions and tab colors", Chrome.ChromeFeature.Start);
             Run("result grid", ResultGrid.ResultGridFeature.Start);
             Run("Object Explorer dark tree", ObjectExplorer.DarkTreeFeature.Start);
+            Run("open a query window on connect", ObjectExplorer.OpenQueryOnConnect.Start);
             Run("SSMS 17-style shortcuts", SsmsShortcuts.Run);
         }
 

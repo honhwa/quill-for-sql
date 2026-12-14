@@ -140,9 +140,13 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   `IUIElementProvider<Completion, ICompletionSession>`) with every column, key and index marks and the
   estimated row count; VS Code gets the same as a Markdown table. `StarExpansionHint` shows "Press Tab
   to expand columns" in its own adornment layer when the caret rests after an expandable `*`.
-- Editor features hang off the MEF text view listener, because the package is only loaded when a
-  Quill menu command runs: `Features/FeatureHub` starts global features once (first SQL editor) and
-  attaches per-view ones; per-view command hooks implement `IViewCommandHandler` and are chained after
+- Editor features hang off the MEF text view listener: `Features/FeatureHub` starts global features once
+  and attaches per-view ones. Global features start with SSMS (`QuillStartup`, once the shell is idle):
+  SSMS 17-20 auto-load `QuillPackage` (Autoload.Ssms17.pkgdef, synchronous, which those shells allow);
+  SSMS 21+ block synchronous auto-load, so the Ssms21 build adds `QuillLoader`, a small MPF
+  `AsyncPackage` that loads in the background (Autoload.Ssms21.pkgdef, the only MPF use, so the SSMS
+  17-20 build stays free of version-specific MPF assemblies). The first SQL editor still starts them
+  if neither ran. The build appends the right Autoload pkgdef to Quill.Ssms.pkgdef; per-view command hooks implement `IViewCommandHandler` and are chained after
   completion in `SqlCommandFilter` (snippets first, so Tab moves between placeholders).
 - `Features/`:
   - `Snippets`: placeholder sessions (Tab / Shift+Tab) and Edit Snippets.
@@ -161,6 +165,14 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   - `ObjectExplorer`: in a dark theme, Object Explorer's WinForms tree gets `SetWindowTheme
     ("DarkMode_Explorer")` (arrows, dark selection when unfocused); found by scanning the UI thread's
     windows, as nothing hooks its creation.
+    `OpenQueryOnConnect` (`objectExplorer.openQueryOnConnect` and `openQueryRules`): Object Explorer has
+    no connect event, so a 1 s timer watches the tree for new root nodes (`ObjectExplorerControl.
+    AddHierarchy` adds one per connected server). For a SQL Server root it takes the connection the way
+    New Query on a node does (ObjectExplorer's `Utils.GetUIConnectionWithDatabaseForNode`, then
+    ConnectionDlg's `UIConnectionInfoUtil.SetDatabaseName`) and opens a window with
+    `ScriptFactory.CreateNewBlankScript`, one per matching rule (`Core/Analysis/OpenQueryRules`, server
+    matching as for environment rules). Roots already there when Quill starts count only during SSMS's
+    first 90 seconds, so a connection made at startup still opens its window.
 - `QueryWindowMetadata` is the one place that decides a window's connection and database (USE before
   the caret, the live database, the caption, the connect dialog's database).
 - Installed by copying the extension folder into each SSMS's `Common7\IDE\Extensions`: either

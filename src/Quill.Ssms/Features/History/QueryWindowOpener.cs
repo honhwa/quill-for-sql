@@ -125,6 +125,20 @@ namespace Quill.Ssms.Features.History
             return result;
         }
 
+        /// <summary>
+        /// Opens an empty query window on an SSMS UIConnectionInfo (SSMS's own New Query does the same). True when
+        /// SSMS created the window. Call on the UI thread.
+        /// </summary>
+        internal static bool OpenEmpty(object uiConnection)
+        {
+            var factory = ScriptFactory();
+            var create = factory != null ? FindCreateNewBlankScript(factory.GetType()) : null;
+            if (create == null) return false;
+            var scriptType = Enum.ToObject(create.GetParameters()[0].ParameterType, 0); // ScriptType.Sql
+            create.Invoke(factory, new[] { scriptType, uiConnection, null });
+            return true;
+        }
+
         private static object ScriptFactory()
         {
             var asm = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "SqlPackageBase");
