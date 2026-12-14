@@ -106,6 +106,15 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
+        public void Alias_UnionMembersAreSeparateScopes()
+        {
+            Same("select {c}.x from A {c} union all select c.y from B c",
+                "select c|.x from A c union all select c.y from B c");
+            Same("select c.x from A c union all select {c}.y from B {c}",
+                "select c.x from A c union all select c|.y from B c");
+        }
+
+        [Fact]
         public void Alias_DerivedTable()
         {
             Same("select {d}.n from (select count(*) as n from t) {d} where {d}.n > 1",

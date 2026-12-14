@@ -92,6 +92,13 @@ namespace Quill.LanguageServer.Protocol
         public bool? DocumentRangeFormattingProvider { get; set; }
         public DocumentOnTypeFormattingOptions DocumentOnTypeFormattingProvider { get; set; }
         public CompletionOptions CompletionProvider { get; set; }
+        public RenameOptions RenameProvider { get; set; }
+    }
+
+    internal sealed class RenameOptions
+    {
+        /// <summary>The client asks textDocument/prepareRename first (what is renamable, and its current name).</summary>
+        public bool PrepareProvider { get; set; }
     }
 
     internal static class TextDocumentSyncKind
@@ -159,6 +166,33 @@ namespace Quill.LanguageServer.Protocol
         /// <summary>The position after the typed character.</summary>
         public Position Position { get; set; }
         public string Ch { get; set; }
+    }
+
+    // ---------------------------------------------------------------- rename
+
+    internal sealed class PrepareRenameParams
+    {
+        public TextDocumentIdentifier TextDocument { get; set; }
+        public Position Position { get; set; }
+    }
+
+    internal sealed class PrepareRenameResult
+    {
+        public Range Range { get; set; }
+        public string Placeholder { get; set; }
+    }
+
+    internal sealed class RenameParams
+    {
+        public TextDocumentIdentifier TextDocument { get; set; }
+        public Position Position { get; set; }
+        public string NewName { get; set; }
+    }
+
+    internal sealed class WorkspaceEdit
+    {
+        /// <summary>Edits per document uri (keys are written as they are, not camel-cased).</summary>
+        public Dictionary<string, LspTextEdit[]> Changes { get; set; }
     }
 
     // ---------------------------------------------------------------- window

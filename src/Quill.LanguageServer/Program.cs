@@ -49,6 +49,7 @@ namespace Quill.LanguageServer
                 new FormattingHandlers(documents, engine, client, log),
                 new SettingsHandlers(engine, client, log),
                 new CompletionHandlers(documents, engine, client, log),
+                new RenameHandlers(documents, engine, log),
             };
 
             new LifecycleHandlers(server, engine, client, features, log).Register();

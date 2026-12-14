@@ -23,6 +23,10 @@ namespace Quill.LanguageServer.Protocol
         public const string Completion = "textDocument/completion";
         public const string CompletionResolve = "completionItem/resolve";
 
+        // Rename (table aliases)
+        public const string PrepareRename = "textDocument/prepareRename";
+        public const string Rename = "textDocument/rename";
+
         // Server to client
         public const string LogMessage = "window/logMessage";
 
