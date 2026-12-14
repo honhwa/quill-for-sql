@@ -67,8 +67,12 @@ Keyboard (search for `Quill.` or `Edit.Format`).
 ViEmu's `=` operator selects the motion's lines and executes `Edit.FormatSelection`, which SSMS normally
 leaves unhandled. Quill handles it, so:
 
-- `==` formats the statement under the cursor (with the default `rangeMode: "Statement"`)
-- `=ip`, `=G`, visual `=` format the statements the motion touches
+- `==` formats the statement under the cursor (with the default `rangeMode: "Statement"`), unless the
+  line is a whole query by itself (a one-line subquery or UNION member), which is formatted alone
+- visual `=` (or Format Selection) over exactly one piece of a statement (a UNION member, a subquery, a
+  CTE body, a CASE expression, a WHERE clause) formats just that piece; `rangeMode: "WholeStatements"`
+  turns this off
+- `=ip`, `=G`, visual `=` otherwise format the statements the motion touches
 - `gg=G` is Format Document
 
 Format-on-semicolon only fires when typing `;` actually inserted text, so `;` as a ViEmu motion in normal

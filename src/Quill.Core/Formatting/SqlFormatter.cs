@@ -14,7 +14,7 @@ namespace Quill.Core.Formatting
     /// at GO / SQLCMD lines; each batch is parsed and laid out on its own, and the output is
     /// re-lexed and compared with the input so a formatter bug can never change what the SQL means.
     /// </summary>
-    internal sealed class SqlFormatter
+    internal sealed partial class SqlFormatter
     {
         private readonly FormatProfile _p;
         private readonly FormattingSettings _s;
@@ -149,7 +149,7 @@ namespace Quill.Core.Formatting
             var segments = SqlScript.Split(text, Version);
             var replacements = new List<Replacement>();
             var diagnostics = new List<SqlDiagnostic>();
-            int statements = 0;
+            int statements = 0, fragments = 0;
 
             foreach (var seg in segments)
             {
@@ -181,6 +181,19 @@ namespace Quill.Core.Formatting
                 {
                     diagnostics.Add(VerifyFailure(seg.Start, lines));
                     continue;
+                }
+
+                // A selection that is exactly one unit inside a statement (a subquery, a UNION member, a CASE
+                // expression, a clause): format just that piece.
+                if (!cursor && targets.Item2 == targets.Item3)
+                {
+                    var piece = FormatFragment(batch, seg.Start, ls, le, targets.Item1[targets.Item2], output);
+                    if (piece != null)
+                    {
+                        replacements.Add(piece);
+                        fragments++;
+                        continue;
+                    }
                 }
 
                 bool whole = targets.Item1 == batch.Statements && targets.Item2 == 0 && targets.Item3 == batch.Statements.Count - 1
@@ -215,7 +228,7 @@ namespace Quill.Core.Formatting
                     return FormatResult.Failed(quiet ? null : FormatResult.Describe(diagnostics), diagnostics);
                 return FormatResult.Unchanged(quiet ? null : "No statement at the cursor");
             }
-            return Combine(text, replacements, diagnostics, statements, quiet);
+            return Combine(text, replacements, diagnostics, statements, quiet, fragments);
         }
 
         /// <summary>The innermost statements covering a batch-relative range: (list, first index, last index).</summary>
@@ -415,7 +428,7 @@ namespace Quill.Core.Formatting
             return r;
         }
 
-        private FormatResult Combine(string text, List<Replacement> reps, List<SqlDiagnostic> diagnostics, int statements, bool quiet)
+        private FormatResult Combine(string text, List<Replacement> reps, List<SqlDiagnostic> diagnostics, int statements, bool quiet, int fragments = 0)
         {
             reps.Sort((a, b) => a.Start.CompareTo(b.Start));
             int start = reps[0].Start;
@@ -441,6 +454,7 @@ namespace Quill.Core.Formatting
             var edit = TextEdit.Minimal(text, start, end - start, replacement);
             string message = quiet ? null
                 : edit == null ? "Already formatted"
+                : statements == 0 && fragments > 0 ? "Formatted the selection"
                 : statements == 1 ? "Formatted 1 statement" : $"Formatted {statements} statements";
             if (!quiet && diagnostics.Count > 0) message += "; " + FormatResult.Describe(diagnostics);
             var newText = text.Substring(0, start) + replacement + text.Substring(end);

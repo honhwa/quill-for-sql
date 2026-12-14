@@ -34,10 +34,16 @@ namespace Quill.Core.Settings
 
     public enum RangeFormatMode
     {
-        /// <summary>Format whole statements touching the selection (vim: == formats the statement under the cursor).</summary>
+        /// <summary>
+        /// A selection that is exactly one unit inside a statement (a subquery, a UNION member, a CTE body, a CASE
+        /// expression, a clause, a select list) formats just that unit; anything else formats the whole statements
+        /// it touches (vim: == formats the statement under the cursor unless the line is a whole query on its own).
+        /// </summary>
         Statement,
         /// <summary>Only re-indent the selected lines to where the formatter would put them (vim-like =).</summary>
         Reindent,
+        /// <summary>Always format the whole statements the selection touches, even when it is one unit inside one.</summary>
+        WholeStatements,
     }
 
     public sealed class FormattingSettings

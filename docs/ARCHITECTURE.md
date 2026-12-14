@@ -72,15 +72,28 @@ for a status bar), `MapOffset(int)` (keeps the caret on the same token after the
 
 ### Range formatting semantics (the vim `=` contract)
 
-A range is widened to whole statements:
+A range is widened to whole statements, unless it is exactly one unit inside a statement:
 
-- the range touches one statement: the innermost statement containing it is formatted (so `==` on a
-  line inside a procedure formats just that SELECT, indented for its context);
+- the range (trimmed of whitespace, and of comments at its edges) is exactly one syntactic unit inside
+  a statement: only that unit is formatted and the rest of the statement stays byte for byte. A unit is
+  a fragment of the parsed statement whose first and last tokens are the range's: a query (a UNION
+  member, a subquery or derived table body, a CTE body), a CASE expression, a search condition, a
+  clause (FROM, WHERE, GROUP BY, HAVING, ORDER BY), a join or table reference, a scalar expression, or
+  a whole select list. Text that would parse on its own but is no node of the statement does not count
+  (`b = 1 or c = 2` out of `a = 1 and b = 1 or c = 2`), nor does the left part of a chain of the same
+  operator (`A union all B` out of `A union all B union all C`, `x and y` out of `x and y and z`);
+- a single whole line (vim's `==`) only counts as a unit when it is a query, subquery, CASE expression
+  or CTE by itself; any other line (`from ...`, `where ...`, one column) still formats its statement;
+- the range touches one statement otherwise: the innermost statement containing it is formatted (so `==`
+  on a line inside a procedure formats just that SELECT, indented for its context);
 - the range spans several statements: each statement it touches is formatted;
 - `gg=G` selects everything, which is the same as Format Document.
 
-The batch is always formatted as a whole and only the target statements are spliced back, so a
-statement formatted with `==` comes out exactly as Format Document would produce it.
+The batch is always formatted as a whole and only the target statements (or the unit) are spliced
+back, so a statement formatted with `==` comes out exactly as Format Document would produce it. A unit's
+text is taken from the formatted batch the same way; its lines after the first keep their indentation
+relative to the unit's first line, measured from the column the unit starts at, so it stays where it
+was. `formatting.rangeMode: "WholeStatements"` turns units off (every range formats whole statements).
 
 ## Settings
 
@@ -207,7 +220,7 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
 - The extension starts the .NET language server and registers it for the `sql` language
   (the mssql extension's language id).
 - Formatting is standard LSP (`textDocument/formatting`, `rangeFormatting`, `onTypeFormatting` on `;`),
-  so VSCodeVim's `=` (which calls Format Selection) gets the same statement semantics as SSMS.
+  so VSCodeVim's `=` (which calls Format Selection) gets the same statement and unit semantics as SSMS.
 - The server is hand-written JSON-RPC over stdio (System.Text.Json, no LSP library): `LspServer`
   dispatches one handler per method, and each feature (`ILspFeature`: text sync, formatting, settings)
   registers its handlers and capabilities. Full document sync; positions are UTF-16, like .NET strings.
