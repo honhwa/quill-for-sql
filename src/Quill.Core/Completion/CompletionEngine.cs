@@ -111,6 +111,7 @@ namespace Quill.Core.Completion
         private readonly int _version;
         private readonly SqlFormatter _formatter;
         private readonly IReadOnlyList<Snippet> _snippets;
+        private readonly bool _recaseSnippets;
 
         /// <param name="formatting">
         /// When given, a Tab expansion of "*" is laid out by formatting the statement it is in, so the column
@@ -125,6 +126,7 @@ namespace Quill.Core.Completion
             _profile = profile ?? new FormatProfile();
             _version = sqlVersion <= 0 ? 170 : sqlVersion;
             if (formatting != null) _formatter = new SqlFormatter(_profile, formatting);
+            _recaseSnippets = formatting != null && formatting.FormatWordsWhileTyping;
         }
 
         private static readonly string[] StatementKeywords =
@@ -184,7 +186,7 @@ namespace Quill.Core.Completion
             var items = new List<CompletionItem>();
             var b = new Builder(this, c, items, metadata);
             b.Build();
-            SnippetCompletion.AddItems(c, items, _snippets, _profile);
+            SnippetCompletion.AddItems(c, items, _snippets, _profile, _recaseSnippets, _version);
             return new CompletionList
             {
                 ReplaceStart = c.ReplaceStart,

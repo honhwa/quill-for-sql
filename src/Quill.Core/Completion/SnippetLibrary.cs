@@ -6,8 +6,9 @@ namespace Quill.Core.Completion
     /// Quill's built-in snippets: what snippets.json starts with, and what is used while that file does not exist.
     /// Shortcut names follow SQL Complete's default snippets (ssf, selt, SelCount, bt, rt, Begin, Tran, Cursor,
     /// CreateProcedure, DropTable, ...), so the same keystrokes work; camel humps let "cp" find CreateProcedure.
-    /// A few short extras (sf, ii, uu, dd, ct, TryCatch) fill gaps. Bodies use lower-case keywords; a leading tab is
-    /// one indent level of the profile.
+    /// A few short extras (sf, ii, uu, dd, ct, TryCatch) fill gaps. Bodies use lower-case keywords, which
+    /// expansion gives the profile's case when keyword case while typing is on; a leading tab is one indent
+    /// level of the profile.
     /// </summary>
     public static class SnippetLibrary
     {

@@ -82,7 +82,7 @@ namespace Quill.Core.Completion
         }
 
         /// <summary>Adds the snippets that fit at the caret.</summary>
-        public static void AddItems(SqlContext c, List<CompletionItem> items, IReadOnlyList<Snippet> snippets, FormatProfile profile)
+        public static void AddItems(SqlContext c, List<CompletionItem> items, IReadOnlyList<Snippet> snippets, FormatProfile profile, bool recase = false, int sqlVersion = 170)
         {
             if (snippets == null || snippets.Count == 0) return;
             var place = PlaceOf(c);
@@ -91,7 +91,7 @@ namespace Quill.Core.Completion
             foreach (var s in snippets)
             {
                 if (s == null || string.IsNullOrEmpty(s.Shortcut) || !s.FitsIn(place.Value)) continue;
-                var e = SnippetExpander.Expand(s, c.Text, c.ReplaceStart, c.ReplaceLength, profile);
+                var e = SnippetExpander.Expand(s, c.Text, c.ReplaceStart, c.ReplaceLength, profile, null, recase, sqlVersion);
                 items.Add(new CompletionItem
                 {
                     Label = s.Shortcut,
@@ -110,7 +110,7 @@ namespace Quill.Core.Completion
         /// The snippet whose shortcut is the word right before the caret, where it fits ("commit snippets immediately":
         /// Tab expands without the list). Null when there is none.
         /// </summary>
-        public static SnippetExpansion ExpandAtCaret(string text, int caret, IReadOnlyList<Snippet> snippets, FormatProfile profile, int sqlVersion)
+        public static SnippetExpansion ExpandAtCaret(string text, int caret, IReadOnlyList<Snippet> snippets, FormatProfile profile, int sqlVersion, bool recase = false)
         {
             if (snippets == null || snippets.Count == 0 || string.IsNullOrEmpty(text)) return null;
             caret = Math.Max(0, Math.Min(caret, text.Length));
@@ -125,7 +125,7 @@ namespace Quill.Core.Completion
             var match = fitting.FirstOrDefault(s => string.Equals(s.Shortcut, w.Text, StringComparison.Ordinal))
                 ?? fitting.FirstOrDefault(s => string.Equals(s.Shortcut, w.Text, StringComparison.OrdinalIgnoreCase));
             if (match == null) return null;
-            return SnippetExpander.Expand(match, text, w.Start, w.End - w.Start, profile);
+            return SnippetExpander.Expand(match, text, w.Start, w.End - w.Start, profile, null, recase, sqlVersion);
         }
 
         /// <summary>The tooltip: the description, then the first lines of what gets inserted.</summary>

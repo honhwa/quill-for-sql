@@ -58,7 +58,7 @@ namespace Quill.Core.Tests
         {
             var settings = new QuillSettings();
             configure?.Invoke(settings.Crud);
-            return new QuillEngine(settings, profile ?? new FormatProfile());
+            return new QuillEngine(settings, profile ?? TestProfiles.Ian());
         }
 
         /// <summary>The unformatted script, whitespace collapsed and lower-cased, for fragment checks.</summary>

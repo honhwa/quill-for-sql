@@ -22,27 +22,14 @@ namespace Quill.Settings.Model
 
         public static IReadOnlyList<Template> All => new[]
         {
-            new Template("Quill default", "Leading commas, lower-case keywords, clauses flush left with their contents indented.", new FormatProfile()),
-            new Template("Upper case, trailing commas", "SELECT, FROM and built-in functions in upper case; commas at the end of each line; spaces instead of tabs.", UpperTrailing()),
+            new Template("Quill default", "Upper-case keywords and functions, commas at the end of each line, spaces; clauses flush left with their contents indented.", new FormatProfile()),
+            new Template("Lower case, leading commas", "select, from and built-in functions in lower case; each comma starts its line; tabs and an 80-column margin.", FormatProfile.LowerCaseLeadingCommas()),
             new Template("Compact", "Columns and conditions stay on the keyword's line and wrap at the right margin.", Compact()),
         };
-
-        private static FormatProfile UpperTrailing()
-        {
-            var p = new FormatProfile();
-            p.TextCase.Keyword = CaseStyle.Upper;
-            p.TextCase.BuiltinFunction = CaseStyle.Upper;
-            p.TextCase.DataType = CaseStyle.Upper;
-            p.Lists.CommaBeforeItem = false;
-            p.Text.UseTabs = false;
-            return p;
-        }
 
         private static FormatProfile Compact()
         {
             var p = new FormatProfile();
-            p.Text.UseTabs = false;
-            p.Text.RightMargin = 120;
             foreach (var q in new[] { p.Select, p.Subquery.Query })
             {
                 q.SelectList.BreakBeforeFirstColumn = false;

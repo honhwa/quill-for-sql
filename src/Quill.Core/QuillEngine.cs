@@ -224,7 +224,7 @@ namespace Quill.Core
             if (snippet == null) return null;
             try
             {
-                return SnippetExpander.Expand(snippet, text ?? "", Clamp(text, start), Math.Max(0, length), Profile, selectedText);
+                return SnippetExpander.Expand(snippet, text ?? "", Clamp(text, start), Math.Max(0, length), Profile, selectedText, Settings.Formatting.FormatWordsWhileTyping, Settings.Formatting.SqlVersion);
             }
             catch (Exception)
             {
@@ -256,7 +256,7 @@ namespace Quill.Core
         {
             try
             {
-                return SnippetCompletion.ExpandAtCaret(text ?? "", Clamp(text, caret), Snippets, Profile, Settings.Formatting.SqlVersion);
+                return SnippetCompletion.ExpandAtCaret(text ?? "", Clamp(text, caret), Snippets, Profile, Settings.Formatting.SqlVersion, Settings.Formatting.FormatWordsWhileTyping);
             }
             catch (Exception)
             {

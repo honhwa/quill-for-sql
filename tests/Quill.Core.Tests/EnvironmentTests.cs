@@ -156,7 +156,7 @@ namespace Quill.Core.Tests
         public void Engine_ResolveEnvironment_UsesSettings()
         {
             var settings = Settings(("PROD-SQL-01", "*", "Production"));
-            var engine = new QuillEngine(settings, new FormatProfile());
+            var engine = new QuillEngine(settings, TestProfiles.Ian());
             var env = engine.ResolveEnvironment("PROD-SQL-01", "Shop");
             Assert.Equal("Production", env.Name);
             Assert.Equal("Tomato", env.Color);

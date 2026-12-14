@@ -9,7 +9,7 @@ namespace Quill.Core.Tests
 {
     public class FormatterTests
     {
-        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), new FormatProfile());
+        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
         private const string ExpectedMarker = "-- @expected";
 
         // ---------------------------------------------------------------- golden cases
@@ -171,18 +171,29 @@ namespace Quill.Core.Tests
         // ---------------------------------------------------------------- profiles
 
         [Fact]
-        public void ShippedIanProfileEqualsBuiltInDefaults()
+        public void ShippedIanProfileIsLowerCaseLeadingCommas()
         {
             var ian = Json.JsonBinder.Read<FormatProfile>(File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "profiles", "Ian.json")));
+            Assert.Equal("Ian", ian.Name);
             ian.Name = "Default";
             ian.Description = "";
-            Assert.Equal(Json.JsonBinder.Write(new FormatProfile()), Json.JsonBinder.Write(ian));
+            Assert.Equal(Json.JsonBinder.Write(FormatProfile.LowerCaseLeadingCommas()), Json.JsonBinder.Write(ian));
         }
+
+        [Fact]
+        public void BuiltInDefaults_UpperCaseTrailingCommasSpaces()
+        {
+            var r = new QuillEngine(new QuillSettings(), new FormatProfile()).FormatDocument("select a, count(*) as n, cast(b as varchar(10)) as b from dbo.T where x = 1 group by a, b");
+            Assert.True(r.Changed, r.Message);
+            Assert.Equal(DefaultsExpected, TestPaths.Lf(r.ApplyTo("select a, count(*) as n, cast(b as varchar(10)) as b from dbo.T where x = 1 group by a, b")));
+        }
+
+        private const string DefaultsExpected = "SELECT\n    a,\n    COUNT(*) AS n,\n    CAST(b AS VARCHAR(10)) AS b\nFROM\n    dbo.T\nWHERE\n    x = 1\nGROUP BY\n    a,\n    b";
 
         [Fact]
         public void UpperCaseProfileChangesKeywordCase()
         {
-            var p = new FormatProfile();
+            var p = TestProfiles.Ian();
             p.TextCase.Keyword = CaseStyle.Upper;
             p.TextCase.BuiltinFunction = CaseStyle.Upper;
             var e = new QuillEngine(new QuillSettings(), p);

@@ -14,7 +14,7 @@ namespace Quill.Core.Tests
     {
         private static readonly CompletionSettings Settings = new CompletionSettings();
         private static readonly CompletionEngine Engine =
-            new CompletionEngine(Settings, new FormatProfile(), 170, null, SnippetLibrary.CreateDefaults());
+            new CompletionEngine(Settings, TestProfiles.Ian(), 170, null, SnippetLibrary.CreateDefaults());
 
         private static CompletionList At(string textWithCaret)
         {
@@ -27,8 +27,8 @@ namespace Quill.Core.Tests
 
         private static List<string> SnippetLabels(string textWithCaret) => Snippets(At(textWithCaret)).Select(i => i.Label).ToList();
 
-        private static SnippetExpansion Expand(string body, string text = "", int start = 0, int length = 0, FormatProfile profile = null, string selected = null) =>
-            SnippetExpander.Expand(new Snippet("x", "", body), text, start, length, profile ?? new FormatProfile(), selected);
+        private static SnippetExpansion Expand(string body, string text = "", int start = 0, int length = 0, FormatProfile profile = null, string selected = null, bool recase = false) =>
+            SnippetExpander.Expand(new Snippet("x", "", body), text, start, length, profile ?? TestProfiles.Ian(), selected, recase);
 
         // ---------------------------------------------------------------- built-in set
 
@@ -43,7 +43,7 @@ namespace Quill.Core.Tests
                 Assert.False(string.IsNullOrWhiteSpace(s.Shortcut));
                 Assert.False(string.IsNullOrWhiteSpace(s.Description), s.Shortcut);
                 Assert.False(string.IsNullOrWhiteSpace(s.Body), s.Shortcut);
-                Assert.NotNull(SnippetExpander.Expand(s, "", 0, 0, new FormatProfile()));
+                Assert.NotNull(SnippetExpander.Expand(s, "", 0, 0, TestProfiles.Ian()));
             }
             // SQL Complete's default shortcut names.
             foreach (var name in new[] { "ssf", "selt", "SelCount", "bt", "rt", "Begin", "Tran", "Cursor", "If", "While", "CreateProcedure", "CreateTable", "DropTable", "InsertInto", "DeleteFrom" })
@@ -56,6 +56,33 @@ namespace Quill.Core.Tests
             var upper = new Regex(@"\b(SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|BEGIN|END|CREATE|DROP|TABLE|DECLARE|TRANSACTION)\b");
             foreach (var s in SnippetLibrary.CreateDefaults())
                 Assert.False(upper.IsMatch(s.Body), s.Shortcut);
+        }
+
+        [Theory]
+        [InlineData("select * from $table$", "SELECT * FROM table")]
+        [InlineData("select count(*) from $table$ where $end$", "SELECT COUNT(*) FROM table WHERE ")]
+        [InlineData("declare @$name$ $type:int$ = getdate();", "DECLARE @name int = GETDATE();")]
+        [InlineData("select cast($expr$ as varchar(10)) as $alias:total$", "SELECT CAST(expr AS VARCHAR(10)) AS total")]
+        [InlineData("print 'select from'; -- select", "PRINT 'select from'; -- select")]
+        [InlineData("begin tran\n\t$end$\ncommit", "BEGIN TRAN\n    \nCOMMIT")]
+        public void Expansion_FollowsTheProfileCase(string body, string expected)
+        {
+            var e = Expand(body, profile: new FormatProfile(), recase: true);
+            Assert.Equal(expected, e.NewText.Replace("\r\n", "\n"));
+        }
+
+        [Fact]
+        public void Expansion_AsWrittenWhenTypingCaseIsOff()
+        {
+            Assert.Equal("select * from table", Expand("select * from $table$", profile: new FormatProfile()).NewText);
+        }
+
+        [Fact]
+        public void Expansion_FieldsAndSelectionKeepTheirCase()
+        {
+            var e = Expand("select $columns:id$ from $table$ where $selected$", profile: new FormatProfile(), selected: "name = 'select'", recase: true);
+            Assert.Equal("SELECT id FROM table WHERE name = 'select'", e.NewText);
+            Assert.Equal("id", e.NewText.Substring(e.Fields[0].Start, e.Fields[0].Length));
         }
 
         // ---------------------------------------------------------------- snippets.json
@@ -216,7 +243,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void Expand_FollowsLineIndentAndProfileIndentUnit()
         {
-            var spaces = new FormatProfile();
+            var spaces = TestProfiles.Ian();
             spaces.Text.UseTabs = false;
             spaces.Text.IndentSize = 4;
             string text = "begin\n\t\tTran";
@@ -357,7 +384,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void List_AnyContextSnippet()
         {
-            var engine = new CompletionEngine(Settings, new FormatProfile(), 170, null, new[] { new Snippet("nz", "isnull", "isnull($v$, 0)", SnippetContext.Any) });
+            var engine = new CompletionEngine(Settings, TestProfiles.Ian(), 170, null, new[] { new Snippet("nz", "isnull", "isnull($v$, 0)", SnippetContext.Any) });
             Assert.Contains(engine.Complete("nz", 2, null).Items, i => i.Label == "nz");
             Assert.Contains(engine.Complete("select nz", 9, null).Items, i => i.Label == "nz");
         }
@@ -374,12 +401,12 @@ namespace Quill.Core.Tests
         [Fact]
         public void List_NoSnippetsWhenNoneGiven()
         {
-            var engine = new CompletionEngine(Settings, new FormatProfile(), 170);
+            var engine = new CompletionEngine(Settings, TestProfiles.Ian(), 170);
             Assert.DoesNotContain(engine.Complete("ss", 2, null).Items, i => i.Kind == CompletionKind.Snippet);
             // QuillEngine without a snippet list uses the built-in set.
-            var quill = new QuillEngine(new QuillSettings(), new FormatProfile());
+            var quill = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
             Assert.Contains(quill.Complete("ss", 2, null).Items, i => i.Kind == CompletionKind.Snippet && i.Label == "ssf");
-            var none = new QuillEngine(new QuillSettings(), new FormatProfile(), new List<Snippet>());
+            var none = new QuillEngine(new QuillSettings(), TestProfiles.Ian(), new List<Snippet>());
             Assert.DoesNotContain(none.Complete("ss", 2, null).Items, i => i.Kind == CompletionKind.Snippet);
         }
 
@@ -388,7 +415,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void AtCaret_ExpandsCompleteShortcuts()
         {
-            var quill = new QuillEngine(new QuillSettings(), new FormatProfile());
+            var quill = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
             var e = quill.ExpandSnippetAtCaret("ssf", 3);
             Assert.NotNull(e);
             Assert.Equal("select * from ", e.ApplyTo("ssf"));
@@ -413,7 +440,7 @@ namespace Quill.Core.Tests
         [InlineData("", 0)]
         public void AtCaret_NothingElse(string text, int caret)
         {
-            var quill = new QuillEngine(new QuillSettings(), new FormatProfile());
+            var quill = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
             Assert.Null(quill.ExpandSnippetAtCaret(text, caret));
         }
 
@@ -448,7 +475,7 @@ $CARET$
             Assert.Equal("obc", s.Shortcut);
             Assert.Equal("Orders of one customer", s.Description);
             Assert.Equal("SELECT *\nFROM $schema:Sales$.SalesOrderHeader\nWHERE CustomerID = $customer_id$\n\tAND $schema$ = $$x\n$end$", s.Body);
-            var e = SnippetExpander.Expand(s, "", 0, 0, new FormatProfile());
+            var e = SnippetExpander.Expand(s, "", 0, 0, TestProfiles.Ian());
             Assert.Equal("SELECT *\r\nFROM Sales.SalesOrderHeader\r\nWHERE CustomerID = customer_id\r\n\tAND Sales = $x\r\n", e.NewText);
         }
 
@@ -489,7 +516,7 @@ commit]]></Code></Snippet>
         [Fact]
         public void Engine_ExpandSnippetForACommittedItem()
         {
-            var quill = new QuillEngine(new QuillSettings(), new FormatProfile());
+            var quill = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
             string text = "begin\n\tTr";
             var item = quill.Complete(text, text.Length, null).Items.First(i => i.Label == "Tran");
             var e = quill.ExpandSnippet(text, 7, 2, item.Snippet);

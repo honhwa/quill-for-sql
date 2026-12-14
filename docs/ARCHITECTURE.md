@@ -19,7 +19,7 @@ src/Quill.Settings        net472 WPF settings window (QuillSettings.exe), shippe
 src/Quill.Setup           net472 WinForms installer (artifacts\Quill-Setup.exe) with the SSMS and VS Code packages embedded
 hosts/vscode              VS Code / Azure Data Studio extension (TypeScript LSP client)
 tests/Quill.Core.Tests    golden-file tests for the formatter
-profiles/                 formatting profiles shipped with the repo (Ian.json imported from SQL Complete)
+profiles/                 formatting profiles kept in the repo (Ian.json: Ian's style, imported from SQL Complete)
 ```
 
 Every host is a thin adapter: it gets text from its editor, calls `QuillEngine`, and applies the

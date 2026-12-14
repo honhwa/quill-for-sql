@@ -5,6 +5,8 @@
 
     vsvim\VsVim-<version>.vsix   VsVim for SSMS 21+ (Apache 2.0), pinned and hash-checked, cached in -Cache
     vimrc\<name>                 the rc file VsVim loads from %USERPROFILE% (first of its search list)
+    quill\profiles\*.json        Quill formatting profiles (not Default) from %APPDATA%\Quill\profiles, and
+    quill\active-profile.txt     the active one when it is among them
     ssms\settings.json           the newest SSMS 21+ settings.json (theme, fonts and colors, other options)
     fonts\*.ttf, fonts\fonts.txt per-user fonts named in that settings.json; fonts.txt maps each file to its
                                  registry name ("Name (TrueType)<TAB>file")
@@ -143,6 +145,28 @@ if ($settings) {
     }
 } else {
     Say "no SSMS 21+ settings.json under $ssmsRoot"
+}
+
+# ---------------------------------------------------------------- Quill formatting profiles
+
+$quill = Join-Path $env:APPDATA 'Quill'
+$profileFiles = @(Get-ChildItem -LiteralPath (Join-Path $quill 'profiles') -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -eq '.json' -and $_.BaseName -ne 'Default' })
+if ($profileFiles.Count -gt 0) {
+    $dir = Join-Path $Out 'quill\profiles'
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    foreach ($f in $profileFiles) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $dir $f.Name) }
+    $active = $null
+    try { $active = (Get-Content -LiteralPath (Join-Path $quill 'settings.json') -Raw | ConvertFrom-Json).formatting.activeProfile } catch { }
+    $names = ($profileFiles | ForEach-Object { $_.BaseName }) -join ', '
+    if ($active -and ($profileFiles | Where-Object { $_.BaseName -eq $active })) {
+        [System.IO.File]::WriteAllText((Join-Path $Out 'quill\active-profile.txt'), $active, (New-Object System.Text.UTF8Encoding $false))
+        $names += " (active: $active)"
+    }
+    $about += "Quill profiles: $names"
+    Say "Quill profiles: $names"
+} else {
+    Say "no Quill formatting profiles in $quill\profiles"
 }
 
 [System.IO.File]::WriteAllLines((Join-Path $Out 'about.txt'), [string[]]$about, (New-Object System.Text.UTF8Encoding $false))

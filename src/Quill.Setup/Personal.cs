@@ -50,6 +50,66 @@ namespace Quill.Setup
             }
         }
 
+        // ---------------------------------------------------------------- Quill formatting profiles
+
+        /// <summary>Profiles from %APPDATA%\Quill\profiles ("quill/profiles/Ian.json"), the built-in Default excluded.</summary>
+        public static List<string> ProfileFiles => Payload.PersonalFiles
+            .Where(f => f.StartsWith("quill/profiles/", StringComparison.OrdinalIgnoreCase) && f.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        public static List<string> ProfileNames => ProfileFiles.Select(Path.GetFileNameWithoutExtension).ToList();
+
+        /// <summary>The profile that was active where this was collected, when it is one of <see cref="ProfileFiles"/>.</summary>
+        public static string ActiveProfile
+        {
+            get
+            {
+                string name = Payload.ReadPersonalText("quill/active-profile.txt")?.Trim();
+                return !string.IsNullOrEmpty(name) && ProfileNames.Contains(name, StringComparer.OrdinalIgnoreCase) ? name : null;
+            }
+        }
+
+        public static string ProfilesFolder => Path.Combine(Installer.SettingsFolder, "profiles");
+
+        public static string QuillSettingsFile => Path.Combine(Installer.SettingsFolder, "settings.json");
+
+        /// <summary>Missing when any profile is not here yet, Different when one here differs, otherwise Same.</summary>
+        public static VimrcState ProfilesStateHere
+        {
+            get
+            {
+                var state = VimrcState.Same;
+                foreach (var f in ProfileFiles)
+                {
+                    string target = Path.Combine(ProfilesFolder, Path.GetFileName(f));
+                    if (!File.Exists(target)) return VimrcState.Missing;
+                    if (!File.ReadAllBytes(target).SequenceEqual(Payload.ReadPersonal(f))) state = VimrcState.Different;
+                }
+                return state;
+            }
+        }
+
+        /// <summary>The active profile in this account's Quill settings ("Default" when none is set).</summary>
+        public static string ActiveProfileHere
+        {
+            get
+            {
+                try
+                {
+                    if (!File.Exists(QuillSettingsFile)) return "Default";
+                    var m = ActiveProfileKey.Match(File.ReadAllText(QuillSettingsFile));
+                    return m.Success ? Regex.Unescape(m.Groups[2].Value) : "Default";
+                }
+                catch (IOException)
+                {
+                    return "Default";
+                }
+            }
+        }
+
+        /// <summary>"activeProfile": "Ian" in Quill's settings.json (the only key by that name).</summary>
+        public static readonly Regex ActiveProfileKey = new Regex(@"(""activeProfile""\s*:\s*"")((?:[^""\\]|\\.)*)("")");
+
         public static string SsmsSettingsText => Payload.ReadPersonalText("ssms/settings.json");
 
         /// <summary>The bundled settings, split into the look (theme, fonts and colors) and everything else.</summary>
@@ -205,6 +265,57 @@ namespace Quill.Setup
             }
             File.WriteAllBytes(target, bytes);
             _log($"Wrote {target}");
+        }
+
+        // ---------------------------------------------------------------- Quill formatting profiles
+
+        /// <summary>
+        /// Writes the bundled profiles to %APPDATA%\Quill\profiles (a different one already there is kept as
+        /// name.json.before-quill) and makes the bundled active profile the active one here.
+        /// </summary>
+        public void WriteProfiles()
+        {
+            Directory.CreateDirectory(Personal.ProfilesFolder);
+            foreach (var f in Personal.ProfileFiles)
+            {
+                string target = Path.Combine(Personal.ProfilesFolder, Path.GetFileName(f));
+                var bytes = Payload.ReadPersonal(f);
+                if (File.Exists(target))
+                {
+                    if (File.ReadAllBytes(target).SequenceEqual(bytes))
+                    {
+                        _log($"{target} is already the same");
+                        continue;
+                    }
+                    string backup = target + ".before-quill";
+                    if (File.Exists(backup)) backup = target + ".before-quill-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+                    File.Copy(target, backup);
+                    _log($"Saved the previous {Path.GetFileName(target)} as {Path.GetFileName(backup)}");
+                }
+                File.WriteAllBytes(target, bytes);
+                _log($"Wrote {target}");
+            }
+
+            string active = Personal.ActiveProfile;
+            if (active == null || string.Equals(Personal.ActiveProfileHere, active, StringComparison.OrdinalIgnoreCase)) return;
+            string file = Personal.QuillSettingsFile;
+            string quoted = active.Replace("\\", "\\\\").Replace("\"", "\\\"");
+            if (File.Exists(file))
+            {
+                string text = File.ReadAllText(file);
+                if (!Personal.ActiveProfileKey.IsMatch(text))
+                {
+                    _log($"No activeProfile in {file}: pick {active} under Formatting in Quill's settings");
+                    return;
+                }
+                File.Copy(file, file + ".before-quill-profile", true);
+                File.WriteAllText(file, Personal.ActiveProfileKey.Replace(text, m => m.Groups[1].Value + quoted + m.Groups[3].Value, 1), new UTF8Encoding(false));
+            }
+            else
+            {
+                File.WriteAllText(file, "{\n  \"formatting\": {\n    \"activeProfile\": \"" + quoted + "\"\n  }\n}\n", new UTF8Encoding(false));
+            }
+            _log($"{active} is the active formatting profile");
         }
 
         // ---------------------------------------------------------------- shortcuts

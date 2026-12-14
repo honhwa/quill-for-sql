@@ -5,8 +5,9 @@ namespace Quill.Core.Settings
 {
     // The formatting profile. Groups follow the option tree of the old SQL Complete profile editor so
     // that an imported profile (see DevartProfileImporter) maps one to one, but names and JSON shape
-    // are Quill's own. Defaults reproduce Ian's profile: leading commas, lower-case keywords,
-    // clause keywords flush left with their contents indented one level.
+    // are Quill's own. Defaults are the common T-SQL style: upper-case keywords, functions and types,
+    // trailing commas, spaces, clause keywords flush left with their contents indented one level.
+    // LowerCaseLeadingCommas() is the earlier default (profiles/Ian.json).
 
     public sealed class FormatProfile
     {
@@ -35,6 +36,24 @@ namespace Quill.Core.Settings
         public MiscOptions Misc { get; set; } = new MiscOptions();
 
         public FormatProfile Clone() => JsonBinder.Read<FormatProfile>(JsonBinder.Write(this));
+
+        /// <summary>
+        /// Lower-case keywords, functions and data types, leading commas (",col"), tabs and an 80-column margin;
+        /// everything else as the defaults. Quill's built-in style before the defaults moved to the common one
+        /// (upper case, trailing commas, spaces).
+        /// </summary>
+        public static FormatProfile LowerCaseLeadingCommas()
+        {
+            var p = new FormatProfile();
+            p.Text.UseTabs = true;
+            p.Text.RightMargin = 80;
+            p.Lists.CommaBeforeItem = true;
+            p.Lists.NoSpaceAfterLeadingComma = true;
+            p.TextCase.Keyword = CaseStyle.Lower;
+            p.TextCase.BuiltinFunction = CaseStyle.Lower;
+            p.TextCase.DataType = CaseStyle.Lower;
+            return p;
+        }
     }
 
     // ---------------------------------------------------------------- shared building blocks
@@ -155,8 +174,8 @@ namespace Quill.Core.Settings
         public int TabSize { get; set; } = 4;
         public int IndentSize { get; set; } = 4;
         /// <summary>Indent with tab characters ("Keep tabs") instead of spaces.</summary>
-        public bool UseTabs { get; set; } = true;
-        public int RightMargin { get; set; } = 80;
+        public bool UseTabs { get; set; }
+        public int RightMargin { get; set; } = 120;
     }
 
     // ---------------------------------------------------------------- SELECT
@@ -626,9 +645,9 @@ namespace Quill.Core.Settings
     public sealed class ListOptions
     {
         /// <summary>Leading-comma style for stacked lists.</summary>
-        public bool CommaBeforeItem { get; set; } = true;
+        public bool CommaBeforeItem { get; set; }
         /// <summary>No space between a leading comma and its item (",col" rather than ", col").</summary>
-        public bool NoSpaceAfterLeadingComma { get; set; } = true;
+        public bool NoSpaceAfterLeadingComma { get; set; }
     }
 
     public enum CaseStyle
@@ -647,9 +666,9 @@ namespace Quill.Core.Settings
 
     public sealed class TextCaseOptions
     {
-        public CaseStyle Keyword { get; set; } = CaseStyle.Lower;
-        public CaseStyle BuiltinFunction { get; set; } = CaseStyle.Lower;
-        public CaseStyle DataType { get; set; } = CaseStyle.Lower;
+        public CaseStyle Keyword { get; set; } = CaseStyle.Upper;
+        public CaseStyle BuiltinFunction { get; set; } = CaseStyle.Upper;
+        public CaseStyle DataType { get; set; } = CaseStyle.Upper;
         public CaseStyle Identifier { get; set; } = CaseStyle.DoNotChange;
         public CaseStyle Variable { get; set; } = CaseStyle.DoNotChange;
         public CaseStyle Alias { get; set; } = CaseStyle.AsDeclared;

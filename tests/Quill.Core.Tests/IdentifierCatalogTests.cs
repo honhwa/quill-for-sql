@@ -35,7 +35,7 @@ namespace Quill.Core.Tests
 
         private static QuillEngine Engine(CaseStyle identifier = CaseStyle.AsDeclared)
         {
-            var p = new FormatProfile();
+            var p = TestProfiles.Ian();
             p.TextCase.Identifier = identifier;
             return new QuillEngine(new QuillSettings(), p);
         }

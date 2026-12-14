@@ -9,7 +9,7 @@ namespace Quill.Core.Tests
     /// <summary>Join suggestions from names, for tables no foreign key relates.</summary>
     public class JoinNamingTests
     {
-        private static readonly CompletionEngine Engine = new CompletionEngine(new CompletionSettings(), new FormatProfile(), 170);
+        private static readonly CompletionEngine Engine = new CompletionEngine(new CompletionSettings(), TestProfiles.Ian(), 170);
 
         private static DbColumn Col(string name, string type, bool pk = false) => new DbColumn { Name = name, DataType = type, IsPrimaryKey = pk };
 

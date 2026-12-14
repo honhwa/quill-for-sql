@@ -9,7 +9,7 @@ namespace Quill.Core.Tests
     /// <summary>Core logic behind the execution monitor: open transaction reminder, warning text, message parsing.</summary>
     public class ExecutionMonitorTests
     {
-        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), new FormatProfile());
+        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
 
         private static int Open(string sql) => Engine.FindOpenTransactions(sql).Count;
 
@@ -115,7 +115,7 @@ namespace Quill.Core.Tests
         {
             var settings = new QuillSettings();
             settings.EnvironmentRules.AddRange(rules);
-            return new QuillEngine(settings, new FormatProfile());
+            return new QuillEngine(settings, TestProfiles.Ian());
         }
 
         [Fact]
@@ -158,12 +158,12 @@ namespace Quill.Core.Tests
 
             var off = new QuillSettings();
             off.ExecutionWarnings.Enabled = false;
-            Assert.Empty(new QuillEngine(off, new FormatProfile()).CheckExecution("drop table dbo.Account;", "LAPTOP", "Shop"));
+            Assert.Empty(new QuillEngine(off, TestProfiles.Ian()).CheckExecution("drop table dbo.Account;", "LAPTOP", "Shop"));
 
             var small = new QuillSettings();
             small.ExecutionWarnings.MaxScriptSizeKb = 1;
             var big = "drop table dbo.Account;\n" + new string(' ', 2048);
-            Assert.Empty(new QuillEngine(small, new FormatProfile()).CheckExecution(big, "LAPTOP", "Shop"));
+            Assert.Empty(new QuillEngine(small, TestProfiles.Ian()).CheckExecution(big, "LAPTOP", "Shop"));
         }
 
         [Fact]

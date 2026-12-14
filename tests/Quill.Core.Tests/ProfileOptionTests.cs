@@ -12,10 +12,10 @@ namespace Quill.Core.Tests
         {
             var s = new QuillSettings();
             s.Formatting.SqlVersion = version;
-            var r = new QuillEngine(s, p ?? new FormatProfile()).FormatDocument(sql);
+            var r = new QuillEngine(s, p ?? TestProfiles.Ian()).FormatDocument(sql);
             Assert.True(r.Changed, r.Message);
             var once = r.ApplyTo(sql);
-            Assert.False(new QuillEngine(s, p ?? new FormatProfile()).FormatDocument(once).Changed, "not idempotent:\n" + once);
+            Assert.False(new QuillEngine(s, p ?? TestProfiles.Ian()).FormatDocument(once).Changed, "not idempotent:\n" + once);
             return once;
         }
 
@@ -48,7 +48,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void ComputeBreakAfterIndentsTheBody()
         {
-            var p = new FormatProfile();
+            var p = TestProfiles.Ian();
             p.Select.Compute.BreakAfter = true;
             p.Select.Compute.IndentBody = Indent.On;
             const string sql = "select a from t order by a compute sum(a) compute count(a)";
@@ -70,7 +70,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void LabelsCanGoToTheFirstColumn()
         {
-            var p = new FormatProfile();
+            var p = TestProfiles.Ian();
             p.Labels.IndentStyle = LabelIndent.LeftmostColumn;
             Assert.Equal(
                 "create procedure p\nas\nbegin\n\tif 1 = 1\n\tbegin\n\t\tselect\n\t\t\t1\nDone:\n\t\treturn\n\tend\nend",
@@ -80,7 +80,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void LabelsAsCodeWithoutBreakKeepTheNextStatementOnTheLabelLine()
         {
-            var p = new FormatProfile();
+            var p = TestProfiles.Ian();
             p.Labels.IndentStyle = LabelIndent.AsCode;
             p.Labels.BreakAfterLabel = false;
             Assert.Equal(
@@ -109,7 +109,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void StorageOptionsCanBeStacked()
         {
-            var p = new FormatProfile();
+            var p = TestProfiles.Ian();
             p.CreateTable.Storage.BreakBefore = true;
             p.CreateTable.Storage.IndentOptions = Indent.On;
             p.CreateTable.Storage.Stack = StackMode.Simple;
@@ -133,7 +133,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void TriggerEventsCanBeStacked()
         {
-            var p = new FormatProfile();
+            var p = TestProfiles.Ian();
             p.Trigger.BreakBeforeFirstEvent = true;
             p.Trigger.IndentEvents = Indent.On;
             p.Trigger.StackEvents = StackMode.Simple;
@@ -145,7 +145,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void TriggerTypeCanBeIndented()
         {
-            var p = new FormatProfile();
+            var p = TestProfiles.Ian();
             p.Trigger.IndentType = Indent.On;
             var sql = "create trigger trX on dbo.T instead of insert as select 1";
             Assert.Equal("create trigger trX\non dbo.T\n\tinstead of insert\nas\n\tselect\n\t\t1", Format(sql, p));
@@ -165,7 +165,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void MergeTopAndHintSpacingFollowsTheProfile()
         {
-            var p = new FormatProfile();
+            var p = TestProfiles.Ian();
             p.Merge.Top.SpaceAfterTop = false;
             p.Merge.Top.SpacesWithinBraces = true;
             p.Merge.Hints.SpaceBeforeHints = false;
@@ -177,7 +177,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void MergeTopPercentAndHintsCanBreak()
         {
-            var p = new FormatProfile();
+            var p = TestProfiles.Ian();
             p.Merge.Top.BreakBeforeTop = true;
             p.Merge.Top.BreakBeforePercent = true;
             p.Merge.IndentIntoKeyword = Indent.On;

@@ -10,11 +10,11 @@ namespace Quill.Core.Tests
     /// </summary>
     public class PartialFormattingTests
     {
-        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), new FormatProfile());
+        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
 
         /// <summary>The old behavior: every whole statement the selection touches.</summary>
         private static readonly QuillEngine WholeStatements =
-            new QuillEngine(new QuillSettings { Formatting = { RangeMode = RangeFormatMode.WholeStatements } }, new FormatProfile());
+            new QuillEngine(new QuillSettings { Formatting = { RangeMode = RangeFormatMode.WholeStatements } }, TestProfiles.Ian());
 
         /// <summary>Formats exactly <paramref name="selection"/>, which must occur once in <paramref name="sql"/>.</summary>
         private static FormatResult Select(QuillEngine engine, string sql, string selection)

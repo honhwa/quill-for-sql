@@ -51,6 +51,36 @@ namespace Quill.Core.Completion
     /// </summary>
     public static class SnippetExpander
     {
+        private static readonly System.Text.RegularExpressions.Regex Word = new System.Text.RegularExpressions.Regex(@"[A-Za-z_][A-Za-z0-9_]*");
+
+        /// <summary>
+        /// Keywords, functions and types the snippet itself wrote follow the profile's case, as if typed
+        /// ("select * from" becomes "SELECT * FROM" with upper-case keywords). Field values and the selected
+        /// text are left as they are. Only the case changes, so offsets stay valid. Hosts ask for this when
+        /// keyword case while typing is on (formatting.formatWordsWhileTyping).
+        /// </summary>
+        private static string Recase(string text, List<(int Start, int End)> written, FormatProfile profile, int sqlVersion)
+        {
+            if (profile == null || written.Count == 0) return text;
+            var typing = new Formatting.TypingCase(profile, sqlVersion <= 0 ? 170 : sqlVersion);
+            var probe = new StringBuilder(text).Append(' ');
+            bool changed = false;
+            foreach (var (from, to) in written)
+            {
+                foreach (System.Text.RegularExpressions.Match m in Word.Matches(text.Substring(from, to - from)))
+                {
+                    int end = from + m.Index + m.Length;
+                    if (!Formatting.TypingCase.IsDelimiter(probe[end])) continue;
+                    if (from + m.Index > 0 && (char.IsLetterOrDigit(probe[from + m.Index - 1]) || probe[from + m.Index - 1] == '_')) continue;
+                    var edit = typing.WordBeforeCaret(probe.ToString(), end + 1);
+                    if (edit == null || edit.Value.Length != edit.Value.NewText.Length) continue;
+                    for (int k = 0; k < edit.Value.Length; k++) probe[edit.Value.Start + k] = edit.Value.NewText[k];
+                    changed = true;
+                }
+            }
+            return changed ? probe.ToString(0, text.Length) : text;
+        }
+
         private enum SegKind { Text, Field, End, Selected }
 
         private struct Segment
@@ -62,7 +92,7 @@ namespace Quill.Core.Completion
         }
 
         /// <summary>Replaces [start, start + length) of <paramref name="text"/> with the expanded snippet.</summary>
-        public static SnippetExpansion Expand(Snippet snippet, string text, int start, int length, FormatProfile profile, string selectedText = null)
+        public static SnippetExpansion Expand(Snippet snippet, string text, int start, int length, FormatProfile profile, string selectedText = null, bool recase = false, int sqlVersion = 170)
         {
             text = text ?? "";
             start = Math.Max(0, Math.Min(start, text.Length));
@@ -87,6 +117,7 @@ namespace Quill.Core.Completion
             }
 
             var sb = new StringBuilder();
+            var written = new List<(int Start, int End)>();
             var fields = new List<SnippetField>();
             int end = -1;
             string selected = Normalize(selectedText);
@@ -102,6 +133,7 @@ namespace Quill.Core.Completion
                     switch (seg.Kind)
                     {
                         case SegKind.Text:
+                            written.Add((sb.Length, sb.Length + seg.Text.Length));
                             sb.Append(seg.Text);
                             break;
                         case SegKind.End:
@@ -119,7 +151,7 @@ namespace Quill.Core.Completion
                 }
             }
 
-            string newText = sb.ToString();
+            string newText = recase ? Recase(sb.ToString(), written, profile, sqlVersion) : sb.ToString();
             var result = new SnippetExpansion
             {
                 Start = start,

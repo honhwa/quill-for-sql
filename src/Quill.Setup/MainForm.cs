@@ -38,7 +38,7 @@ namespace Quill.Setup
         private bool _busy;
         private HashSet<string> _running = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        private enum Extra { VsVim, Vimrc, Shortcuts, Look, Options }
+        private enum Extra { VsVim, Vimrc, Shortcuts, Look, Options, Profiles }
 
         /// <summary>One of the personal extras under "Also set up".</summary>
         private sealed class ExtraRow
@@ -324,6 +324,7 @@ namespace Quill.Setup
                 case Extra.Vimrc: return "your " + Personal.VimrcName;
                 case Extra.Shortcuts: return "Vim keys";
                 case Extra.Look: return "your SSMS look";
+                case Extra.Profiles: return ProfilesTitle(lower: true);
                 default: return "your other SSMS options";
             }
         }
@@ -366,6 +367,15 @@ namespace Quill.Setup
             Add(Extra.Shortcuts, "Vim keys and SSMS 17 shortcuts in SSMS 21 and later", true);
             if (Personal.SsmsSettings(look: true).Count > 0) Add(Extra.Look, "Your SSMS look", true);
             if (Personal.SsmsSettings(look: false).Count > 0) Add(Extra.Options, "Your other SSMS options", true);
+            if (Personal.ProfileFiles.Count > 0) Add(Extra.Profiles, ProfilesTitle(lower: false), false);
+        }
+
+        /// <summary>"Your Ian formatting profile" / "your formatting profiles (Ian, Wide)".</summary>
+        private static string ProfilesTitle(bool lower)
+        {
+            var names = Personal.ProfileNames;
+            string text = names.Count == 1 ? $"Your {names[0]} formatting profile" : $"Your formatting profiles ({string.Join(", ", names)})";
+            return lower ? "y" + text.Substring(1) : text;
         }
 
         private void UpdateExtras(bool firstTime)
@@ -408,6 +418,26 @@ namespace Quill.Setup
                         note = "The query editor's Ctrl keys go to Vim, as ViEmu had them in SSMS 17 (Ctrl+E, D, T, R, U, B, F, I, P, Y and more). "
                             + "F5 or Alt+X executes, Alt+R toggles the results pane, Alt+D picks the database, Ctrl+Shift+N opens a new query; "
                             + "Ctrl+C, V, N and Q stay with SSMS. Quill sets them the next time SSMS starts; every other shortcut stays.";
+                        break;
+                    case Extra.Profiles:
+                        string active = Personal.ActiveProfile;
+                        string makeActive = active == null ? ""
+                            : string.Equals(Personal.ActiveProfileHere, active, StringComparison.OrdinalIgnoreCase) ? $" {active} is already the active profile."
+                            : $" {active} becomes the active profile.";
+                        switch (Personal.ProfilesStateHere)
+                        {
+                            case VimrcState.Missing:
+                                note = "Goes to " + Personal.ProfilesFolder + "." + makeActive;
+                                break;
+                            case VimrcState.Same:
+                                note = "Already the same here." + makeActive;
+                                byDefault = makeActive.Contains("becomes");
+                                break;
+                            default:
+                                note = "A different copy is here. Tick this to replace it; the current one is kept as .json.before-quill." + makeActive;
+                                byDefault = false;
+                                break;
+                        }
                         break;
                     case Extra.Look:
                         var missing = Personal.Fonts.Where(f => !Personal.FontInstalled(f.Name, f.File)).Select(f => Path.GetFileNameWithoutExtension(f.File)).ToList();
@@ -846,6 +876,12 @@ namespace Quill.Setup
             {
                 Try("vimrc", personal.WriteVimrc);
                 done.Add($"Your {Personal.VimrcName} is in place.");
+            }
+            if (extras.Contains(Extra.Profiles))
+            {
+                Try("Formatting profiles", personal.WriteProfiles);
+                string active = Personal.ActiveProfile;
+                done.Add(ProfilesTitle(lower: false) + (Personal.ProfileFiles.Count == 1 ? " is" : " are") + " in place" + (active != null ? $"; {active} is the active profile." : "."));
             }
         }
 

@@ -10,7 +10,7 @@
       resources, so the exe is the whole installer.
     - Release builds copy the exe to artifacts\Quill-Setup.exe.
     - Release builds also run tools\collect-personal.ps1, which gathers this machine's personal extras (VsVim,
-      the vimrc, SSMS 21+ settings and their fonts) into artifacts\personal; Setup offers them under "Also set
+      the vimrc, SSMS 21+ settings and their fonts, Quill formatting profiles) into artifacts\personal; Setup offers them under "Also set
       up". Nothing personal is in git. Build with -p:QuillPersonal=false to leave them out.
   -->
   <PropertyGroup>

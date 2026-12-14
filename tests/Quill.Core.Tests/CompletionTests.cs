@@ -10,7 +10,7 @@ namespace Quill.Core.Tests
     public class CompletionTests
     {
         private static readonly CompletionSettings Settings = new CompletionSettings();
-        private static readonly CompletionEngine Engine = new CompletionEngine(Settings, new FormatProfile(), 170);
+        private static readonly CompletionEngine Engine = new CompletionEngine(Settings, TestProfiles.Ian(), 170);
 
         private const string ProcDefinition =
             "\r\n-- gets one customer\r\nCREATE PROCEDURE dbo.uspGetCustomer\r\n    @CustomerID int,\r\n    @Verbose bit = 0\r\nAS\r\nBEGIN\r\n    SELECT * FROM Sales.Customer WHERE CustomerID = @CustomerID;\r\nEND\r\n";
@@ -256,7 +256,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void On_ReverseOffPutsEarlierTableFirst()
         {
-            var engine = new CompletionEngine(new CompletionSettings { ReverseJoinCondition = false }, new FormatProfile(), 170);
+            var engine = new CompletionEngine(new CompletionSettings { ReverseJoinCondition = false }, TestProfiles.Ian(), 170);
             string text = "select * from Sales.SalesOrderHeader as soh join Sales.Customer as c on ";
             var list = engine.Complete(text, text.Length, Md);
             Assert.Equal("soh.CustomerID = c.CustomerID", list.Items[0].InsertText);
@@ -517,7 +517,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void Star_TrailingCommaProfileAndSpaces()
         {
-            var profile = new FormatProfile();
+            var profile = TestProfiles.Ian();
             profile.Lists.CommaBeforeItem = false;
             profile.Text.UseTabs = false;
             var engine = new CompletionEngine(Settings, profile, 170);
@@ -529,7 +529,7 @@ namespace Quill.Core.Tests
         }
 
         private static readonly CompletionEngine Formatting =
-            new CompletionEngine(Settings, new FormatProfile(), 170, new FormattingSettings());
+            new CompletionEngine(Settings, TestProfiles.Ian(), 170, new FormattingSettings());
 
         private static (string text, int caret) ExpandFormatted(string textWithCaret)
         {
