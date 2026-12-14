@@ -243,6 +243,12 @@ namespace Quill.Core.Settings
         /// </summary>
         public bool OpenQueryOnConnect { get; set; } = true;
 
+        /// <summary>
+        /// With <see cref="OpenQueryOnConnect"/>: also expand the server's Databases folder in Object Explorer and
+        /// select the database the window opened on.
+        /// </summary>
+        public bool OpenQuerySelectsDatabase { get; set; } = true;
+
         /// <summary>Server and database pairs for <see cref="OpenQueryOnConnect"/>.</summary>
         public List<OpenQueryRule> OpenQueryRules { get; set; } = new List<OpenQueryRule>();
     }

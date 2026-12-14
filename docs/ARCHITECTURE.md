@@ -192,6 +192,9 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     `ScriptFactory.CreateNewBlankScript`, one per matching rule (`Core/Analysis/OpenQueryRules`, server
     matching as for environment rules). Roots already there when Quill starts count only during SSMS's
     first 90 seconds, so a connection made at startup still opens its window.
+    `objectExplorer.openQuerySelectsDatabase` first selects the database in the tree with the
+    `IObjectExplorerService` FindNode and SynchronizeTree (Synchronize's own path, which expands the
+    Databases folder), then folds the database node again.
 - `QueryWindowMetadata` is the one place that decides a window's connection and database (USE before
   the caret, the live database, the caption, the connect dialog's database).
 - Installed by copying the extension folder into each SSMS's `Common7\IDE\Extensions`: either

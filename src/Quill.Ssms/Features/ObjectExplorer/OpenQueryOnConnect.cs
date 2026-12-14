@@ -106,8 +106,11 @@ namespace Quill.Ssms.Features.ObjectExplorer
             string server = SsmsConnection.Prop(connection, "ServerName") as string;
             if (string.IsNullOrEmpty(server)) return;
 
-            var databases = OpenQueryRules.DatabasesFor(QuillHost.Engine.Settings, server);
+            var settings = QuillHost.Engine.Settings;
+            var databases = OpenQueryRules.DatabasesFor(settings, server);
             if (databases.Count == 0) return;
+            // First, as it brings Object Explorer forward: the query window opened next takes the focus back.
+            if (settings.ObjectExplorer.OpenQuerySelectsDatabase) SelectDatabase(node.TreeView, urn, databases[0]);
             foreach (var database in databases)
             {
                 try
@@ -129,6 +132,43 @@ namespace Quill.Ssms.Features.ObjectExplorer
                 {
                     Log.Error($"Open query on connect ({server}.{database})", ex);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Expands the server's Databases folder and selects the database, so the tree shows which database the
+        /// window is on: Object Explorer's own FindNode and SynchronizeTree (what Synchronize uses), then the
+        /// database node is folded again (SynchronizeTree expands the node it selects).
+        /// </summary>
+        private static void SelectDatabase(TreeView tree, string serverUrn, string database)
+        {
+            try
+            {
+                var type = AppDomain.CurrentDomain.GetAssemblies()
+                    .FirstOrDefault(a => a.GetName().Name == "SqlWorkbench.Interfaces")
+                    ?.GetType("Microsoft.SqlServer.Management.UI.VSIntegration.ObjectExplorer.IObjectExplorerService");
+                var service = type != null ? QuillHost.Services?.Get<object>(type) : null;
+                var find = type?.GetMethod("FindNode");
+                var sync = type?.GetMethod("SynchronizeTree");
+                if (service == null || find == null || sync == null)
+                {
+                    QuillHost.LogOnce("open-on-connect-sync", "Open query on connect: no Object Explorer service to select the database with");
+                    return;
+                }
+                var node = find.Invoke(service, new object[] { serverUrn + "/Database[@Name='" + database.Replace("'", "''") + "']" });
+                if (node == null)
+                {
+                    Log.Write($"Open query on connect: no database {database} in Object Explorer under {serverUrn}");
+                    return;
+                }
+                sync.Invoke(service, new[] { node });
+                var selected = tree?.SelectedNode;
+                if (selected != null && selected.IsExpanded && string.Equals(selected.Text, database, StringComparison.OrdinalIgnoreCase))
+                    selected.Collapse();
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Open query on connect (select {database} in Object Explorer)", ex);
             }
         }
 
