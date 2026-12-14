@@ -97,7 +97,7 @@ namespace Quill.Core.Tests
                 texts.Add(g.Label);
                 texts.Add(g.Description);
             }
-            Assert.DoesNotContain(texts, t => t != null && (t.Contains('—') || t.Contains('–')));
+            Assert.DoesNotContain(texts, t => t != null && (t.Contains('\u2014') || t.Contains('\u2013')));
         }
 
         // ---------------------------------------------------------------- saving keeps the file
