@@ -191,5 +191,30 @@ namespace Quill.Core.Tests
             Assert.Null(ExecutionText.FirstError("Commands completed successfully.\n"));
             Assert.Null(ExecutionText.FirstError(null));
         }
+
+        [Theory]
+        [InlineData("exec('delete from dbo.Account')", "DELETE without WHERE on dbo.Account in dynamic SQL (line 1)")]
+        [InlineData("execute ('update dbo.Account ' + 'set Name = ''x''')", "UPDATE without WHERE on dbo.Account in dynamic SQL (line 1)")]
+        [InlineData("exec sp_executesql N'truncate table dbo.Account'", "TRUNCATE TABLE dbo.Account in dynamic SQL (line 1)")]
+        [InlineData("exec sys.sp_executesql @stmt = N'drop table dbo.Account', @params = N''", "DROP dbo.Account in dynamic SQL (line 1)")]
+        [InlineData("select 1\nexec('exec(''delete from dbo.Account'')')", "DELETE without WHERE on dbo.Account in dynamic SQL (line 2)")]
+        public void DynamicSqlLiteralsAreChecked(string sql, string description)
+        {
+            var w = Engine.FindDestructiveStatements(sql);
+            Assert.Single(w);
+            Assert.Equal(description, w[0].Description);
+        }
+
+        [Theory]
+        [InlineData("exec('delete from dbo.Account where Id = 1')")]
+        [InlineData("exec('delete from #t')")]
+        [InlineData("exec(@sql)")]
+        [InlineData("exec('delete from ' + @table)")]
+        [InlineData("exec sp_executesql @sql")]
+        [InlineData("-- nowarn\nexec('delete from dbo.Account')\n-- endnowarn")]
+        public void DynamicSqlWithoutDangerOrNotLiteralIsQuiet(string sql)
+        {
+            Assert.Empty(Engine.FindDestructiveStatements(sql));
+        }
     }
 }

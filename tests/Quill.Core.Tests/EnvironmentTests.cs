@@ -30,6 +30,28 @@ namespace Quill.Core.Tests
             Assert.Equal(EnvironmentDefinition.NotSpecified, Resolve(s, "", ""));
         }
 
+        [Theory]
+        [InlineData("prod-sql01", "prod-sql01,1433", true)]
+        [InlineData("prod-sql01,1433", "prod-sql01", true)]
+        [InlineData("prod-sql01,1433", "prod-sql01,2433", false)]
+        [InlineData("prod-sql01", "prod-sql01.corp.local", true)]
+        [InlineData("prod-sql01.corp.local", "PROD-SQL01", true)]
+        [InlineData("prod-sql01.corp.local", "tcp:prod-sql01.corp.local,1433", true)]
+        [InlineData("prod-sql01.corp.local", "prod-sql01.other.local", false)]
+        [InlineData("prod-sql01", "prod-sql01\\MAIN", false)]
+        [InlineData("prod-sql01\\MAIN", "prod-sql01.corp.local\\main,1433", true)]
+        [InlineData("10.0.0.5", "10.0.0.5,1433", true)]
+        [InlineData("10.0.0.5", "10", false)]
+        [InlineData("10", "10.0.0.5", false)]
+        [InlineData("prod-*", "tcp:prod-sql01.corp.local,1433", true)]
+        [InlineData("prod-sql0?", "prod-sql01.corp.local,1433", true)]
+        [InlineData("*.corp.local", "prod-sql01,1433", false)]
+        public void Server_SameServerWrittenAnotherWay(string rule, string server, bool production)
+        {
+            var s = Settings((rule, "*", "Production"));
+            Assert.Equal(production ? "Production" : EnvironmentDefinition.NotSpecified, Resolve(s, server, "Shop"));
+        }
+
         [Fact]
         public void NotSpecified_HasNoColor_AndWarns()
         {

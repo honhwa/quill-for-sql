@@ -41,7 +41,9 @@ namespace Quill.Core.Analysis
             _version = sqlVersion;
         }
 
-        public IReadOnlyList<ExecutionWarning> Analyze(string sql)
+        public IReadOnlyList<ExecutionWarning> Analyze(string sql) => Analyze(sql, 0);
+
+        private IReadOnlyList<ExecutionWarning> Analyze(string sql, int depth)
         {
             var warnings = new List<ExecutionWarning>();
             var lines = new LineIndex(sql);
@@ -70,6 +72,30 @@ namespace Quill.Core.Analysis
                         Description = Describe(kind, target, line),
                     });
                 }
+                // EXEC ('...') and sp_executesql N'...' with SQL written out as literals: what the string runs.
+                if (depth < 2)
+                {
+                    foreach (var (node, inner) in visitor.Dynamic)
+                    {
+                        if (TagRegions.Inside(nowarn, node.FirstTokenIndex)) continue;
+                        int start = seg.Start + batch.Tokens[node.FirstTokenIndex].Offset;
+                        var last = batch.Tokens[node.LastTokenIndex];
+                        int end = seg.Start + last.Offset + last.Text.Length;
+                        int line = lines.Position(start).line;
+                        foreach (var w in Analyze(inner, depth + 1))
+                        {
+                            warnings.Add(new ExecutionWarning
+                            {
+                                Kind = w.Kind,
+                                Offset = start,
+                                Length = end - start,
+                                Line = line,
+                                Target = w.Target,
+                                Description = Describe(w.Kind, w.Target, line).Replace(" (line ", " in dynamic SQL (line "),
+                            });
+                        }
+                    }
+                }
             }
             return warnings;
         }
@@ -89,6 +115,27 @@ namespace Quill.Core.Analysis
         private sealed class Visitor : TSqlFragmentVisitor
         {
             public readonly List<(DestructiveKind, TSqlFragment, string)> Found = new List<(DestructiveKind, TSqlFragment, string)>();
+            /// <summary>EXEC statements whose SQL is all string literals, with that SQL.</summary>
+            public readonly List<(TSqlFragment, string)> Dynamic = new List<(TSqlFragment, string)>();
+
+            public override void ExplicitVisit(ExecuteStatement node)
+            {
+                var entity = node.ExecuteSpecification?.ExecutableEntity;
+                string sql = null;
+                if (entity is ExecutableStringList list && list.Strings.Count > 0 && list.Strings.All(x => x is StringLiteral))
+                {
+                    sql = string.Concat(list.Strings.Cast<StringLiteral>().Select(x => x.Value));
+                }
+                else if (entity is ExecutableProcedureReference proc
+                    && string.Equals(proc.ProcedureReference?.ProcedureReference?.Name?.BaseIdentifier?.Value, "sp_executesql", StringComparison.OrdinalIgnoreCase)
+                    && proc.Parameters.Count > 0)
+                {
+                    var stmt = proc.Parameters.FirstOrDefault(x => string.Equals(x.Variable?.Name, "@stmt", StringComparison.OrdinalIgnoreCase)) ?? proc.Parameters[0];
+                    if (stmt.ParameterValue is StringLiteral literal) sql = literal.Value;
+                }
+                if (!string.IsNullOrWhiteSpace(sql)) Dynamic.Add((node, sql));
+                base.ExplicitVisit(node);
+            }
 
             // Bodies of routines are not executed when the CREATE/ALTER runs.
             public override void ExplicitVisit(CreateProcedureStatement node) { }

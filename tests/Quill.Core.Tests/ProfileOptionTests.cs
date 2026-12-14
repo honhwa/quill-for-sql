@@ -19,6 +19,23 @@ namespace Quill.Core.Tests
             return once;
         }
 
+        // ------------------------------------------------------------------ leading semicolon (";WITH")
+
+        [Theory]
+        [InlineData(";with x as (select 1 as a) select * from x", ";with x")]
+        [InlineData(";THROW 50000, 'x', 1", ";throw 50000")]
+        public void LeadingSemicolon_StaysOnTheStatement(string sql, string start)
+        {
+            Assert.StartsWith(start, Format(sql));
+        }
+
+        [Fact]
+        public void LeadingSemicolon_AfterAStatement()
+        {
+            string once = Format("select 1\n;with x as (select 1 as a) select * from x");
+            Assert.DoesNotContain("\n;\n", once.Replace("\r\n", "\n"));
+        }
+
         // ------------------------------------------------------------------ COMPUTE (SQL Server 2008 and older)
 
         [Fact]

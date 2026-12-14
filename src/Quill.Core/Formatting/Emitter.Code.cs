@@ -11,6 +11,19 @@ namespace Quill.Core.Formatting
     {
         // ------------------------------------------------------------------ statement lists
 
+        /// <summary>
+        /// A semicolon written right before a statement, on its line and not ending the previous statement
+        /// (";with x as (...)", the guard for WITH, THROW and MERGE).
+        /// </summary>
+        private bool LeadingSemicolon(TSqlStatement prev, TSqlStatement s)
+        {
+            if (_last < 0 || T[_last].TokenType != TSqlTokenType.Semicolon) return false;
+            if (prev != null && _last <= prev.LastTokenIndex) return false;
+            for (int k = _last + 1; k < s.FirstTokenIndex; k++)
+                if (T[k].TokenType != TSqlTokenType.WhiteSpace || T[k].Text.IndexOf('\n') >= 0) return false;
+            return true;
+        }
+
         private void EmitStatementList(IList<TSqlStatement> statements)
         {
             if (statements == null || statements.Count == 0) return;
@@ -30,6 +43,7 @@ namespace Quill.Core.Formatting
                 if (_last >= 0)
                 {
                     if (afterLabel) ForceSpace(); // a comment in between still forces its line break
+                    else if (LeadingSemicolon(prev, s)) NoSpace(); // ";WITH", ";THROW": the guard stays on the statement
                     else
                     {
                         Hard();

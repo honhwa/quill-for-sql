@@ -322,12 +322,16 @@ namespace Quill.Core.Completion
 
             private void AddVariables(int group)
             {
+                // Where a table name goes, a table variable takes an alias too ("@t.id" is not valid T-SQL).
+                bool alias = _c.Clause == Clause.TableName && _c.AliasOnCommit && S.Aliases.GenerateOnCommit;
                 foreach (var v in _c.Variables)
                 {
+                    bool table = v.Columns != null || string.Equals(v.DataType, "table", StringComparison.OrdinalIgnoreCase);
                     _items.Add(new CompletionItem
                     {
                         Label = v.Name,
-                        InsertText = v.Name,
+                        InsertText = v.Name + (alias && table ? AliasSuffix(v.Name.TrimStart('@'), TakenAliases()) : ""),
+                        FilterText = v.Name,
                         Kind = CompletionKind.Variable,
                         Group = group,
                         Description = v.Name + " " + (v.DataType ?? ""),
@@ -568,7 +572,11 @@ namespace Quill.Core.Completion
                         });
                     }
                     foreach (var v in _c.Variables.Where(v => v.Columns != null || string.Equals(v.DataType, "table", StringComparison.OrdinalIgnoreCase)))
-                        _items.Add(new CompletionItem { Label = v.Name, InsertText = v.Name, Kind = CompletionKind.Variable, Group = 1, Description = "table variable" });
+                    {
+                        // "@t.id" is not valid T-SQL: a table variable needs an alias to qualify its columns.
+                        string insert = v.Name + (_c.AliasOnCommit && S.Aliases.GenerateOnCommit ? AliasSuffix(v.Name.TrimStart('@'), TakenAliases()) : "");
+                        _items.Add(new CompletionItem { Label = v.Name, InsertText = insert, FilterText = v.Name, Kind = CompletionKind.Variable, Group = 1, Description = "table variable" });
+                    }
                 }
                 AddObjects(_c.Filter == ObjectFilter.None ? ObjectFilter.Rowsets : _c.Filter, 2, alias: _c.AliasOnCommit);
                 if (!_c.HasQualifier && _c.Filter == ObjectFilter.Rowsets && _c.WordIndex < 0) AddKeywords(new[] { "select" }, 9);

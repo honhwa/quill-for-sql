@@ -142,6 +142,18 @@ namespace Quill.Core.Tests
             Assert.Contains("Sales.Customer as c", Inserts(At("select * from Sales.Customer as x join c|")));
         }
 
+        [Theory]
+        [InlineData("declare @t table (id int); select * from @t|", "@t as t")]
+        [InlineData("declare @OrderLines table (id int); select * from Sales.Customer as c join @Ord|", "@OrderLines as ol")]
+        [InlineData("declare @t table (id int); delete from @t|", "@t")]
+        [InlineData("declare @t table (id int); insert into @t|", "@t")]
+        public void TableVariable_GetsAnAliasWhereOneFits(string text, string expected)
+        {
+            var inserts = Inserts(At(text));
+            Assert.Contains(expected, inserts);
+            if (!expected.Contains(" as ")) Assert.DoesNotContain(inserts, i => i.StartsWith(expected + " as", System.StringComparison.Ordinal));
+        }
+
         [Fact]
         public void From_AliasesInOtherStatementsAreFree()
         {
