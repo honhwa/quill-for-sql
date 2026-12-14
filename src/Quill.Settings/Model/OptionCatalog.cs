@@ -266,41 +266,61 @@ namespace Quill.Settings.Model
                 if (!pages.Any(pg => pg.Properties.Contains(p.Name)))
                     pages.Add(new SettingsText.Page(JsonBinder.CamelCase(p.Name), SettingsText.Humanize(p.Name), null, p.Name));
 
+            // Nested groups with a page of their own ("Completion.Aliases") are left out of their parent's page.
+            var ownPage = new HashSet<string>(pages.SelectMany(pg => pg.Properties).Where(n => n.Contains('.')));
             foreach (var page in pages)
             {
-                var members = page.Properties.Select(n => props.FirstOrDefault(p => p.Name == n)).Where(p => p != null && placed.Add(p.Name)).ToList();
+                var members = page.Properties.Select(n => Chain(n)).Where(c => c != null && placed.Add(Path(c))).ToList();
                 if (members.Count == 0) continue;
                 var section = new OptionGroup(root, null, page.Label, page.Key) { Description = page.Description };
                 root.Groups.Add(section);
                 bool first = true;
-                foreach (var p in members)
+                foreach (var chain in members)
                 {
+                    var p = chain[chain.Length - 1];
                     if (IsGroupType(p.PropertyType))
                     {
                         if (first)
                         {
                             // The page's main class: its options sit right under the page title.
                             section.Description = section.Description ?? docs.Property(p);
-                            Walk(section, new[] { p }, docs, all, formatter: false);
+                            Walk(section, chain, docs, all, formatter: false, skip: ownPage);
                         }
                         else
                         {
                             var child = new OptionGroup(section, p, SettingsText.GroupLabel(p)) { Description = SettingsText.GroupDescription(p) ?? docs.Property(p) };
                             section.Groups.Add(child);
-                            Walk(child, new[] { p }, docs, all, formatter: false);
+                            Walk(child, chain, docs, all, formatter: false, skip: ownPage);
                         }
                     }
                     else
                     {
-                        AddOption(section, new[] { p }, docs, all, formatter: false);
+                        AddOption(section, chain, docs, all, formatter: false);
                     }
                     first = false;
                 }
             }
             return new OptionCatalog(typeof(QuillSettings), root, all);
+
+            // "Completion.Aliases" -> [QuillSettings.Completion, CompletionSettings.Aliases]; null when a name is unknown.
+            PropertyInfo[] Chain(string dotted)
+            {
+                var chain = new List<PropertyInfo>();
+                var type = typeof(QuillSettings);
+                foreach (var name in dotted.Split('.'))
+                {
+                    var p = Properties(type).FirstOrDefault(x => x.Name == name);
+                    if (p == null) return null;
+                    chain.Add(p);
+                    type = p.PropertyType;
+                }
+                return chain.ToArray();
+            }
         }
 
-        private static void Walk(OptionGroup group, PropertyInfo[] chain, IDocSource docs, List<OptionDef> all, bool formatter)
+        private static string Path(PropertyInfo[] chain) => string.Join(".", chain.Select(p => p.Name));
+
+        private static void Walk(OptionGroup group, PropertyInfo[] chain, IDocSource docs, List<OptionDef> all, bool formatter, ISet<string> skip = null)
         {
             var type = chain[chain.Length - 1].PropertyType;
             // Plain options first, then the nested groups, so a group's own settings sit under its header.
@@ -309,11 +329,12 @@ namespace Quill.Settings.Model
                 AddOption(group, chain.Concat(new[] { p }).ToArray(), docs, all, formatter);
             foreach (var p in props.Where(p => IsGroupType(p.PropertyType)))
             {
+                if (skip != null && skip.Contains(Path(chain.Concat(new[] { p }).ToArray()))) continue;
                 var child = formatter
                     ? new OptionGroup(group, p, OptionText.GroupLabel(group, p)) { Description = OptionText.GroupDescription(p) ?? docs.Property(p) }
                     : new OptionGroup(group, p, SettingsText.GroupLabel(p)) { Description = SettingsText.GroupDescription(p) ?? docs.Property(p) };
                 group.Groups.Add(child);
-                Walk(child, chain.Concat(new[] { p }).ToArray(), docs, all, formatter);
+                Walk(child, chain.Concat(new[] { p }).ToArray(), docs, all, formatter, skip);
             }
         }
 

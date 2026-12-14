@@ -30,11 +30,16 @@ namespace Quill.Settings.Model
             public string[] Properties { get; }
         }
 
-        /// <summary>The pages of settings.json in the order the window lists them. Formatting is the formatter page's "When to format" part.</summary>
+        /// <summary>
+        /// The pages of settings.json in the order the window lists them. Formatting is the formatter page's "When to
+        /// format" part. A page lists top-level properties, or a nested group as "Parent.Child", which then leaves
+        /// its parent's page.
+        /// </summary>
         public static readonly Page[] Pages =
         {
             new Page("whenToFormat", "When to format", "When Quill formats, and how it reads your SQL. The layout itself is the profile's, below.", "Formatting"),
-            new Page("completion", "Code completion", "The completion list, parameter info and aliases.", "Completion"),
+            new Page("completion", "Code completion", "The completion list and parameter info.", "Completion"),
+            new Page("aliases", "Aliases", "The alias Quill adds after a table or view you pick from the list, and fixed aliases for the tables you name.", "Completion.Aliases"),
             new Page("environments", "Environments", "Name your servers' environments and color their query windows, so production never looks like a sandbox.", "Environments", "EnvironmentRules", "TabColors"),
             new Page("executionWarnings", "Execution warnings", "Ask before running a DELETE or UPDATE without WHERE, a DROP or a TRUNCATE, on the environments set to warn.", "ExecutionWarnings"),
             new Page("notifications", "Notifications", "Tell you when a long query finishes, and remind you of open transactions.", "Notifications"),
@@ -219,7 +224,7 @@ namespace Quill.Settings.Model
             ["AliasSettings.GenerateOnCommit"] = "Picking a table or view adds an alias after it: dbo.Plant p.",
             ["AliasSettings.UseAsKeyword"] = "dbo.Plant AS p, not dbo.Plant p.",
             ["AliasSettings.IgnoredPrefixes"] = "Skipped when building an alias (tblPlant gets p). Separate them with commas.",
-            ["AliasSettings.Rules"] = "Always use this alias for these names. * and ? are wildcards.",
+            ["AliasSettings.Rules"] = "Always use this alias for a table or view. Give its name (Order_Notes) or a schema and name (Sales.Order); * and ? are wildcards (tbl_*). An exact name wins over a wildcard; among wildcards the highest row wins.",
 
             ["QuillSettings.Environments"] = "Each environment's color, and which statements ask before they run there. (Not specified) is for servers no rule names.",
             ["QuillSettings.EnvironmentRules"] = "The first rule that matches a query window's server and database picks its environment. * and ? are wildcards.",

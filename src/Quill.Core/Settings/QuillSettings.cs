@@ -110,7 +110,10 @@ namespace Quill.Core.Settings
         public bool UseAsKeyword { get; set; } = true;
         /// <summary>Prefixes ignored when building an alias (tblCustomer -> c).</summary>
         public List<string> IgnoredPrefixes { get; set; } = new List<string> { "tbl", "vw", "v", "fn", "fnc", "prc", "usp", "sp", "tmp" };
-        /// <summary>Custom rules: a name mask (* and ? wildcards) and the alias to use.</summary>
+        /// <summary>
+        /// Fixed aliases: a name mask ("Order_Notes", "Sales.tbl_*"; * and ? wildcards) and the alias to use. Exact
+        /// names win over wildcards, then the first match in the list (see AliasGenerator.FromRules).
+        /// </summary>
         public List<AliasRule> Rules { get; set; } = new List<AliasRule>();
     }
 

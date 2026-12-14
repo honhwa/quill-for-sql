@@ -137,8 +137,9 @@ namespace Quill.Ssms.Features.ObjectExplorer
 
         /// <summary>
         /// Expands the server's Databases folder and selects the database, so the tree shows which database the
-        /// window is on: Object Explorer's own FindNode and SynchronizeTree (what Synchronize uses), then the
-        /// database node is folded again (SynchronizeTree expands the node it selects).
+        /// window is on: Object Explorer's own FindNode and SynchronizeTree (what Synchronize uses). SynchronizeTree
+        /// also expands the node it selects, later, once the folder has loaded; <see cref="KeepFolded"/> folds the
+        /// database again when that happens.
         /// </summary>
         private static void SelectDatabase(TreeView tree, string serverUrn, string database)
         {
@@ -161,15 +162,59 @@ namespace Quill.Ssms.Features.ObjectExplorer
                     Log.Write($"Open query on connect: no database {database} in Object Explorer under {serverUrn}");
                     return;
                 }
+                if (tree != null) KeepFolded(tree, database);
                 sync.Invoke(service, new[] { node });
-                var selected = tree?.SelectedNode;
-                if (selected != null && selected.IsExpanded && string.Equals(selected.Text, database, StringComparison.OrdinalIgnoreCase))
-                    selected.Collapse();
             }
             catch (Exception ex)
             {
                 Log.Error($"Open query on connect (select {database} in Object Explorer)", ex);
             }
+        }
+
+        /// <summary>
+        /// Folds the database node the first time it expands in the next 20 seconds (SynchronizeTree's doing; the
+        /// folder loads in the background, so it comes after SynchronizeTree returns). Once only: a later expand is
+        /// yours.
+        /// </summary>
+        private static void KeepFolded(TreeView tree, string database)
+        {
+            Timer expiry = null;
+            TreeViewEventHandler onExpand = null;
+            void Stop()
+            {
+                tree.AfterExpand -= onExpand;
+                expiry?.Stop();
+                expiry?.Dispose();
+                expiry = null;
+            }
+            onExpand = (s, e) =>
+            {
+                try
+                {
+                    var n = e.Node;
+                    if (n?.Parent == null || !string.Equals(n.Text, database, StringComparison.OrdinalIgnoreCase)) return;
+                    Stop();
+                    tree.BeginInvoke(new Action(() =>
+                    {
+                        try
+                        {
+                            if (n.TreeView != null && n.IsExpanded) n.Collapse();
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Error("Open query on connect (fold the database)", ex);
+                        }
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Open query on connect (fold the database)", ex);
+                }
+            };
+            tree.AfterExpand += onExpand;
+            expiry = new Timer { Interval = 20000 };
+            expiry.Tick += (s, e) => Stop();
+            expiry.Start();
         }
 
         /// <summary>A copy of the node's connection: ObjectExplorer's internal Utils.GetUIConnectionWithDatabaseForNode.</summary>

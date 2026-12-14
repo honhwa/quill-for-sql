@@ -446,7 +446,7 @@ namespace Quill.Core.Completion
                         insert += "()";
                     }
                     if (alias && S.Aliases.GenerateOnCommit && o.Kind != DbObjectKind.Procedure && o.Kind != DbObjectKind.ScalarFunction)
-                        insert += AliasSuffix(o.Name, taken);
+                        insert += AliasSuffix(o.Name, taken, o.Schema);
                     _items.Add(new CompletionItem
                     {
                         Label = showSchema && !string.Equals(o.Schema, db.DefaultSchema, StringComparison.OrdinalIgnoreCase) ? o.Schema + "." + o.Name : o.Name,
@@ -471,9 +471,9 @@ namespace Quill.Core.Completion
                 }
             }
 
-            private string AliasSuffix(string objectName, HashSet<string> taken)
+            private string AliasSuffix(string objectName, HashSet<string> taken, string schema = null)
             {
-                var a = AliasGenerator.Generate(objectName.TrimStart('#'), S.Aliases, taken);
+                var a = AliasGenerator.Generate(objectName.TrimStart('#'), S.Aliases, taken, schema);
                 return (S.Aliases.UseAsKeyword ? " " + _e.Kw("as") + " " : " ") + a;
             }
 
@@ -637,7 +637,7 @@ namespace Quill.Core.Completion
             {
                 bool showSchema = S.IncludeDefaultSchema || !string.Equals(other.Schema, db.DefaultSchema, StringComparison.OrdinalIgnoreCase) || db.IsAmbiguous(other.Name);
                 string name = (showSchema ? _e.Id(other.Schema) + "." : "") + _e.Id(other.Name);
-                string alias = AliasGenerator.Generate(other.Name, S.Aliases, taken);
+                string alias = AliasGenerator.Generate(other.Name, S.Aliases, taken, other.Schema);
                 string srcRef = _e.Id(src.RefName);
                 var parts = pairs.Select(p =>
                 {

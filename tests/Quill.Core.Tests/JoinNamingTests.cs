@@ -180,7 +180,7 @@ namespace Quill.Core.Tests
         public void Join_GuidChildIsOfferedOnItsGuid()
         {
             var joins = Joins(At("select * from [Order] as o join |"));
-            Assert.Contains("OrderNote as on1 on on1.OrderId = o.OrderId", joins); // "on" is reserved
+            Assert.Contains("OrderNote as [on] on [on].OrderId = o.OrderId", joins); // "on" is reserved
             Assert.Contains("OrderLine as ol on ol.OrderId = o.Id", joins);
         }
 

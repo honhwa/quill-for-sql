@@ -178,9 +178,9 @@ namespace Quill.Settings.Ui
                 var nav = new SectionItem(section.Path, section.Label, header, false);
                 _nav.Add(nav);
                 AddGroup(section, section.Path, () => _settings, nav, null);
-                if (section.Path == "completion")
+                if (section.Path == "aliases" || (section.Path == "completion" && !_settingsCatalog.Sections.Any(x => x.Path == "aliases")))
                 {
-                    // Snippets come right after completion.
+                    // Snippets come right after completion and its aliases.
                     _nav.Add(new SectionItem(SnippetsPage, "Snippets", null, false));
                     _snippetLink = new LinkRow(SnippetsPage, "Show them");
                     _rows.Add(_snippetLink);

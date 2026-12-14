@@ -151,6 +151,40 @@ namespace Quill.Core.Tests
             Assert.Contains("tblCustomerNote as cn", Inserts(list2));
         }
 
+        [Theory]
+        [InlineData("Order_Notes", null, "ono")]          // a plain name
+        [InlineData("<Order_Notes>", null, "ono")]        // SQL Complete's form
+        [InlineData("[dbo].[Order_Notes]", "dbo", "ono")]
+        [InlineData("<Sales>.<Order_*>", "Sales", "ono")]
+        [InlineData("<Sales>.<Order_*>", "dbo", null)]   // another schema
+        [InlineData("Sales.Order_Notes", null, null)]     // schema unknown counts as dbo
+        [InlineData("dbo.Order_Notes", null, "ono")]
+        [InlineData("order_notes", "x", "ono")]           // any case, any schema
+        [InlineData("Order_No?es", null, "ono")]
+        [InlineData("Order_Note", null, null)]
+        public void Alias_RuleMasks(string mask, string schema, string expected)
+        {
+            var rules = new List<AliasRule> { new AliasRule { Mask = mask, Alias = "ono" } };
+            Assert.Equal(expected, AliasGenerator.FromRules("Order_Notes", schema, rules));
+        }
+
+        [Fact]
+        public void Alias_ExactNameBeatsAnEarlierWildcard()
+        {
+            var rules = new List<AliasRule> { new AliasRule { Mask = "Order_*", Alias = "o" }, new AliasRule { Mask = "Order_Notes", Alias = "ono" } };
+            Assert.Equal("ono", AliasGenerator.FromRules("Order_Notes", null, rules));
+            Assert.Equal("o", AliasGenerator.FromRules("Order_Lines", null, rules));
+        }
+
+        [Fact]
+        public void Alias_RuleIsUsedInCompletionAndJoins()
+        {
+            var settings = new CompletionSettings();
+            settings.Aliases.Rules.Add(new AliasRule { Mask = "Customer", Alias = "cust" });
+            Assert.Equal("cust", AliasGenerator.Generate("Customer", settings.Aliases, null, "dbo"));
+            Assert.Equal("cust1", AliasGenerator.Generate("Customer", settings.Aliases, new[] { "cust" }, "dbo"));
+        }
+
         [Fact]
         public void Alias_Rules()
         {
@@ -160,8 +194,8 @@ namespace Quill.Core.Tests
             Assert.Equal("co", AliasGenerator.Generate("vCustomerOrders", s, null));
             Assert.Equal("v", AliasGenerator.Generate("Vendor", s, null));
             Assert.Equal("c1", AliasGenerator.Generate("Customer", s, new[] { "c" }));
-            // Initials that spell a reserved word take a number; a rule's own alias is kept, bracketed.
-            Assert.Equal("on1", AliasGenerator.Generate("Order_Number", s, null));
+            // A reserved word is bracketed, generated or from a rule.
+            Assert.Equal("[on]", AliasGenerator.Generate("Order_Number", s, null));
             Assert.Equal("[on]", AliasGenerator.Generate("Order_Number", new AliasSettings { Rules = { new AliasRule { Mask = "Order_*", Alias = "on" } } }, null));
             Assert.Equal("pc", AliasGenerator.Generate("ProductCategory", new AliasSettings { Rules = { new AliasRule { Mask = "Product*", Alias = "pc" } } }, null));
         }
