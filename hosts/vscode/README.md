@@ -46,7 +46,8 @@ you finish them with a space, Enter, `(`, `)` or `,` (`formatWordsWhileTyping`, 
 | Format Document | Shift+Alt+F | Formats every batch that parses. |
 | Format Selection | Ctrl+K Ctrl+F | Formats the whole statements the selection touches; a selection that is exactly one piece of a statement (a subquery, a UNION member, a CTE body, a CASE expression, a WHERE clause) formats just that piece. |
 | Quill: Format Current Statement | Ctrl+K Ctrl+J | Formats the innermost statement at the caret. Also in the editor context menu. |
-| Quill: Open Settings | | Opens `settings.json`, creating it with defaults if needed. |
+| Quill: Settings... | | Windows: opens Quill Settings, a window for every setting with a live preview of the formatter on the selection or the file (`QuillSettings.exe`, bundled; `quill.settingsAppPath` overrides). |
+| Quill: Open Settings (settings.json) | | Opens `settings.json`, creating it with defaults if needed. |
 | Quill: Open Active Formatting Profile | | Opens `profiles/<active>.json`, or settings.json if the active profile is the built-in one. |
 | Quill: Reload Settings | | Reloads settings and the profile now. |
 | Quill: Show Log | | The server log (also: click an error in the status bar). |

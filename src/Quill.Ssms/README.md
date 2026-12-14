@@ -52,7 +52,8 @@ T-SQL formatting inside SQL Server Management Studio, driven by `Quill.Core`. On
 | Format Document (`Edit.FormatDocument`) | Tools > Quill, SQL editor context menu > Quill | Ctrl+K, Ctrl+D |
 | Format Selection (`Edit.FormatSelection`) | Tools > Quill, SQL editor context menu > Quill | Ctrl+K, Ctrl+F |
 | Format Current Statement (`Quill.FormatCurrentStatement`) | Tools > Quill, context menu | Ctrl+K, Ctrl+J |
-| Open Settings (`Quill.OpenSettings`) | Tools > Quill | - |
+| Settings... (`Quill.Settings`) - Quill Settings, a window for every setting, with a live preview of the formatter on the selection or the query | Tools > Quill | - |
+| Open Settings File (`Quill.OpenSettings`) - `settings.json` in the editor | Tools > Quill | - |
 | Open Active Profile (`Quill.OpenActiveProfile`) - creates `profiles\<active>.json` from the built-in profile if it does not exist | Tools > Quill | - |
 | Reload Settings (`Quill.ReloadSettings`) | Tools > Quill | - |
 
