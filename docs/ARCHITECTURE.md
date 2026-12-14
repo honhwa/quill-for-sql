@@ -84,17 +84,23 @@ A range is widened to whole statements, unless it is exactly one unit inside a s
   (`b = 1 or c = 2` out of `a = 1 and b = 1 or c = 2`), nor does the left part of a chain of the same
   operator (`A union all B` out of `A union all B union all C`, `x and y` out of `x and y and z`);
 - a single whole line (vim's `==`) only counts as a unit when it is a query, subquery, CASE expression
-  or CTE by itself; any other line (`from ...`, `where ...`, one column) still formats its statement;
-- the range touches one statement otherwise: the innermost statement containing it is formatted (so `==`
-  on a line inside a procedure formats just that SELECT, indented for its context);
-- the range spans several statements: each statement it touches is formatted;
+  or CTE by itself;
+- any other range inside statements (`==` on `from ...`, a UNION member with the `union all` after it):
+  only the lines it touches are formatted. Their code, from the first token on those lines to the last,
+  is cut out of the formatted batch (`FormatLines`), so each line reads as it would after Format
+  Document and the lines around it stay as they were; skipped when a token runs past those lines or a
+  comment in them would not come out the same;
+- lines that are exactly whole statements (at any depth, so statements inside a procedure too) format
+  those statements, as does a range in a statement written on one line;
+- no selection (Format Current Statement): the innermost statement at the caret;
 - `gg=G` selects everything, which is the same as Format Document.
 
 The batch is always formatted as a whole and only the target statements (or the unit) are spliced
 back, so a statement formatted with `==` comes out exactly as Format Document would produce it. A unit's
 text is taken from the formatted batch the same way; its lines after the first keep their indentation
 relative to the unit's first line, measured from the column the unit starts at, so it stays where it
-was. `formatting.rangeMode: "WholeStatements"` turns units off (every range formats whole statements).
+was. `formatting.rangeMode: "WholeStatements"` turns units and lines off (every range formats whole
+statements).
 
 ## Settings
 
