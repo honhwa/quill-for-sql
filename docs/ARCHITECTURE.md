@@ -189,9 +189,13 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     SSMS 21+ with the VS installer's `VSIXInstaller.exe /quiet /instanceIds:<id>`;
   - the vimrc VsVim reads (first of `.vsvimrc`, `_vsvimrc`, `vsvimrc`, `.vimrc`, `_vimrc`, `vimrc`),
     written to the profile; a different one already there is kept as `*.before-quill`;
-  - SSMS 17-style shortcuts: Setup writes the SSMS folder to `%APPDATA%\Quill\ssms-shortcuts-pending.txt`
+  - Vim keys and SSMS 17 shortcuts: Setup writes the SSMS folder to `%APPDATA%\Quill\ssms-shortcuts-pending.txt`
     and Quill (`Features/SsmsShortcuts.cs`) changes those commands' bindings through DTE on the next
-    start, so every other shortcut stays (importing a .vssettings would replace them all);
+    start, so every other shortcut stays (importing a .vssettings would replace them all). VsVim only
+    clears the Global and Text Editor scopes, so the "SQL Query Editor" Ctrl keys (E, D, T, R, U) and the
+    other keys ViEmu had in 17 are freed for it; Alt+R, Alt+D and Ctrl+Shift+N take over. The unnamed
+    database list command cannot be rebound through DTE, so it goes through an export, edit and import of
+    the keyboard settings;
   - the look (`environment.visualExperience.*`, `environment.fontsAndColors.*`) and the other options
     of the newest SSMS 21+ `settings.json`, merged key by key into each ticked SSMS 21+ per-user
     `settings.json` (first saved as `settings.json.before-quill`); per-user fonts those settings name

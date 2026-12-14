@@ -267,7 +267,7 @@ namespace Quill.Setup
             }
             if (Personal.VsVimFile != null) Add(Extra.VsVim, $"VsVim {Personal.VsVimVersion} (Vim keys) in SSMS 21 and later", true);
             if (Personal.VimrcFile != null) Add(Extra.Vimrc, "Your " + Personal.VimrcName, false);
-            Add(Extra.Shortcuts, "SSMS 17 shortcuts in SSMS 21 and later", true);
+            Add(Extra.Shortcuts, "Vim keys and SSMS 17 shortcuts in SSMS 21 and later", true);
             if (Personal.SsmsSettings(look: true).Count > 0) Add(Extra.Look, "Your SSMS look", true);
             if (Personal.SsmsSettings(look: false).Count > 0) Add(Extra.Options, "Your other SSMS options", true);
         }
@@ -309,8 +309,9 @@ namespace Quill.Setup
                         }
                         break;
                     case Extra.Shortcuts:
-                        note = "Alt+R toggles the results pane, Ctrl+Shift+N opens a new query, and Ctrl+R goes to Vim's redo. "
-                            + "Quill sets them the next time SSMS starts; every other shortcut stays.";
+                        note = "The query editor's Ctrl keys go to Vim, as ViEmu had them in SSMS 17 (Ctrl+E, D, T, R, U, B, F, I, P, Y and more). "
+                            + "F5 or Alt+X executes, Alt+R toggles the results pane, Alt+D picks the database, Ctrl+Shift+N opens a new query; "
+                            + "Ctrl+C, V, N and Q stay with SSMS. Quill sets them the next time SSMS starts; every other shortcut stays.";
                         break;
                     case Extra.Look:
                         var missing = Personal.Fonts.Where(f => !Personal.FontInstalled(f.Name, f.File)).Select(f => Path.GetFileNameWithoutExtension(f.File)).ToList();
