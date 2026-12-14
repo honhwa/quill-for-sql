@@ -139,6 +139,11 @@ namespace Quill.Settings.Ui
         object NewRow(OptionDef table);
         /// <summary>A cell was edited (before the session hears of it).</summary>
         void CellChanged(OptionDef table, object row, ColumnDef column, object oldValue, object newValue);
+        /// <summary>
+        /// Values to offer while typing in a free-text cell (servers and databases), asked for each time the list
+        /// opens; null for a plain text box.
+        /// </summary>
+        Func<IReadOnlyList<Suggestion>> Autocomplete(OptionDef table, object row, ColumnDef column);
     }
 
     /// <summary>Puts a <see cref="TableEditor"/> in a row template: <c>&lt;ui:TableHost Row="{Binding}" /&gt;</c>.</summary>
@@ -343,6 +348,16 @@ namespace Quill.Settings.Ui
                         };
                         return combo;
                     }
+                    var offer = editable ? _policy?.Autocomplete(Def, item, c) : null;
+                    if (offer != null)
+                    {
+                        var field = new SuggestBox(offer);
+                        field.Box.Text = value as string ?? "";
+                        field.Box.ToolTip = c.Description;
+                        field.Box.Padding = CellPadding;
+                        field.Box.TextChanged += (s, e) => Set(field.Box.Text);
+                        return field;
+                    }
                     var box = new TextBox { Text = value as string ?? "", IsEnabled = editable, ToolTip = c.Description, Padding = CellPadding };
                     if (!editable) box.SetResourceReference(Control.ForegroundProperty, "Fg.Muted");
                     box.TextChanged += (s, e) => Set(box.Text);
@@ -359,7 +374,10 @@ namespace Quill.Settings.Ui
             Changed();
             Rebuild();
             // Start typing in the new row's first text cell.
-            var first = _grid.Children.OfType<TextBox>().LastOrDefault(t => Grid.GetRow(t) == _list.Count);
+            var first = _grid.Children.OfType<FrameworkElement>()
+                .Where(e => Grid.GetRow(e) == _list.Count)
+                .Select(e => e as TextBox ?? (e as SuggestBox)?.Box)
+                .FirstOrDefault(t => t != null);
             first?.Focus();
         }
 

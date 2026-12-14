@@ -142,7 +142,14 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   in VS Code (`settingsWindow.ts`; the VSIX bundles the app in `server/settings`, `quill.settingsAppPath`
   overrides). Both pass the editor's selection, or the whole query, as a temp file (`--sample`, deleted once
   read), plus `--page`, `--theme dark|light`, `--font`, `--font-size` and `--settings-dir`. One window at a
-  time: a second start hands its page and SQL to the open one (WM_COPYDATA) and exits.
+  time: a second start hands its page, SQL and connections to the open one (WM_COPYDATA) and exits.
+- Server and Database cells of the rule tables (environments, open query on connect) offer values as you type
+  (`Ui/SuggestBox.cs`, `Model/KnownServers.cs`), each labeled with where it came from: what SSMS is connected
+  to now (open query windows and Object Explorer's servers, passed as `--connections`, a temp file of
+  "server TAB database" lines deleted once read), the servers in SSMS's Connect dialog history (each
+  version's `UserSettings.xml` under %APPDATA%\Microsoft\SQL Server Management Studio; only its Instance and
+  Database elements are read, never the user name or password), and the servers and databases other rules
+  name. Databases follow the row's server ("." / "(local)" / "localhost" / this machine count as one).
 - Pages come from Quill.Core's models by reflection (`Model/OptionCatalog.cs`): every `FormatProfile` option
   and every `QuillSettings` section, so a new setting shows up without UI work. Labels and descriptions:
   Quill.Core's XML doc comments (`GenerateDocumentationFile`, embedded in the exe), overridden or filled in by

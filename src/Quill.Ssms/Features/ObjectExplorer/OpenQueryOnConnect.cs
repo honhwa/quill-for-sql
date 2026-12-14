@@ -83,6 +83,32 @@ namespace Quill.Ssms.Features.ObjectExplorer
             }
         }
 
+        /// <summary>The servers Object Explorer is connected to (its database-engine root nodes), for the settings window.</summary>
+        internal static List<string> ConnectedServers()
+        {
+            var servers = new List<string>();
+            foreach (var tree in DarkTreeFeature.FindTrees())
+            {
+                if (tree.IsDisposed) continue;
+                foreach (TreeNode node in tree.Nodes)
+                {
+                    try
+                    {
+                        var info = SsmsConnection.Prop(SsmsConnection.Prop(node, "ContainedItem"), "Context");
+                        string urn = SsmsConnection.Prop(info, "Context") as string ?? "";
+                        if (!urn.StartsWith("Server", StringComparison.Ordinal)) continue;
+                        string server = SsmsConnection.Prop(SsmsConnection.Prop(info, "Connection"), "ServerName") as string;
+                        if (!string.IsNullOrEmpty(server)) servers.Add(server);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Object Explorer servers for the settings window", ex);
+                    }
+                }
+            }
+            return servers;
+        }
+
         private static bool StartingUp()
         {
             try

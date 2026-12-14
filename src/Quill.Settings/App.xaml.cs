@@ -76,7 +76,7 @@ namespace Quill.Settings
         [DllImport("user32.dll")]
         private static extern bool IsIconic(IntPtr hWnd);
 
-        /// <summary>Brings the running window up and passes it --sample. False when there is no window to hand over to.</summary>
+        /// <summary>Brings the running window up and passes it --page, --sample and --connections. False when there is no window to hand over to.</summary>
         private static bool HandOver(AppOptions opts)
         {
             using (var self = Process.GetCurrentProcess())
@@ -89,9 +89,9 @@ namespace Quill.Settings
                         var hwnd = p.MainWindowHandle;
                         if (IsIconic(hwnd)) ShowWindow(hwnd, 9);
                         SetForegroundWindow(hwnd);
-                        if (!string.IsNullOrEmpty(opts.SamplePath) || !string.IsNullOrEmpty(opts.Page))
+                        if (!string.IsNullOrEmpty(opts.SamplePath) || !string.IsNullOrEmpty(opts.Page) || !string.IsNullOrEmpty(opts.ConnectionsPath))
                         {
-                            string message = (opts.Page ?? "") + "\n" + (opts.SamplePath ?? "");
+                            string message = (opts.Page ?? "") + "\n" + (opts.SamplePath ?? "") + "\n" + (opts.ConnectionsPath ?? "");
                             var text = Marshal.StringToHGlobalUni(message);
                             try
                             {
