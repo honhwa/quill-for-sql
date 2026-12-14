@@ -134,12 +134,12 @@ VS Code's own list settings (selection, commit characters, Tab/Enter) apply to t
 
 VSCodeVim's `=` operator runs Format Selection, and Quill widens a range to whole statements, so:
 
-- `==` formats the statement on the current line (inside a procedure: just that statement, indented
-  for its context), unless the line is a whole query by itself (say a one-line subquery), which is
-  formatted alone;
+- `==` formats just the current line, laid out and indented as Format Document would (a line that is
+  a whole statement formats that statement); a line that is a whole query by itself (say a one-line
+  subquery) is formatted alone where it stands;
 - `=` over lines that are exactly one piece of a statement (a UNION member, a subquery, a CTE body)
-  formats just that piece; otherwise `=ap`, `=G`, or `=` over a visual selection formats every statement
-  the lines touch;
+  formats just that piece; over other lines (`=ap`, `=G`, a visual selection) it formats just those
+  lines, or the statements when the lines are whole statements;
 - `gg=G` formats the whole document.
 
 A statement formatted this way comes out exactly as Format Document would produce it. This needs

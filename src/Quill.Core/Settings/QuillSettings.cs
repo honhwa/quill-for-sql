@@ -36,8 +36,8 @@ namespace Quill.Core.Settings
     {
         /// <summary>
         /// A selection that is exactly one unit inside a statement (a subquery, a UNION member, a CTE body, a CASE
-        /// expression, a clause, a select list) formats just that unit; anything else formats the whole statements
-        /// it touches (vim: == formats the statement under the cursor unless the line is a whole query on its own).
+        /// expression, a clause, a select list) formats just that unit; other selections format just the lines they
+        /// touch (vim: == formats the current line), or the statements when those lines are whole statements.
         /// </summary>
         Statement,
         /// <summary>Only re-indent the selected lines to where the formatter would put them (vim-like =).</summary>

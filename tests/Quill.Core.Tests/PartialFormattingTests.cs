@@ -236,20 +236,90 @@ namespace Quill.Core.Tests
         }
 
         [Theory]
-        [InlineData("from Customer as c")]
-        [InlineData("and c.Active = 1")]
-        [InlineData("select c.Id, c.Name")]
-        public void DoubleEqualsOnALineThatIsNotAUnitFormatsTheStatement(string line)
+        [InlineData("from Customer as c",
+            "select c.Id, c.Name\nfrom\n\tCustomer as c\nwhere c.Id in (\n    select o.CustomerId from Orders as o where o.Total > 100\n)\nand c.Active = 1\n")]
+        [InlineData("and c.Active = 1",
+            "select c.Id, c.Name\nfrom Customer as c\nwhere c.Id in (\n    select o.CustomerId from Orders as o where o.Total > 100\n)\n\tand c.Active = 1\n")]
+        [InlineData("select c.Id, c.Name",
+            "select\n\tc.Id\n\t,c.Name\nfrom Customer as c\nwhere c.Id in (\n    select o.CustomerId from Orders as o where o.Total > 100\n)\nand c.Active = 1\n")]
+        public void DoubleEqualsOnALineThatIsNotAUnitFormatsJustThatLine(string line, string expected)
         {
-            AssertFallsBack(Filter, e => Line(e, Filter, line));
-            Assert.Equal("Formatted 1 statement", Line(Engine, Filter, line).Message);
+            var r = Line(Engine, Filter, line);
+            Assert.Equal("Formatted the selection", r.Message);
+            Assert.Equal(expected, r.ApplyTo(Filter));
         }
 
         [Fact]
-        public void DoubleEqualsOnAClauseWithATrailingCommentFormatsTheStatement()
+        public void DoubleEqualsOnAClauseWithATrailingCommentFormatsJustThatLine()
         {
             var sql = "select c.Id\nfrom Customer as c\nwhere c.Id > 10 -- recent ones\n";
-            AssertFallsBack(sql, e => Line(e, sql, "where c.Id"));
+            Assert.Equal("select c.Id\nfrom Customer as c\nwhere\n\tc.Id > 10 -- recent ones\n", Line(Engine, sql, "where c.Id").ApplyTo(sql));
+        }
+
+        [Fact]
+        public void DoubleEqualsWithWholeStatementsFormatsTheStatement()
+        {
+            var r = Line(WholeStatements, Filter, "from Customer as c");
+            Assert.Equal("Formatted 1 statement", r.Message);
+            Assert.Equal(WholeStatements.FormatDocument(Filter).ApplyTo(Filter), r.ApplyTo(Filter));
+        }
+
+        // ---------------------------------------------------------------- selected lines
+
+        /// <summary>Formats the whole lines from the one holding <paramref name="from"/> to the one holding <paramref name="to"/>.</summary>
+        private static FormatResult Lines(QuillEngine engine, string sql, string from, string to)
+        {
+            int a = sql.IndexOf(from, StringComparison.Ordinal);
+            int b = sql.IndexOf(to, a, StringComparison.Ordinal);
+            Assert.True(a >= 0 && b >= 0, "lines not found");
+            int start = sql.LastIndexOf('\n', a) + 1;
+            int end = sql.IndexOf('\n', b) + 1;
+            return engine.FormatRange(sql, start, end - start);
+        }
+
+        [Fact]
+        public void UnionMemberWithTheUnionAllAfterItFormatsJustThoseLines()
+        {
+            var sql =
+                "select s.Id from Shipment as s\n" +
+                "where s.Id in (select sc.ShipmentId from ShipmentCharge as sc\n" +
+                "union all\n" +
+                "select t.ShipmentId from Toll as t)\n";
+            var r = Lines(Engine, sql, "where s.Id in", "union all");
+            Assert.Equal("Formatted the selection", r.Message);
+            Assert.Equal(
+                "select s.Id from Shipment as s\n" +
+                "where\n" +
+                "\ts.Id in\n" +
+                "\t(\n" +
+                "\t\tselect\n" +
+                "\t\t\tsc.ShipmentId\n" +
+                "\t\tfrom\n" +
+                "\t\t\tShipmentCharge as sc\n" +
+                "\t\tunion all\n" +
+                "select t.ShipmentId from Toll as t)\n", r.ApplyTo(sql));
+        }
+
+        [Fact]
+        public void LinesOutsideTheSelectionAreUntouched()
+        {
+            // The Freight member and the union all after it: only those lines change.
+            var r = Lines(Engine, View, "select 'Freight'", "union all");
+            var after = r.ApplyTo(View);
+            Assert.StartsWith(View.Substring(0, View.IndexOf("    select 'Freight'", StringComparison.Ordinal)), after);
+            Assert.EndsWith(View.Substring(View.IndexOf("    select 'Fuel'", StringComparison.Ordinal)), after);
+            Assert.Contains("\tunion all\n    select 'Fuel'", after);
+        }
+
+        [Fact]
+        public void SelectedLinesKeepTheirComments()
+        {
+            var sql = "select c.Id\nfrom Customer as c -- every customer\nwhere c.Id > 10 /* recent */ and c.Active = 1\norder by c.Id\n";
+            var after = Lines(Engine, sql, "from Customer", "where c.Id").ApplyTo(sql);
+            Assert.Contains("-- every customer", after);
+            Assert.Contains("/* recent */", after);
+            Assert.StartsWith("select c.Id\n", after);
+            Assert.EndsWith("order by c.Id\n", after);
         }
 
         // ---------------------------------------------------------------- fallbacks
@@ -268,6 +338,7 @@ namespace Quill.Core.Tests
         [InlineData("select c.Id from Customer as c where c.Id in (select o.CustomerId from Orders as o)\n", "elect o.CustomerId from Orders as o")]
         // A clause together with part of the next one.
         [InlineData("select c.Id from Customer as c where c.Id > 10 order by c.Id\n", "where c.Id > 10 order")]
+        // The line it touches is the whole statement, so the statement is formatted as before.
         public void SelectionThatIsNotAUnitFormatsTheStatement(string sql, string selection)
         {
             AssertFallsBack(sql, e => Select(e, sql, selection));

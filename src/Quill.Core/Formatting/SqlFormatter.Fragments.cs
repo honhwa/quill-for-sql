@@ -18,7 +18,8 @@ namespace Quill.Core.Formatting
     /// reads exactly as Format Document would lay it out, and it passed the same token check). Its lines after
     /// the first keep their indentation relative to its first line, measured from the column the unit starts
     /// at, so it stays where it was. A single whole line (vim's ==) only counts when it is a query, subquery,
-    /// CASE expression or CTE by itself; any other line keeps formatting its statement.
+    /// CASE expression or CTE by itself. Any other selection inside statements formats just the lines it
+    /// touches (<see cref="FormatLines"/>).
     /// </summary>
     internal sealed partial class SqlFormatter
     {
@@ -61,6 +62,101 @@ namespace Quill.Core.Formatting
                 r.Anchors.Add(new Anchor(segStart + tokens[i].Offset, rel + lineShift(rel), tokens[i].Text.Length));
             }
             return r;
+        }
+
+        /// <summary>
+        /// Statement mode, a selection that is not one unit: the lines it touches, formatted, and nothing else.
+        /// Their code is cut out of the formatted batch (Format Document's layout, which passed the token check),
+        /// from the first code token on those lines to the last; the first line is re-indented when it starts a
+        /// line in both texts. Null (format whole statements) when the lines are exactly whole statements, when
+        /// a token crosses their edge (a string or comment running on), or when the comments in the span would
+        /// not come out the same.
+        /// </summary>
+        private Replacement FormatLines(ParsedBatch batch, int segStart, int s, int e, BatchOutput output)
+        {
+            if (_s.RangeMode == RangeFormatMode.WholeStatements) return null;
+            var text = batch.Text;
+            var tokens = batch.Tokens;
+            int lineStart = SqlScript.LineStart(text, s);
+            int lineEnd = SqlScript.LineEnd(text, e);
+            if (!CodeTokens(tokens, lineStart, lineEnd, out int first, out int last)) return null;
+            if (CoversWholeStatements(batch.Statements, tokens, first, last)) return null;
+            if (!output.Offsets.TryGetValue(first, out int outStart) || !output.Offsets.TryGetValue(last, out int outLast)) return null;
+
+            int outEnd = outLast + tokens[last].Text.Length;
+            int origStart = tokens[first].Offset;
+            int origEnd = tokens[last].Offset + tokens[last].Text.Length;
+            int origLine = BackOverIndent(text, origStart);
+            int outLine = BackOverIndent(output.Text, outStart);
+            if (origLine >= 0 && outLine >= 0)
+            {
+                origStart = origLine;
+                outStart = outLine;
+            }
+            string formatted = output.Text.Substring(outStart, outEnd - outStart);
+            if (!SameComments(tokens, first, last, formatted)) return null;
+
+            var r = new Replacement(segStart + origStart, origEnd - origStart, formatted);
+            for (int i = first; i <= last; i++)
+            {
+                if (!output.Offsets.TryGetValue(i, out int o)) continue;
+                r.Anchors.Add(new Anchor(segStart + tokens[i].Offset, o - outStart, tokens[i].Text.Length));
+            }
+            return r;
+        }
+
+        /// <summary>
+        /// Tokens first..last start a statement and end one (at any depth: a top-level run, or statements inside
+        /// a block), so they are whole statements, which the statement path formats.
+        /// </summary>
+        private static bool CoversWholeStatements(IList<TSqlStatement> statements, IList<TSqlParserToken> tokens, int first, int last)
+        {
+            var edges = new StatementEdges(tokens, first, last);
+            foreach (var statement in statements) statement.Accept(edges);
+            return edges.Starts && edges.Ends;
+        }
+
+        private static int LastCodeOf(IList<TSqlParserToken> tokens, TSqlFragment fragment)
+        {
+            int i = fragment.LastTokenIndex;
+            if (i > fragment.FirstTokenIndex && tokens[i].TokenType == TSqlTokenType.Semicolon) i = PreviousCode(tokens, i);
+            return i;
+        }
+
+        /// <summary>Whether some statement (at any depth) starts at <c>first</c>, and some ends at <c>last</c>.</summary>
+        private sealed class StatementEdges : TSqlFragmentVisitor
+        {
+            private readonly IList<TSqlParserToken> _tokens;
+            private readonly int _first, _last;
+            public bool Starts, Ends;
+
+            public StatementEdges(IList<TSqlParserToken> tokens, int first, int last)
+            {
+                _tokens = tokens;
+                _first = first;
+                _last = last;
+            }
+
+            public override void Visit(TSqlStatement node)
+            {
+                if (node.FirstTokenIndex == _first) Starts = true;
+                if (node.LastTokenIndex == _last || LastCodeOf(_tokens, node) == _last) Ends = true;
+            }
+        }
+
+        /// <summary>The span's comments, in order, all appear in its formatted text (so none is lost or moved out).</summary>
+        private static bool SameComments(IList<TSqlParserToken> tokens, int first, int last, string formatted)
+        {
+            int at = 0;
+            for (int i = first; i <= last; i++)
+            {
+                var t = tokens[i];
+                if (t.TokenType != TSqlTokenType.SingleLineComment && t.TokenType != TSqlTokenType.MultilineComment) continue;
+                int found = formatted.IndexOf(t.Text.TrimEnd(), at, StringComparison.Ordinal);
+                if (found < 0) return false;
+                at = found + t.Text.TrimEnd().Length;
+            }
+            return true;
         }
 
         /// <summary>
@@ -108,7 +204,7 @@ namespace Quill.Core.Formatting
         /// <summary>
         /// True when tokens first..last are exactly one unit of the statement: a fragment of a kind worth
         /// formatting alone, or a whole select list. A single whole line (vim's ==) only counts when it is a
-        /// self-contained query, subquery, CASE expression or CTE; otherwise == keeps formatting the statement.
+        /// self-contained query, subquery, CASE expression or CTE; any other line is formatted by FormatLines.
         /// </summary>
         private static bool IsUnit(TSqlStatement statement, int first, int last, bool wholeLine)
         {

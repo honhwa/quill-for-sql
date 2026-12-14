@@ -196,6 +196,19 @@ namespace Quill.Core.Formatting
                     }
                 }
 
+                // Any other selection inside statements (vim's == on one line, lines ending in "union all", ...):
+                // format just the lines it touches.
+                if (!cursor)
+                {
+                    var part = FormatLines(batch, seg.Start, ls, le, output);
+                    if (part != null)
+                    {
+                        replacements.Add(part);
+                        fragments++;
+                        continue;
+                    }
+                }
+
                 bool whole = targets.Item1 == batch.Statements && targets.Item2 == 0 && targets.Item3 == batch.Statements.Count - 1
                     && ls <= FirstTokenOffset(batch) && le >= LastTokenEnd(batch);
                 if (whole)
