@@ -1195,7 +1195,42 @@ namespace Quill.Core.Completion
             string body = ToAlter(definition, alterWord, _version);
             if (body == null) return null;
             body = NormalizeNewlines(body, DocEol(c.Text));
-            return new ExpansionEdit { Start = alter.Start, Length = c.Caret - alter.Start, NewText = body, Caret = alter.Start + body.Length };
+            // The caret stays where it was: right after the object's name.
+            int nameEnd = NameEndInAlter(body, _version);
+            return new ExpansionEdit { Start = alter.Start, Length = c.Caret - alter.Start, NewText = body, Caret = alter.Start + (nameEnd >= 0 ? nameEnd : body.Length) };
+        }
+
+        /// <summary>
+        /// Where the object's name ends in an "ALTER kind [schema.]name ..." definition, or -1 when the
+        /// text does not start that way.
+        /// </summary>
+        internal static int NameEndInAlter(string body, int version)
+        {
+            var tokens = Parsing.SqlScript.Lex(body, version);
+            int i = NextSolid(tokens, 0);
+            if (i < 0 || !string.Equals(tokens[i].Text, "ALTER", StringComparison.OrdinalIgnoreCase)) return -1;
+            i = NextSolid(tokens, i + 1); // PROCEDURE, FUNCTION, VIEW, TRIGGER
+            if (i < 0) return -1;
+            i = NextSolid(tokens, i + 1);
+            int end = -1;
+            while (i >= 0 && (tokens[i].TokenType == TSqlTokenType.Identifier || tokens[i].TokenType == TSqlTokenType.QuotedIdentifier))
+            {
+                end = tokens[i].Offset + tokens[i].Text.Length;
+                int dot = NextSolid(tokens, i + 1);
+                if (dot < 0 || tokens[dot].TokenType != TSqlTokenType.Dot) break;
+                i = NextSolid(tokens, dot + 1);
+            }
+            return end;
+        }
+
+        private static int NextSolid(IList<TSqlParserToken> tokens, int from)
+        {
+            for (int i = from; i < tokens.Count; i++)
+            {
+                var t = tokens[i].TokenType;
+                if (t != TSqlTokenType.WhiteSpace && t != TSqlTokenType.SingleLineComment && t != TSqlTokenType.MultilineComment) return i;
+            }
+            return -1;
         }
 
         private static bool IsLineBreakBetween(string text, int from, int to)

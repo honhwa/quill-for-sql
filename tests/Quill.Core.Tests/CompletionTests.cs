@@ -502,6 +502,24 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
+        public void Alter_CaretStaysAfterTheName()
+        {
+            string text = "use Shop\ngo\nalter proc uspGetCustomer\n";
+            var edit = Engine.TryExpand(text, text.Length - 1, Md);
+            string result = text.Substring(0, edit.Start) + edit.NewText + text.Substring(edit.Start + edit.Length);
+            Assert.Equal("use Shop\ngo\n-- gets one customer\nalter PROCEDURE dbo.uspGetCustomer", result.Substring(0, edit.Caret));
+        }
+
+        [Theory]
+        [InlineData("ALTER VIEW [dbo] . [v] AS SELECT 1", "ALTER VIEW [dbo] . [v]")]
+        [InlineData("/* c */ ALTER FUNCTION f() RETURNS int AS BEGIN RETURN 1 END", "/* c */ ALTER FUNCTION f")]
+        [InlineData("ALTER TRIGGER s.t ON s.x AFTER INSERT AS SELECT 1", "ALTER TRIGGER s.t")]
+        public void NameEndInAlter_FindsTheName(string body, string upToName)
+        {
+            Assert.Equal(upToName.Length, CompletionEngine.NameEndInAlter(body, 170));
+        }
+
+        [Fact]
         public void Alter_WithoutSchemaAndAfterOtherStatements()
         {
             string result = Expand("use Shop\ngo\nalter proc uspGetCustomer|\n");

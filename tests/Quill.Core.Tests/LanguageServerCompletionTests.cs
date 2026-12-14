@@ -463,7 +463,8 @@ namespace Quill.Core.Tests
             string after = Apply(text, result.Edit);
             Assert.StartsWith("alter PROCEDURE dbo.uspGetCustomer", after);
             Assert.Contains("WHERE CustomerID = @CustomerID;", after);
-            Assert.Equal(after.Length, new LineIndex(after).ToOffset(result.Caret));
+            // The caret stays right after the name, where it was.
+            Assert.Equal("alter PROCEDURE dbo.uspGetCustomer".Length, new LineIndex(after).ToOffset(result.Caret));
         }
 
         [Fact]
