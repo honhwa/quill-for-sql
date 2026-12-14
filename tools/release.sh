@@ -105,7 +105,9 @@ notes=$(mktemp)
         echo "First release."
     fi
 } > "$notes"
-gh release create "v$version" "$setup" --title "Quill $version" --notes-file "$notes" --verify-tag "${draft[@]}"
+# The tag must already be on GitHub, or gh would make one from main (older gh has no --verify-tag).
+git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null || die "tag v$version is not on origin"
+gh release create "v$version" "$setup" --title "Quill $version" --notes-file "$notes" "${draft[@]}"
 rm -f "$notes"
 echo "== done: $(gh release view "v$version" --json url --jq .url)"
 echo "   personal build (not uploaded): $root/$personal_setup"

@@ -214,7 +214,7 @@ namespace Quill.Settings.Model
             ["CompletionSettings.Bracketing"] = "When an inserted name gets [brackets].",
             ["CompletionSettings.SortByRelevance"] = "Best matches first. Off: alphabetical.",
             ["CompletionSettings.CyclicNavigation"] = "Down on the last item goes to the first one.",
-            ["CompletionSettings.CamelCaseFiltering"] = "PN finds PlantName.",
+            ["CompletionSettings.CamelCaseFiltering"] = "Type the first letters of the words in a name: PN finds PlantName, ORN finds Order_ReferenceNumber. A word may give more than one letter (OrN also finds Order_Notes), but a name where each letter starts a word comes first.",
             ["CompletionSettings.CommitCharacters"] = "Characters that insert the selected item and are typed after it, for example ( or .",
             ["CompletionSettings.NewLineOnEnterAfterFullWord"] = "When you typed the whole name, Enter also starts a new line.",
             ["CompletionSettings.PreselectWhenInputExpected"] = "Select the first item before you type anything, so Tab inserts it.",

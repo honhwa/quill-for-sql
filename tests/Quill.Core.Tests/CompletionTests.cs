@@ -603,6 +603,22 @@ namespace Quill.Core.Tests
             Assert.Equal(-1, CompletionMatcher.Score("SalesOrderHeader", "xyz"));
         }
 
+        [Theory]
+        [InlineData("ORN")]
+        [InlineData("orn")]
+        public void Matcher_WordInitialsBeatAHumpThatContinuesAWord(string typed)
+        {
+            var items = new[]
+            {
+                new CompletionItem { Label = "Order_Notes" },            // Or + N
+                new CompletionItem { Label = "Order_ReferenceNumber" },  // O + R + N
+            };
+            var sorted = CompletionMatcher.FilterAndSort(items, typed, Settings);
+            Assert.Equal("Order_ReferenceNumber", sorted[0].Label);
+            Assert.Equal(0, CompletionMatcher.HumpCost("Order_ReferenceNumber", typed));
+            Assert.Equal(1, CompletionMatcher.HumpCost("Order_Notes", typed));
+        }
+
         [Fact]
         public void Matcher_PrefixBeatsCamelCase()
         {
