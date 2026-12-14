@@ -9,6 +9,9 @@
       package (artifacts\vscode\*.vsix, built with "npm run package" in hosts\vscode) are embedded as
       resources, so the exe is the whole installer.
     - Release builds copy the exe to artifacts\Quill-Setup.exe.
+    - Release builds also run tools\collect-personal.ps1, which gathers this machine's personal extras (VsVim,
+      the vimrc, SSMS 21+ settings and their fonts) into artifacts\personal; Setup offers them under "Also set
+      up". Nothing personal is in git. Build with -p:QuillPersonal=false to leave them out.
   -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -23,12 +26,14 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <QuillArtifactsDir>$(MSBuildThisFileDirectory)..\..\artifacts\</QuillArtifactsDir>
+    <QuillPersonal Condition="'$(QuillPersonal)' == ''">true</QuillPersonal>
   </PropertyGroup>
 
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Web.Extensions" />
     <EmbeddedResource Include="Quill.ico" LogicalName="Quill.ico" />
     <EmbeddedResource Include="QuillLogo.png" LogicalName="QuillLogo.png" />
     <!-- make-icon.py draws Quill.ico and QuillLogo.png (Python with Pillow). -->
@@ -48,6 +53,12 @@
     </AssemblyAttribute>
   </ItemGroup>
 
+  <Target Name="QuillCollectPersonal" BeforeTargets="QuillEmbedPayload" Condition="'$(Configuration)' == 'Release' And '$(OS)' == 'Windows_NT'">
+    <RemoveDir Condition="'$(QuillPersonal)' != 'true'" Directories="$(QuillArtifactsDir)personal" />
+    <Exec Condition="'$(QuillPersonal)' == 'true'" ContinueOnError="true"
+          Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\tools\collect-personal.ps1&quot; -Out &quot;$(QuillArtifactsDir)personal&quot; -Cache &quot;$(QuillArtifactsDir)vsvim&quot;" />
+  </Target>
+
   <!-- Items are added here, not at evaluation time, because the SSMS layout does not exist until Quill.Ssms has built. -->
   <Target Name="QuillEmbedPayload" AfterTargets="ResolveProjectReferences">
     <ItemGroup>
@@ -57,6 +68,8 @@
       <EmbeddedResource Include="@(_QuillSsmsFile)" LogicalName="Payload/ssms/%(Filename)%(Extension)" />
       <EmbeddedResource Include="@(_QuillSsms21File)" LogicalName="Payload/ssms21/%(Filename)%(Extension)" />
       <EmbeddedResource Include="@(_QuillVsix)" LogicalName="Payload/vscode/%(Filename)%(Extension)" />
+      <_QuillPersonal Include="$(QuillArtifactsDir)personal\**\*" />
+      <EmbeddedResource Include="@(_QuillPersonal)" LogicalName="Personal/%(RecursiveDir)%(Filename)%(Extension)" />
     </ItemGroup>
     <Error Condition="'@(_QuillSsmsFile)' == ''" Text="No SSMS extension layout in $(QuillArtifactsDir)ssms\Quill. Build src\Quill.Ssms first." />
     <Error Condition="'@(_QuillSsms21File)' == ''" Text="No SSMS 21+ extension layout in $(QuillArtifactsDir)ssms21\Quill. Build src\Quill.Ssms21 first." />

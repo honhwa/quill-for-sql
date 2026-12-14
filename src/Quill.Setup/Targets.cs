@@ -28,10 +28,60 @@ namespace Quill.Setup
         private static readonly Lazy<string> PayloadFingerprint = new Lazy<string>(() => Payload.SsmsFingerprint(false));
         private static readonly Lazy<string> PayloadFingerprint21 = new Lazy<string>(() => Payload.SsmsFingerprint(true));
 
-        public SsmsTarget(int major, string ide)
+        public SsmsTarget(int major, string ide, string instanceId = null)
         {
             Major = major;
             Ide = ide;
+            InstanceId = instanceId;
+        }
+
+        /// <summary>The Visual Studio installer's instance id (SSMS 21+), or null.</summary>
+        public string InstanceId { get; private set; }
+
+        /// <summary>
+        /// The per-user folder (%LocalAppData%\Microsoft\SSMS\22.0_&lt;instance id&gt;) holding settings.json and
+        /// per-user extensions; SSMS 21+ only. Null when it cannot be told; the folder may not exist yet when
+        /// SSMS was never started on this account.
+        /// </summary>
+        public string UserFolder
+        {
+            get
+            {
+                if (!NewShell) return null;
+                string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\SSMS");
+                if (InstanceId != null) return Path.Combine(root, $"{Major}.0_{InstanceId}");
+                if (!Directory.Exists(root)) return null;
+                var dirs = Directory.GetDirectories(root, Major + ".0_*");
+                if (dirs.Length != 1) return null;
+                InstanceId = Path.GetFileName(dirs[0]).Substring((Major + ".0_").Length);
+                return dirs[0];
+            }
+        }
+
+        /// <summary>The version of VsVim installed for this user in this SSMS, or null.</summary>
+        public string VsVimVersion
+        {
+            get
+            {
+                string folder = UserFolder;
+                if (folder == null) return null;
+                string extensions = Path.Combine(folder, "Extensions");
+                if (!Directory.Exists(extensions)) return null;
+                foreach (var manifest in Directory.GetFiles(extensions, "extension.vsixmanifest", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        var identity = XDocument.Load(manifest).Descendants().FirstOrDefault(e => e.Name.LocalName == "Identity");
+                        string id = (string)identity?.Attribute("Id") ?? "";
+                        if (id.StartsWith("VsVim", StringComparison.OrdinalIgnoreCase)) return (string)identity.Attribute("Version");
+                    }
+                    catch (Exception)
+                    {
+                        // Not a manifest we can read: not VsVim's.
+                    }
+                }
+                return null;
+            }
         }
 
         public int Major { get; }
@@ -101,7 +151,7 @@ namespace Quill.Setup
         public static List<SsmsTarget> FindAll()
         {
             var found = new List<SsmsTarget>();
-            void Add(int major, string ide)
+            void Add(int major, string ide, string instanceId = null)
             {
                 if (string.IsNullOrEmpty(ide) || major <= 0) return;
                 try
@@ -114,7 +164,7 @@ namespace Quill.Setup
                     return;
                 }
                 if (found.Any(t => string.Equals(t.Ide, ide, StringComparison.OrdinalIgnoreCase))) return;
-                found.Add(new SsmsTarget(major, ide));
+                found.Add(new SsmsTarget(major, ide, instanceId));
             }
 
             string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
@@ -127,8 +177,8 @@ namespace Quill.Setup
                 Add(n, Path.Combine(pf86, $@"Microsoft SQL Server Management Studio {n}\Common7\IDE"));
 
             // SSMS 21 and later register with the Visual Studio installer.
-            foreach (var (major, ide) in FromVswhere(Path.Combine(pf86, @"Microsoft Visual Studio\Installer\vswhere.exe")))
-                Add(major, ide);
+            foreach (var (major, ide, instanceId) in FromVswhere(Path.Combine(pf86, @"Microsoft Visual Studio\Installer\vswhere.exe")))
+                Add(major, ide, instanceId);
             try
             {
                 foreach (var root in Directory.GetDirectories(pf, "Microsoft SQL Server Management Studio *"))
@@ -147,9 +197,9 @@ namespace Quill.Setup
             return found.OrderBy(t => t.Major).ToList();
         }
 
-        private static IEnumerable<(int, string)> FromVswhere(string vswhere)
+        private static IEnumerable<(int, string, string)> FromVswhere(string vswhere)
         {
-            var result = new List<(int, string)>();
+            var result = new List<(int, string, string)>();
             if (!File.Exists(vswhere)) return result;
             try
             {
@@ -169,7 +219,8 @@ namespace Quill.Setup
                     int.TryParse(version.Split('.')[0], out int major);
                     string ide = productPath.Length > 0 ? Path.GetDirectoryName(productPath)
                         : installationPath.Length > 0 ? Path.Combine(installationPath, @"Common7\IDE") : null;
-                    result.Add((major, ide));
+                    string instanceId = (string)i.Element("instanceId");
+                    result.Add((major, ide, string.IsNullOrEmpty(instanceId) ? null : instanceId));
                 }
             }
             catch (Exception)

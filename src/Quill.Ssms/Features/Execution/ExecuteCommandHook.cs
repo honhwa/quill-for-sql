@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Quill.Ssms.CodeCompletion;
+using Quill.Ssms.Interop;
 
 namespace Quill.Ssms.Features.Execution
 {
@@ -52,7 +53,7 @@ namespace Quill.Ssms.Features.Execution
             _attempts++;
             try
             {
-                var dte = SsmsConnection.Dte() ?? QuillHost.Services?.Get<object>(typeof(SDTE));
+                var dte = Dte.Get();
                 if (dte == null)
                 {
                     Log.Write($"Execution monitor: DTE not available yet (attempt {_attempts})");
@@ -133,48 +134,6 @@ namespace Quill.Ssms.Features.Execution
             catch (Exception ex)
             {
                 Log.Error("Execution monitor: AfterExecute", ex);
-            }
-        }
-
-        /// <summary>Service type for SDTE (the DTE automation object), for <see cref="Interop.ServiceSource.Get{T}"/>.</summary>
-        [Guid("04A72314-32E9-48E2-9B87-A63603454F3E")]
-        private interface SDTE
-        {
-        }
-
-        /// <summary>Late-bound member access on DTE objects (IDispatch for COM objects, reflection otherwise).</summary>
-        private static class Late
-        {
-            public static object Get(object o, string name, params object[] args)
-            {
-                if (o == null) return null;
-                if (Marshal.IsComObject(o))
-                    return o.GetType().InvokeMember(name, BindingFlags.GetProperty, null, o, args);
-                foreach (var t in Types(o))
-                {
-                    var p = t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
-                    if (p != null) return p.GetValue(o, args.Length == 0 ? null : args);
-                }
-                return null;
-            }
-
-            public static object Call(object o, string name, params object[] args)
-            {
-                if (o == null) return null;
-                if (Marshal.IsComObject(o))
-                    return o.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, o, args);
-                foreach (var t in Types(o))
-                {
-                    var m = t.GetMethod(name, BindingFlags.Public | BindingFlags.Instance);
-                    if (m != null) return m.Invoke(o, args);
-                }
-                return null;
-            }
-
-            private static System.Collections.Generic.IEnumerable<Type> Types(object o)
-            {
-                yield return o.GetType();
-                foreach (var i in o.GetType().GetInterfaces()) yield return i;
             }
         }
     }

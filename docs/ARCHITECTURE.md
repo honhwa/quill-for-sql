@@ -182,6 +182,20 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
 - Waits for the affected SSMS to close (checked every second). Copies itself to `Program Files\Quill`
   and registers under `HKLM\...\Uninstall\Quill`, so Installed apps can run it with `/uninstall`;
   removes both when Quill is gone from everywhere. Log: `%APPDATA%\Quill\logs\setup.log`.
+- "Also set up": personal extras, each with its own box. The Release build runs
+  `tools/collect-personal.ps1`, which gathers them from the build machine into `artifacts\personal`
+  (never in git; `-p:QuillPersonal=false` leaves them out), and Setup offers whatever is there:
+  - VsVim (pinned version and SHA-256, cached in `artifacts\vsvim`), installed per user into each ticked
+    SSMS 21+ with the VS installer's `VSIXInstaller.exe /quiet /instanceIds:<id>`;
+  - the vimrc VsVim reads (first of `.vsvimrc`, `_vsvimrc`, `vsvimrc`, `.vimrc`, `_vimrc`, `vimrc`),
+    written to the profile; a different one already there is kept as `*.before-quill`;
+  - SSMS 17-style shortcuts: Setup writes the SSMS folder to `%APPDATA%\Quill\ssms-shortcuts-pending.txt`
+    and Quill (`Features/SsmsShortcuts.cs`) changes those commands' bindings through DTE on the next
+    start, so every other shortcut stays (importing a .vssettings would replace them all);
+  - the look (`environment.visualExperience.*`, `environment.fontsAndColors.*`) and the other options
+    of the newest SSMS 21+ `settings.json`, merged key by key into each ticked SSMS 21+ per-user
+    `settings.json` (first saved as `settings.json.before-quill`); per-user fonts those settings name
+    are carried and installed machine-wide when missing.
 - `Quill.ico` / `QuillLogo.png` are drawn by `make-icon.py`.
 
 ### VS Code / Azure Data Studio (hosts/vscode + src/Quill.LanguageServer)

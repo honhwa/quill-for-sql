@@ -38,6 +38,22 @@ namespace Quill.Setup
         private bool _busy;
         private HashSet<string> _running = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        private enum Extra { VsVim, Vimrc, Shortcuts, Look, Options }
+
+        /// <summary>One of the personal extras under "Also set up".</summary>
+        private sealed class ExtraRow
+        {
+            public Extra Kind;
+            public CheckBox Check;
+            public Label Note;
+            /// <summary>Applies to the SSMS 21+ versions ticked above.</summary>
+            public bool PerSsms;
+        }
+
+        private readonly List<ExtraRow> _extras = new List<ExtraRow>();
+        private Label _extrasTitle;
+        private FlowLayoutPanel _extrasPanel;
+
         private sealed class Row
         {
             public Target Target;
@@ -59,7 +75,7 @@ namespace Quill.Setup
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.White;
-            ClientSize = new Size(640, 560);
+            ClientSize = new Size(640, 830);
 
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty, Padding = Padding.Empty };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -179,6 +195,7 @@ namespace Quill.Setup
                 MaximumSize = new Size(580, 0),
                 Margin = new Padding(18, 0, 0, 8),
             };
+            BuildExtras();
             _warning = new Label { ForeColor = Warn, AutoSize = true, MaximumSize = new Size(590, 0), Margin = new Padding(0, 2, 0, 4), Visible = false };
             _progress = new ProgressBar { Style = ProgressBarStyle.Marquee, Height = 6, Dock = DockStyle.Top, Margin = new Padding(0, 4, 0, 4), Visible = false };
             _result = new Label { AutoSize = true, MaximumSize = new Size(590, 0), Margin = new Padding(0, 2, 0, 2), Visible = false };
@@ -197,20 +214,133 @@ namespace Quill.Setup
                 WordWrap = false,
             };
 
-            body.RowCount = 9;
+            body.RowCount = 11;
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            for (int i = 0; i < 7; i++) body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            for (int i = 0; i < 9; i++) body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.Controls.Add(intro, 0, 0);
             body.Controls.Add(_list, 0, 1);
             body.Controls.Add(_sqlComplete, 0, 2);
             body.Controls.Add(_sqlCompleteNote, 0, 3);
-            body.Controls.Add(_warning, 0, 4);
-            body.Controls.Add(_progress, 0, 5);
-            body.Controls.Add(_result, 0, 6);
-            body.Controls.Add(_toggleDetails, 0, 7);
-            body.Controls.Add(_details, 0, 8);
+            body.Controls.Add(_extrasTitle, 0, 4);
+            body.Controls.Add(_extrasPanel, 0, 5);
+            body.Controls.Add(_warning, 0, 6);
+            body.Controls.Add(_progress, 0, 7);
+            body.Controls.Add(_result, 0, 8);
+            body.Controls.Add(_toggleDetails, 0, 9);
+            body.Controls.Add(_details, 0, 10);
             return body;
+        }
+
+        /// <summary>The personal extras this Setup carries (tools\collect-personal.ps1), each with its own box.</summary>
+        private void BuildExtras()
+        {
+            string about = Personal.About;
+            _extrasTitle = new Label
+            {
+                Text = "Also set up" + (about != null ? " (" + char.ToLowerInvariant(about[0]) + about.Substring(1) + ")" : "") + ":",
+                Font = new Font("Segoe UI Semibold", 10F),
+                AutoSize = true,
+                Margin = new Padding(0, 6, 0, 2),
+            };
+            _extrasPanel = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoSize = true,
+                Dock = DockStyle.Top,
+                Margin = new Padding(0, 0, 0, 6),
+            };
+            void Add(Extra kind, string text, bool perSsms)
+            {
+                var row = new ExtraRow
+                {
+                    Kind = kind,
+                    PerSsms = perSsms,
+                    Check = new CheckBox { Text = text, AutoSize = true, Margin = new Padding(0, 4, 0, 0) },
+                    Note = new Label { AutoSize = true, ForeColor = Muted, MaximumSize = new Size(570, 0), Margin = new Padding(18, 0, 0, 2) },
+                };
+                row.Check.CheckedChanged += (s, e) => UpdateButtons();
+                _extras.Add(row);
+                _extrasPanel.Controls.Add(row.Check);
+                _extrasPanel.Controls.Add(row.Note);
+            }
+            if (Personal.VsVimFile != null) Add(Extra.VsVim, $"VsVim {Personal.VsVimVersion} (Vim keys) in SSMS 21 and later", true);
+            if (Personal.VimrcFile != null) Add(Extra.Vimrc, "Your " + Personal.VimrcName, false);
+            Add(Extra.Shortcuts, "SSMS 17 shortcuts in SSMS 21 and later", true);
+            if (Personal.SsmsSettings(look: true).Count > 0) Add(Extra.Look, "Your SSMS look", true);
+            if (Personal.SsmsSettings(look: false).Count > 0) Add(Extra.Options, "Your other SSMS options", true);
+        }
+
+        private void UpdateExtras(bool firstTime)
+        {
+            bool show = !_uninstallMode && _extras.Count > 0;
+            _extrasTitle.Visible = show;
+            _extrasPanel.Visible = show;
+            if (!show) return;
+            var found = _rows.Where(r => r.Ssms != null && r.Ssms.NewShell).Select(r => r.Ssms).ToList();
+            bool anyTicked = _rows.Any(r => r.Ssms != null && r.Ssms.NewShell && r.Check.Checked);
+            foreach (var x in _extras)
+            {
+                string note;
+                bool byDefault = true;
+                switch (x.Kind)
+                {
+                    case Extra.VsVim:
+                        note = found.Count == 0 ? "Needs SSMS 21 or later, which was not found."
+                            : string.Join("; ", found.Select(t => t.VsVimVersion != null ? $"SSMS {t.Major} has VsVim {t.VsVimVersion}" : $"Not in SSMS {t.Major} yet"))
+                              + ". VsVim reads your vimrc.";
+                        byDefault = found.Any(t => t.VsVimVersion == null);
+                        break;
+                    case Extra.Vimrc:
+                        switch (Personal.VimrcStateHere)
+                        {
+                            case VimrcState.Missing:
+                                note = "Not on this computer yet; it goes to " + Personal.VimrcTarget + ".";
+                                break;
+                            case VimrcState.Same:
+                                note = "Already the same here.";
+                                byDefault = false;
+                                break;
+                            default:
+                                note = $"A different {Personal.VimrcName} is here. Tick this to replace it; the current one is kept as {Personal.VimrcName}.before-quill.";
+                                byDefault = false;
+                                break;
+                        }
+                        break;
+                    case Extra.Shortcuts:
+                        note = "Alt+R toggles the results pane, Ctrl+Shift+N opens a new query, and Ctrl+R goes to Vim's redo. "
+                            + "Quill sets them the next time SSMS starts; every other shortcut stays.";
+                        break;
+                    case Extra.Look:
+                        var missing = Personal.Fonts.Where(f => !Personal.FontInstalled(f.Name, f.File)).Select(f => Path.GetFileNameWithoutExtension(f.File)).ToList();
+                        note = Personal.LookSummary + "." + (missing.Count > 0 ? " Installs the fonts this computer lacks: " + string.Join(", ", missing) + "." : "");
+                        break;
+                    default:
+                        note = OptionsSummary() + ". Paths in your profile follow this account.";
+                        break;
+                }
+                if (x.PerSsms && found.Count > 0 && !anyTicked) note += " Tick an SSMS 21 or later above to apply this.";
+                x.Note.Text = note;
+                x.Check.Enabled = !_busy && (!x.PerSsms || anyTicked);
+                if (firstTime) x.Check.Checked = byDefault && (!x.PerSsms || found.Count > 0);
+            }
+        }
+
+        private static string OptionsSummary()
+        {
+            var keys = Personal.SsmsSettings(look: false).Select(kv => kv.Key).ToList();
+            var areas = new List<string>();
+            void Area(string prefix, string label)
+            {
+                if (keys.Any(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) && !areas.Contains(label)) areas.Add(label);
+            }
+            Area("executionResults.", "query results");
+            Area("sqlServerObjectExplorer.", "scripting");
+            Area("connectionDialog.", "the connection dialog");
+            Area("languages.", "editor");
+            Area("environment.", "environment");
+            return $"{keys.Count} setting{(keys.Count == 1 ? "" : "s")}" + (areas.Count > 0 ? ": " + string.Join(", ", areas) : "");
         }
 
         private Control BuildFooter()
@@ -329,7 +459,11 @@ namespace Quill.Setup
                     Margin = new Padding(0, 6, 0, 0),
                     Checked = previous.TryGetValue(t.Location, out bool was) ? was : DefaultChecked(t),
                 };
-                row.Check.CheckedChanged += (s, e) => UpdateButtons();
+                row.Check.CheckedChanged += (s, e) =>
+                {
+                    UpdateExtras(firstTime: false);
+                    UpdateButtons();
+                };
                 row.Status = new Label
                 {
                     AutoSize = true,
@@ -349,6 +483,7 @@ namespace Quill.Setup
             _sqlComplete.Visible = anySqlComplete && !_uninstallMode;
             _sqlCompleteNote.Visible = _sqlComplete.Visible;
             UpdateStatuses();
+            UpdateExtras(firstTime);
             UpdateButtons();
         }
 
@@ -419,7 +554,8 @@ namespace Quill.Setup
             }
             else _warning.Visible = false;
 
-            bool any = Checked.Any();
+            bool anyExtra = CheckedExtras.Any();
+            bool any = Checked.Any() || anyExtra;
             bool anyRemovable = Checked.Any(r => r.Target.Quill != QuillState.NotInstalled
                 || (r.Ssms != null && r.Ssms.SqlComplete == SqlCompleteState.OffByQuill));
             _install.Enabled = !_busy && any && open.Count == 0;
@@ -428,7 +564,11 @@ namespace Quill.Setup
             _close.Enabled = !_busy;
             foreach (var r in _rows) r.Check.Enabled = !_busy;
             _sqlComplete.Enabled = !_busy;
+            if (_busy) foreach (var x in _extras) x.Check.Enabled = false;
         }
+
+        private IEnumerable<Extra> CheckedExtras =>
+            _uninstallMode ? Enumerable.Empty<Extra>() : _extras.Where(x => x.Check.Checked && x.Check.Enabled).Select(x => x.Kind);
 
         private void SetDetailsVisible(bool visible)
         {
@@ -441,8 +581,11 @@ namespace Quill.Setup
         private async Task RunAsync(bool install)
         {
             var rows = Checked.ToList();
-            if (rows.Count == 0) return;
+            var extras = install ? CheckedExtras.ToList() : new List<Extra>();
+            if (rows.Count == 0 && extras.Count == 0) return;
             bool switchSqlComplete = _sqlComplete.Visible && _sqlComplete.Checked;
+            var extrasDone = new List<string>();
+            var problems = new List<string>();
 
             _busy = true;
             UpdateButtons();
@@ -487,6 +630,8 @@ namespace Quill.Setup
                         }
                     }
 
+                    RunExtras(extras, rows.Select(r => r.Ssms).Where(t => t != null && t.NewShell).ToList(), extrasDone, problems);
+
                     foreach (var r in _rows) r.Target.Refresh();
                     if (_rows.Any(r => r.Target.Quill != QuillState.NotInstalled)) installer.Register();
                     else installer.Unregister();
@@ -505,10 +650,58 @@ namespace Quill.Setup
             }
 
             Detect(firstTime: false);
-            ShowResult(install, done, error);
+            ShowResult(install, done, error, extrasDone, problems);
         }
 
-        private void ShowResult(bool install, List<string> done, Exception error)
+        /// <summary>The ticked extras, each on its own: one that fails is reported and the others still run.</summary>
+        private void RunExtras(List<Extra> extras, List<SsmsTarget> ssms, List<string> done, List<string> problems)
+        {
+            if (extras.Count == 0) return;
+            var personal = new PersonalInstaller(Log);
+            void Try(string what, Action action)
+            {
+                try
+                {
+                    action();
+                }
+                catch (Exception ex)
+                {
+                    Log($"{what} failed: {ex}");
+                    problems.Add($"{what}: {ex.Message}");
+                }
+            }
+            string versions = Join(ssms.Select(t => "SSMS " + t.Major).ToList());
+            if (extras.Contains(Extra.VsVim))
+            {
+                foreach (var t in ssms) Try($"VsVim in SSMS {t.Major}", () => personal.InstallVsVim(t));
+                if (ssms.Count > 0) done.Add($"VsVim is installed in {versions}.");
+            }
+            if (extras.Contains(Extra.Shortcuts))
+            {
+                foreach (var t in ssms) Try($"Shortcuts for SSMS {t.Major}", () => personal.RequestShortcuts(t));
+                if (ssms.Count > 0) done.Add($"Quill sets your shortcuts the next time {versions} starts.");
+            }
+            bool look = extras.Contains(Extra.Look), options = extras.Contains(Extra.Options);
+            if (look || options)
+            {
+                var notStarted = new List<string>();
+                foreach (var t in ssms)
+                    Try($"Settings for SSMS {t.Major}", () => { if (!personal.ApplySsmsSettings(t, look, options)) notStarted.Add("SSMS " + t.Major); });
+                if (look && Personal.Fonts.Count > 0) Try("Fonts", personal.InstallFonts);
+                var applied = ssms.Select(t => "SSMS " + t.Major).Except(notStarted).ToList();
+                string what = look && options ? "Your look and options are" : look ? "Your look is" : "Your options are";
+                if (applied.Count > 0) done.Add($"{what} set in {Join(applied)}.");
+                if (notStarted.Count > 0)
+                    done.Add($"{Join(notStarted)} {(notStarted.Count == 1 ? "has" : "have")} not been started on this account yet: start it once, close it, and run Setup again for your look and options.");
+            }
+            if (extras.Contains(Extra.Vimrc))
+            {
+                Try("vimrc", personal.WriteVimrc);
+                done.Add($"Your {Personal.VimrcName} is in place.");
+            }
+        }
+
+        private void ShowResult(bool install, List<string> done, Exception error, List<string> extrasDone, List<string> problems)
         {
             if (error != null)
             {
@@ -520,13 +713,20 @@ namespace Quill.Setup
             }
             else if (install)
             {
-                _result.ForeColor = Good;
-                var lines = new List<string> { $"Done. Quill is installed in {Join(done)}." };
+                _result.ForeColor = problems.Count > 0 ? Warn : Good;
+                var lines = new List<string>();
+                lines.Add(done.Count > 0 ? $"Done. Quill is installed in {Join(done)}." : "Done.");
                 var ssms = done.Where(d => d.StartsWith("SSMS ", StringComparison.Ordinal)).ToList();
                 if (ssms.Count > 0)
                     lines.Add($"Start {Join(ssms)} and look for the Quill menu under Tools. The first start takes a little longer while SSMS rebuilds its caches.");
                 if (done.Any(d => !d.StartsWith("SSMS ", StringComparison.Ordinal)))
                     lines.Add("Reload any open VS Code or Azure Data Studio windows to start Quill there.");
+                lines.AddRange(extrasDone);
+                if (problems.Count > 0)
+                {
+                    lines.Add("Some extras did not work: " + string.Join("; ", problems) + " (details below).");
+                    SetDetailsVisible(true);
+                }
                 _result.Text = string.Join("\r\n", lines);
             }
             else

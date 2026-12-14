@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace Quill.Setup
 {
@@ -89,6 +90,38 @@ namespace Quill.Setup
                 sha.TransformFinalBlock(new byte[0], 0, 0);
                 return Convert.ToBase64String(sha.Hash);
             }
+        }
+
+        // ---------------------------------------------------------------- personal extras (tools\collect-personal.ps1)
+
+        private const string PersonalPrefix = "Personal/";
+
+        /// <summary>Paths under artifacts\personal that were embedded, with forward slashes ("fonts/x.ttf").</summary>
+        public static IReadOnlyList<string> PersonalFiles =>
+            Names.Where(n => n.StartsWith(PersonalPrefix, StringComparison.Ordinal))
+                .Select(n => n.Substring(PersonalPrefix.Length).Replace('\\', '/')).ToList();
+
+        public static byte[] ReadPersonal(string path)
+        {
+            string name = Names.FirstOrDefault(n => n.StartsWith(PersonalPrefix, StringComparison.Ordinal)
+                && string.Equals(n.Substring(PersonalPrefix.Length).Replace('\\', '/'), path, StringComparison.OrdinalIgnoreCase));
+            return name != null ? Read(name) : null;
+        }
+
+        public static string ReadPersonalText(string path)
+        {
+            var bytes = ReadPersonal(path);
+            return bytes == null ? null : new UTF8Encoding(false).GetString(bytes).TrimStart('\uFEFF');
+        }
+
+        /// <summary>Writes a personal file to a temp file and returns its path.</summary>
+        public static string ExtractPersonal(string path)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "QuillSetup");
+            Directory.CreateDirectory(dir);
+            string file = Path.Combine(dir, Path.GetFileName(path));
+            File.WriteAllBytes(file, ReadPersonal(path));
+            return file;
         }
 
         private static byte[] Read(string resource)
