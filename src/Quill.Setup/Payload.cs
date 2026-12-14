@@ -87,6 +87,13 @@ namespace Quill.Setup
                     if (bytes == null) return null;
                     sha.TransformBlock(bytes, 0, bytes.Length, null, 0);
                 }
+                // Also what changes without those two: the settings window and the package registration (auto-load).
+                // A copy from before they existed reads as another build, so it is offered an update.
+                foreach (var name in new[] { "QuillSettings.exe", "Quill.Ssms.pkgdef" })
+                {
+                    var bytes = read(name) ?? System.Text.Encoding.UTF8.GetBytes("missing:" + name);
+                    sha.TransformBlock(bytes, 0, bytes.Length, null, 0);
+                }
                 sha.TransformFinalBlock(new byte[0], 0, 0);
                 return Convert.ToBase64String(sha.Hash);
             }
