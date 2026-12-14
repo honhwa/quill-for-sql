@@ -65,10 +65,11 @@ namespace Quill.Ssms.CodeCompletion
             _shown = null;
         }
 
+        // The check waits for the timer: while a typed "*" is being inserted, the caret has not moved past it yet.
         private void OnChanged(object sender, EventArgs e)
         {
             Hide();
-            if (StarBeforeCaret()) _timer.Start();
+            _timer.Start();
         }
 
         private void OnLayoutChanged(object sender, TextViewLayoutChangedEventArgs e)
@@ -117,7 +118,7 @@ namespace Quill.Ssms.CodeCompletion
             if (line == null || line.VisibilityState != VisibilityState.FullyVisible) return;
             var bounds = line.GetCharacterBounds(new SnapshotPoint(caret.Snapshot, caret.Position - 1));
 
-            bool dark = IsDark(_view.Background);
+            bool dark = IsDark(_view);
             var box = new Border
             {
                 Background = new SolidColorBrush(dark ? Color.FromRgb(0x42, 0x42, 0x45) : Color.FromRgb(0xF6, 0xF6, 0xF6)),
@@ -143,8 +144,9 @@ namespace Quill.Ssms.CodeCompletion
             _shown = box;
         }
 
-        private static bool IsDark(Brush background) =>
-            background is SolidColorBrush b && (0.299 * b.Color.R + 0.587 * b.Color.G + 0.114 * b.Color.B) < 128;
+        /// <summary>True when the editor background is dark (SSMS's Dark theme, or dark editor colors).</summary>
+        internal static bool IsDark(ITextView view) =>
+            (view as IWpfTextView)?.Background is SolidColorBrush b && (0.299 * b.Color.R + 0.587 * b.Color.G + 0.114 * b.Color.B) < 128;
 
         private void OnClosed(object sender, EventArgs e)
         {

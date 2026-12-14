@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel.Composition;
 using System.Globalization;
 using System.Linq;
@@ -29,7 +30,7 @@ namespace Quill.Ssms.CodeCompletion
             if (elementType != UIElementType.Tooltip || !(itemToRender is QuillCompletion qc) || qc.Item.Object == null) return null;
             try
             {
-                return ObjectToolTip.Create(qc.Item.Object, qc.Item.Kind);
+                return ObjectToolTip.Create(qc.Item.Object, qc.Item.Kind, StarExpansionHint.IsDark(context?.TextView));
             }
             catch (Exception ex)
             {
@@ -47,63 +48,105 @@ namespace Quill.Ssms.CodeCompletion
         private static readonly Geometry KeyShape = Freeze(Geometry.Parse("M1,6 A2.6,2.6 0 1 1 6.2,6 A2.6,2.6 0 1 1 1,6 Z M6.2,6 H12 M9.6,6 V8.6 M11.4,6 V8"));
         private static readonly Geometry IndexShape = Freeze(Geometry.Parse("M1.5,1 H5 V4 H1.5 Z M3.2,4 V10.5 M3.2,6.5 H7.5 M3.2,10.5 H7.5 M7.5,5 H11 V8 H7.5 Z M7.5,9 H11 V12 H7.5 Z"));
 
-        public static UIElement Create(DbObject o, CompletionKind kind)
+        /// <summary>The colors of one theme. The tooltip's own text color cannot be trusted (it is gray), so all are set here.</summary>
+        private sealed class Palette
         {
-            // Colors are picked once the tooltip knows its own text color (light text = dark theme).
-            var typeBrush = new SolidColorBrush(Color.FromRgb(0x1A, 0x50, 0xB8));
-            var keyBrush = new SolidColorBrush(Color.FromRgb(0xB8, 0x86, 0x0B));
+            public Brush Text, Dim, Type, Key;
 
-            var root = new StackPanel { Margin = new Thickness(1, 1, 1, 2) };
-            root.Loaded += (s, e) =>
+            public static Palette For(bool dark) => dark
+                ? new Palette { Text = Solid(0xF1, 0xF1, 0xF1), Dim = Solid(0xA0, 0xA0, 0xA0), Type = Solid(0x56, 0x9C, 0xD6), Key = Solid(0xE2, 0xC0, 0x8D) }
+                : new Palette { Text = Solid(0x1E, 0x1E, 0x1E), Dim = Solid(0x6D, 0x6D, 0x6D), Type = Solid(0x1A, 0x50, 0xB8), Key = Solid(0xB8, 0x86, 0x0B) };
+
+            private static Brush Solid(byte r, byte g, byte b)
             {
-                if (!(TextElement.GetForeground(root) is SolidColorBrush fg)) return;
-                bool dark = (0.299 * fg.Color.R + 0.587 * fg.Color.G + 0.114 * fg.Color.B) > 128;
-                if (!dark) return;
-                typeBrush.Color = Color.FromRgb(0x56, 0x9C, 0xD6);
-                keyBrush.Color = Color.FromRgb(0xE2, 0xC0, 0x8D);
-            };
+                var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+                brush.Freeze();
+                return brush;
+            }
+        }
 
-            root.Children.Add(Header(o, kind));
+        public static UIElement Create(DbObject o, CompletionKind kind, bool dark)
+        {
+            var colors = Palette.For(dark);
+            var root = new StackPanel { Margin = new Thickness(1, 1, 1, 2) };
+            TextElement.SetForeground(root, colors.Text);
+            LiftWidthLimit(root);
+
+            root.Children.Add(Header(o, kind, colors));
 
             if (o.Parameters.Count > 0)
             {
                 var grid = NewGrid();
                 foreach (var p in o.Parameters)
-                    AddRow(grid, null, p.Name, p.DataType, p.IsOutput ? "output" : p.HasDefault ? "optional" : "", typeBrush);
+                    AddRow(grid, null, p.Name, p.DataType, p.IsOutput ? "output" : p.HasDefault ? "optional" : "", colors);
                 root.Children.Add(grid);
             }
             if (o.ReturnType != null)
-                root.Children.Add(Line(new Run("returns "), new Run(o.ReturnType) { Foreground = typeBrush }));
+                root.Children.Add(Line(new Run("returns "), new Run(o.ReturnType) { Foreground = colors.Type }));
 
             if (o.Columns.Count > 0)
             {
                 var grid = NewGrid();
                 foreach (var c in o.Columns.Take(MaxRows))
                 {
-                    var mark = c.IsPrimaryKey ? Icon(KeyShape, keyBrush, "primary key")
-                        : c.IsIndexed ? Icon(IndexShape, null, "in an index")
+                    var mark = c.IsPrimaryKey ? Icon(KeyShape, colors.Key, "primary key")
+                        : c.IsIndexed ? Icon(IndexShape, colors.Dim, "in an index")
                         : null;
                     string flags = c.IsIdentity ? "identity" : c.IsComputed ? "computed" : c.Nullable ? "" : "not null";
-                    AddRow(grid, mark, c.Name, c.DataType, flags, typeBrush);
+                    AddRow(grid, mark, c.Name, c.DataType, flags, colors);
                 }
                 root.Children.Add(grid);
                 if (o.Columns.Count > MaxRows)
-                    root.Children.Add(Line(new Run($"... {o.Columns.Count - MaxRows} more columns")));
+                    root.Children.Add(Line(new Run($"... {o.Columns.Count - MaxRows} more columns") { Foreground = colors.Dim }));
             }
 
             if (o.BaseObjectName != null)
-                root.Children.Add(Line(new Run("synonym for "), new Run(o.BaseObjectName) { FontWeight = FontWeights.SemiBold }));
+                root.Children.Add(Line(new Run("synonym for ") { Foreground = colors.Dim }, new Run(o.BaseObjectName) { FontWeight = FontWeights.SemiBold }));
 
             if (o.RowCount is long rows)
             {
-                var footer = Line(new Run("Est. row count: "), new Run(rows.ToString("N0", CultureInfo.CurrentCulture)) { FontWeight = FontWeights.Bold });
+                var footer = Line(new Run("Est. row count: ") { Foreground = colors.Dim }, new Run(rows.ToString("N0", CultureInfo.CurrentCulture)) { FontWeight = FontWeights.Bold });
                 footer.Margin = new Thickness(0, 4, 0, 0);
                 root.Children.Add(footer);
             }
             return root;
         }
 
-        private static UIElement Header(DbObject o, CompletionKind kind)
+        /// <summary>
+        /// The editor's tooltip container caps its width for wrapped text, which cut the last column off. While
+        /// this tooltip is shown the cap is lifted on its containers, and put back when it closes.
+        /// </summary>
+        private static void LiftWidthLimit(FrameworkElement root)
+        {
+            var lifted = new List<KeyValuePair<FrameworkElement, double>>();
+            root.Loaded += (s, e) =>
+            {
+                try
+                {
+                    DependencyObject node = root;
+                    for (int depth = 0; depth < 10 && node != null; depth++)
+                    {
+                        node = (node is Visual || node is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : null) ?? LogicalTreeHelper.GetParent(node);
+                        if (node is FrameworkElement fe && !double.IsInfinity(fe.MaxWidth))
+                        {
+                            lifted.Add(new KeyValuePair<FrameworkElement, double>(fe, fe.MaxWidth));
+                            fe.MaxWidth = double.PositiveInfinity;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("object tooltip width", ex);
+                }
+            };
+            root.Unloaded += (s, e) =>
+            {
+                foreach (var kv in lifted) kv.Key.MaxWidth = kv.Value;
+                lifted.Clear();
+            };
+        }
+
+        private static UIElement Header(DbObject o, CompletionKind kind, Palette colors)
         {
             var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 3) };
             var icon = Icons.For(kind);
@@ -111,7 +154,7 @@ namespace Quill.Ssms.CodeCompletion
             var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
             text.Inlines.Add(new Run(o.Schema + "."));
             text.Inlines.Add(new Run(o.Name) { FontWeight = FontWeights.Bold });
-            text.Inlines.Add(new Run(" (" + KindName(o.Kind) + ")") { Foreground = Dim() });
+            text.Inlines.Add(new Run(" (" + KindName(o.Kind) + ")") { Foreground = colors.Dim });
             header.Children.Add(text);
             return header;
         }
@@ -119,21 +162,21 @@ namespace Quill.Ssms.CodeCompletion
         private static Grid NewGrid()
         {
             var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(17) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             return grid;
         }
 
-        private static void AddRow(Grid grid, UIElement mark, string name, string type, string flags, Brush typeBrush)
+        private static void AddRow(Grid grid, UIElement mark, string name, string type, string flags, Palette colors)
         {
             int row = grid.RowDefinitions.Count;
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             if (mark != null) Place(grid, mark, row, 0);
-            Place(grid, new TextBlock { Text = name, Margin = new Thickness(0, 0, 16, 0) }, row, 1);
-            Place(grid, new TextBlock { Text = type ?? "", Foreground = typeBrush, Margin = new Thickness(0, 0, 16, 0) }, row, 2);
-            if (!string.IsNullOrEmpty(flags)) Place(grid, new TextBlock { Text = flags, Foreground = typeBrush, Opacity = 0.75 }, row, 3);
+            Place(grid, new TextBlock { Text = name, Margin = new Thickness(0, 0, 12, 0) }, row, 1);
+            Place(grid, new TextBlock { Text = type ?? "", Foreground = colors.Type, Margin = new Thickness(0, 0, 12, 0) }, row, 2);
+            if (!string.IsNullOrEmpty(flags)) Place(grid, new TextBlock { Text = flags, Foreground = colors.Type, Opacity = 0.8 }, row, 3);
         }
 
         private static void Place(Grid grid, UIElement e, int row, int column)
@@ -150,26 +193,8 @@ namespace Quill.Ssms.CodeCompletion
             return t;
         }
 
-        /// <summary>A small outline glyph; no brush means the tooltip's text color, dimmed.</summary>
-        private static UIElement Icon(Geometry shape, Brush brush, string tip)
-        {
-            var path = new Path { Data = shape, StrokeThickness = 1.2, Width = 13, Height = 13, Stretch = Stretch.None, VerticalAlignment = VerticalAlignment.Center, ToolTip = tip };
-            if (brush != null) path.Stroke = brush;
-            else
-            {
-                path.SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding { Path = new PropertyPath(TextElement.ForegroundProperty), RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Panel), 1) });
-                path.Opacity = 0.6;
-            }
-            return path;
-        }
-
-        /// <summary>Mid gray: readable on the light and the dark tooltip background.</summary>
-        private static Brush Dim()
-        {
-            var b = new SolidColorBrush(Colors.Gray);
-            b.Freeze();
-            return b;
-        }
+        private static UIElement Icon(Geometry shape, Brush brush, string tip) =>
+            new Path { Data = shape, Stroke = brush, StrokeThickness = 1.2, Width = 13, Height = 13, Stretch = Stretch.None, VerticalAlignment = VerticalAlignment.Center, ToolTip = tip };
 
         private static string KindName(DbObjectKind k)
         {
