@@ -140,6 +140,11 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   `IUIElementProvider<Completion, ICompletionSession>`) with every column, key and index marks and the
   estimated row count; VS Code gets the same as a Markdown table. `StarExpansionHint` shows "Press Tab
   to expand columns" in its own adornment layer when the caret rests after an expandable `*`.
+  `CompletionHoverPreview` shows the same tooltip for an item the mouse rests on
+  (`completion.hoverPreviewDelayMs`, default 400, 0 = off) without selecting it. It watches the mouse on
+  the presenter's `SurfaceElement` (`IPopupIntellisensePresenter`). It maps the `ListBoxItem` to its
+  `Completion` through the presenter's internal `CompletionView.Completion`, the same in the SSMS 19 and 22
+  shells. It shows a WPF `Popup` beside the list.
 - Editor features hang off the MEF text view listener, because the package is only loaded when a
   Quill menu command runs: `Features/FeatureHub` starts global features once (first SQL editor) and
   attaches per-view ones; per-view command hooks implement `IViewCommandHandler` and are chained after

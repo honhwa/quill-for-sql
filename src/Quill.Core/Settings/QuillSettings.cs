@@ -71,6 +71,11 @@ namespace Quill.Core.Settings
         public bool TurnOffSsmsLists { get; set; } = true;
         public bool HighlightOccurrences { get; set; } = true;
         public int TriggerDelayMs { get; set; } = 100;
+        /// <summary>
+        /// SSMS only: milliseconds the mouse rests on an item in the completion list before that item's tooltip
+        /// shows (without selecting it); 0 turns the hover preview off.
+        /// </summary>
+        public int HoverPreviewDelayMs { get; set; } = 400;
         public bool QualifyColumnsWithAlias { get; set; } = true;
         public bool IncludeDefaultSchema { get; set; }
         public bool ReverseJoinCondition { get; set; } = true;
