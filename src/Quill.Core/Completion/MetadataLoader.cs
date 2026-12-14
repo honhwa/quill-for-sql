@@ -13,8 +13,8 @@ namespace Quill.Core.Completion
     /// </summary>
     public static class MetadataLoader
     {
-        // Result sets, in order: default schema, schemas, objects, columns, parameters, primary key columns,
-        // foreign keys, synonyms, table types.
+        // Result sets, in order: default schema, schemas, objects, columns, parameters, index columns,
+        // foreign keys, synonyms, table types, table row counts.
         private const string LoadSql = @"
 set nocount on;
 select schema_name();
@@ -33,12 +33,12 @@ from sys.parameters p
 join sys.objects o on o.object_id = p.object_id
 where o.is_ms_shipped = 0 and o.type in ('P', 'PC', 'FN', 'FS', 'IF', 'TF', 'FT')
 order by p.object_id, p.parameter_id;
-select ic.object_id, c.name
+select distinct ic.object_id, c.name, i.is_primary_key
 from sys.indexes i
 join sys.index_columns ic on ic.object_id = i.object_id and ic.index_id = i.index_id
 join sys.columns c on c.object_id = ic.object_id and c.column_id = ic.column_id
 join sys.objects o on o.object_id = i.object_id
-where i.is_primary_key = 1 and o.is_ms_shipped = 0;
+where i.type > 0 and i.is_hypothetical = 0 and o.is_ms_shipped = 0 and o.type in ('U', 'V');
 select fk.object_id, fk.name, ps.name, po.name, rs.name, ro.name, pc.name, rc.name
 from sys.foreign_keys fk
 join sys.foreign_key_columns fkc on fkc.constraint_object_id = fk.object_id
@@ -55,7 +55,12 @@ from sys.table_types tt
 join sys.schemas s on s.schema_id = tt.schema_id
 join sys.columns c on c.object_id = tt.type_table_object_id
 where tt.is_user_defined = 1
-order by tt.type_table_object_id, c.column_id;";
+order by tt.type_table_object_id, c.column_id;
+select p.object_id, sum(p.rows)
+from sys.partitions p
+join sys.objects o on o.object_id = p.object_id
+where p.index_id in (0, 1) and o.type = 'U' and o.is_ms_shipped = 0
+group by p.object_id;";
 
         /// <summary>Cheap "did anything change" probe for the refresh timer.</summary>
         public const string ChangeProbeSql =
@@ -121,7 +126,9 @@ order by tt.type_table_object_id, c.column_id;";
                     {
                         if (!byId.TryGetValue(r.GetInt32(0), out var o)) continue;
                         var c = o.Columns.FirstOrDefault(x => string.Equals(x.Name, r.GetString(1), StringComparison.OrdinalIgnoreCase));
-                        if (c != null) c.IsPrimaryKey = true;
+                        if (c == null) continue;
+                        if (r.GetBoolean(2)) c.IsPrimaryKey = true;
+                        else c.IsIndexed = true;
                     }
 
                     r.NextResult();
@@ -165,6 +172,12 @@ order by tt.type_table_object_id, c.column_id;";
                             model.Objects.Add(tt);
                         }
                         tt.Columns.Add(ReadColumn(r, 3));
+                    }
+
+                    r.NextResult();
+                    while (r.Read())
+                    {
+                        if (byId.TryGetValue(r.GetInt32(0), out var o) && !r.IsDBNull(1)) o.RowCount = Convert.ToInt64(r.GetValue(1));
                     }
                 }
             }

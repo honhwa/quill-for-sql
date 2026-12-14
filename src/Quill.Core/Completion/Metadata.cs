@@ -26,6 +26,8 @@ namespace Quill.Core.Completion
         public bool IsIdentity { get; set; }
         public bool IsComputed { get; set; }
         public bool IsPrimaryKey { get; set; }
+        /// <summary>Part of an index other than the primary key (as a key or included column).</summary>
+        public bool IsIndexed { get; set; }
         /// <summary>Has a default constraint (tables only; table types and views leave it false).</summary>
         public bool HasDefault { get; set; }
         public override string ToString() => Name + " " + DataType;
@@ -51,6 +53,8 @@ namespace Quill.Core.Completion
         public string ReturnType { get; set; }
         /// <summary>Synonyms: the object they point to, as stored ("[db].[schema].[name]").</summary>
         public string BaseObjectName { get; set; }
+        /// <summary>Tables: rows in the heap or clustered index (sys.partitions), when the loader read it.</summary>
+        public long? RowCount { get; set; }
 
         public bool IsRowset => Kind == DbObjectKind.Table || Kind == DbObjectKind.View || Kind == DbObjectKind.TableFunction || Kind == DbObjectKind.Synonym;
         public string FullName => Schema + "." + Name;

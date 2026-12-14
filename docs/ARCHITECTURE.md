@@ -128,7 +128,11 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   The window's connection is read by reflection from SSMS's `ServiceCache.ScriptFactory`, the current
   database from the window caption (or a USE in the script); metadata loads on Quill's own pooled
   connections in the background. SSMS's own "Auto list members" should be off (Text Editor >
-  Transact-SQL > General) so only one list appears.
+  Transact-SQL > General) so only one list appears. Ctrl+Space always opens the list (it never
+  commits a single match). Tables, views and modules get a WPF tooltip (`ObjectToolTip`, an
+  `IUIElementProvider<Completion, ICompletionSession>`) with every column, key and index marks and the
+  estimated row count; VS Code gets the same as a Markdown table. `StarExpansionHint` shows "Press Tab
+  to expand columns" in its own adornment layer when the caret rests after an expandable `*`.
 - Editor features hang off the MEF text view listener, because the package is only loaded when a
   Quill menu command runs: `Features/FeatureHub` starts global features once (first SQL editor) and
   attaches per-view ones; per-view command hooks implement `IViewCommandHandler` and are chained after

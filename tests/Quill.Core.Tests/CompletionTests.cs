@@ -134,6 +134,15 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
+        public void From_AliasIgnoresTheWordBeingTyped()
+        {
+            // "c" is the half-typed table name, not an alias in use.
+            Assert.Contains("Sales.Customer as c", Inserts(At("select * from [Order] as o\r\n\r\nselect * from c|")));
+            Assert.Contains("Sales.Customer as c", Inserts(At("select * from cust|")));
+            Assert.Contains("Sales.Customer as c", Inserts(At("select * from Sales.Customer as x join c|")));
+        }
+
+        [Fact]
         public void From_AliasAvoidsOnesAlreadyUsed()
         {
             var list = At("select * from Sales.Customer as c join |");

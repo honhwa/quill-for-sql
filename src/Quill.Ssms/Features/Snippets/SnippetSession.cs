@@ -89,7 +89,7 @@ namespace Quill.Ssms.Features.Snippets
             }
             else
             {
-                view.Selection.Clear();
+                ClearSelection(view);
                 view.Caret.MoveTo(caret);
                 view.Caret.EnsureVisible();
             }
@@ -171,7 +171,7 @@ namespace Quill.Ssms.Features.Snippets
                 if (next >= _stops.Count)
                 {
                     var end = _end.GetPoint(snapshot);
-                    _view.Selection.Clear();
+                    ClearSelection(_view);
                     _view.Caret.MoveTo(end);
                     _view.Caret.EnsureVisible();
                     Stop();
@@ -238,7 +238,7 @@ namespace Quill.Ssms.Features.Snippets
         {
             if (span.Length == 0)
             {
-                view.Selection.Clear();
+                ClearSelection(view);
                 view.Caret.MoveTo(span.Start);
             }
             else
@@ -247,6 +247,15 @@ namespace Quill.Ssms.Features.Snippets
                 view.Caret.MoveTo(span.End);
             }
             view.Caret.EnsureVisible();
+        }
+
+        /// <summary>
+        /// Clears only a real selection. ViEmu treats any selection change it did not make as an outside edit
+        /// and resets its caret, so an empty selection is left alone.
+        /// </summary>
+        private static void ClearSelection(ITextView view)
+        {
+            if (!view.Selection.IsEmpty) view.Selection.Clear();
         }
 
         private static int Clamp(int offset, ITextSnapshot snapshot) => Math.Max(0, Math.Min(offset, snapshot.Length));

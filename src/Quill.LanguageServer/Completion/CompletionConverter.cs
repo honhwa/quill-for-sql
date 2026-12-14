@@ -30,7 +30,8 @@ namespace Quill.LanguageServer.Completion
         public sealed class Result
         {
             public LspCompletionList List { get; set; }
-            public string[] Documentation { get; set; }
+            /// <summary>A string, or <see cref="MarkupContent"/> for database objects.</summary>
+            public object[] Documentation { get; set; }
         }
 
         /// <param name="listId">Stored in each item's data so completionItem/resolve can find its documentation.</param>
@@ -52,7 +53,7 @@ namespace Quill.LanguageServer.Completion
             string sortFormat = "D" + Math.Max(5, count.ToString(CultureInfo.InvariantCulture).Length).ToString(CultureInfo.InvariantCulture);
 
             var items = new List<LspCompletionItem>(count);
-            var docs = new string[count];
+            var docs = new object[count];
             if (expansion != null)
             {
                 bool star = caret > 0 && text[caret - 1] == '*';
@@ -82,7 +83,8 @@ namespace Quill.LanguageServer.Completion
             {
                 int index = items.Count;
                 var (detail, documentation) = SplitDescription(item.Description);
-                docs[index] = documentation;
+                var markdown = item.Object != null ? ObjectMarkdown(item.Object) : null;
+                docs[index] = markdown != null ? new MarkupContent { Kind = MarkupContent.Markdown, Value = markdown } : (object)documentation;
                 var lsp = new LspCompletionItem
                 {
                     Label = item.Label,
@@ -91,7 +93,7 @@ namespace Quill.LanguageServer.Completion
                     SortText = index.ToString(sortFormat, CultureInfo.InvariantCulture),
                     FilterText = quote + item.Match,
                     TextEdit = new LspTextEdit { Range = range, NewText = item.InsertText ?? "" },
-                    Data = documentation != null ? new[] { listId, index } : null,
+                    Data = docs[index] != null ? new[] { listId, index } : null,
                 };
                 string insert = item.InsertText ?? "";
                 if (item.CaretOffset.HasValue && item.CaretOffset.Value >= 0 && item.CaretOffset.Value < insert.Length)
@@ -139,6 +141,38 @@ namespace Quill.LanguageServer.Completion
             int lineEnd = doc.Lines.ToOffset(new Position(position.Line, int.MaxValue));
             return (Math.Max(start, lineStart), Math.Min(end, Math.Max(caret, lineEnd)));
         }
+
+        /// <summary>
+        /// A table's or view's columns (or a procedure's parameters) as a Markdown table, with the estimated row
+        /// count; null when the object has neither.
+        /// </summary>
+        internal static string ObjectMarkdown(DbObject o)
+        {
+            if (o.Columns.Count == 0 && o.Parameters.Count == 0) return null;
+            var sb = new StringBuilder();
+            if (o.Parameters.Count > 0)
+            {
+                sb.Append("| Parameter | Type | |\n|---|---|---|\n");
+                foreach (var p in o.Parameters)
+                    sb.Append("| ").Append(Md(p.Name)).Append(" | ").Append(Md(p.DataType)).Append(" | ").Append(p.IsOutput ? "output" : p.HasDefault ? "optional" : "").Append(" |\n");
+            }
+            if (o.ReturnType != null) sb.Append("\nreturns ").Append(Md(o.ReturnType)).Append("\n");
+            if (o.Columns.Count > 0)
+            {
+                if (sb.Length > 0) sb.Append('\n');
+                sb.Append("| | Column | Type | |\n|---|---|---|---|\n");
+                foreach (var c in o.Columns)
+                {
+                    string mark = c.IsPrimaryKey ? "PK" : c.IsIndexed ? "IX" : "";
+                    string flags = c.IsIdentity ? "identity" : c.IsComputed ? "computed" : c.Nullable ? "" : "not null";
+                    sb.Append("| ").Append(mark).Append(" | ").Append(Md(c.Name)).Append(" | ").Append(Md(c.DataType)).Append(" | ").Append(flags).Append(" |\n");
+                }
+            }
+            if (o.RowCount is long rows) sb.Append("\nEst. row count: **").Append(rows.ToString("N0", CultureInfo.InvariantCulture)).Append("**\n");
+            return sb.ToString();
+        }
+
+        private static string Md(string s) => (s ?? "").Replace("\\", "\\\\").Replace("|", "\\|").Replace("*", "\\*").Replace("_", "\\_");
 
         /// <summary>First line of a Quill description for detail, the rest (if any) for documentation.</summary>
         internal static (string detail, string documentation) SplitDescription(string description)

@@ -16,7 +16,8 @@ namespace Quill.Ssms.CodeCompletion
     /// - opens the list after a word starts, after "." and after FROM/JOIN/ON/EXEC/... + space (with the
     ///   configured delay), or on Ctrl+Space / Ctrl+J;
     /// - Tab commits the selected item; Enter commits too and adds the new line when the word was typed in full;
-    /// - Tab with no list expands "*" into columns and "alter procedure name" into the definition;
+    /// - Tab with no list expands "*" into columns and "alter procedure name" into the definition (a hint says so
+    ///   when the caret rests after such a "*": StarExpansionHint);
     /// - a snippet item inserts its expansion (Features.Snippets.SnippetSession); with "commit snippets immediately"
     ///   Tab right after a complete shortcut expands it without the list.
     /// </summary>
@@ -40,6 +41,7 @@ namespace Quill.Ssms.CodeCompletion
         private int _pendingStart;
         private SsmsConnection _connection;
         private string _caption;
+        private readonly StarExpansionHint _hint;
 
         public CompletionController(IWpfTextView view, ICompletionBroker broker)
         {
@@ -52,6 +54,7 @@ namespace Quill.Ssms.CodeCompletion
             _view.Caret.PositionChanged += OnCaretMoved;
             _view.Closed += OnClosed;
             MetadataService.Loaded += OnMetadataLoaded;
+            _hint = new StarExpansionHint(view, () => Active, CanExpandStar);
             // Warm the cache for the window that is being opened.
             _view.VisualElement.Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)Prefetch);
         }
@@ -113,8 +116,9 @@ namespace Quill.Ssms.CodeCompletion
 
                 case Std2KCmd.CompleteWord:
                 case Std2KCmd.ShowMemberList:
+                    // Ctrl+Space always opens the list, even for a single match (SQL Complete does the same).
                     Dismiss();
-                    Show(explicitRequest: true, completeUnique: id == Std2KCmd.CompleteWord);
+                    Show(explicitRequest: true);
                     return true;
 
                 case Std2KCmd.Backspace:
@@ -218,7 +222,7 @@ namespace Quill.Ssms.CodeCompletion
                 for (int i = _pendingStart; i < caret; i++)
                     if (!IsWordChar(snapshot[i]) && !(i == _pendingStart && snapshot[i] == '[')) return;
                 if (trigger == Trigger.Word && caret == _pendingStart) return;
-                Show(explicitRequest: false, completeUnique: false, afterKeyword: trigger == Trigger.Keyword);
+                Show(explicitRequest: false, afterKeyword: trigger == Trigger.Keyword);
             }
             catch (Exception ex)
             {
@@ -240,8 +244,9 @@ namespace Quill.Ssms.CodeCompletion
         /// <summary>Clauses worth opening the list for right after "keyword + space" (not "set nocount on ").</summary>
         private static readonly string[] KeywordTriggerClauses = { "TableName", "JoinCondition", "ExecTarget", "AlterTarget", "Database" };
 
-        private void Show(bool explicitRequest, bool completeUnique, bool afterKeyword = false)
+        private void Show(bool explicitRequest, bool afterKeyword = false)
         {
+            _hint.Hide();
             var engine = QuillHost.Engine;
             var snapshot = _view.TextBuffer.CurrentSnapshot;
             string text = snapshot.GetText();
@@ -276,8 +281,6 @@ namespace Quill.Ssms.CodeCompletion
             if (session.SelectedCompletionSet != set) session.SelectedCompletionSet = set;
             set.SelectBestMatch();
             if (list.MetadataPending && md != null) QuillHost.SetStatus("Quill: loading database objects...");
-
-            if (completeUnique && set.Completions.Count == 1 && set.Typed.Length > 0) Commit(viaEnter: false, out _);
         }
 
         private void OnSessionDismissed(object sender, EventArgs e)
@@ -367,6 +370,14 @@ namespace Quill.Ssms.CodeCompletion
             var now = _view.TextBuffer.CurrentSnapshot;
             int caret = Caret;
             if (caret > 0 && now[caret - 1] == ' ' && KeywordBefore(now, caret - 1)) Schedule(Trigger.Keyword, caret);
+        }
+
+        /// <summary>For the "Press Tab to expand columns" hint: would Tab expand the "*" before the caret?</summary>
+        private bool CanExpandStar(string text, int caret)
+        {
+            if (!Enabled) return false;
+            var engine = QuillHost.Engine;
+            return engine.ExpandAtCaret(text, caret, Metadata(engine, text, caret)) != null;
         }
 
         private bool TryExpand()
@@ -473,7 +484,7 @@ namespace Quill.Ssms.CodeCompletion
                 if (!Active || !_setWasPending) return;
                 // The open list was built without the database: rebuild it now that it is here.
                 Dismiss();
-                Show(explicitRequest: false, completeUnique: false);
+                Show(explicitRequest: false);
             });
         }
 

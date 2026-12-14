@@ -37,7 +37,7 @@ namespace Quill.LanguageServer.Handlers
         private readonly Dictionary<string, DocumentConnection> _connections = new Dictionary<string, DocumentConnection>(StringComparer.Ordinal);
         private readonly HashSet<string> _reported = new HashSet<string>(StringComparer.Ordinal);
         private int _listId;
-        private string[] _documentation = Array.Empty<string>();
+        private object[] _documentation = Array.Empty<object>();
 
         // Incomplete lists per document, waiting for a load (dispatcher thread writes, loader threads read).
         private readonly object _pendingGate = new object();

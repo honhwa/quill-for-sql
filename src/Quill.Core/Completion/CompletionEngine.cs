@@ -56,6 +56,8 @@ namespace Quill.Core.Completion
         /// filled in; hosts that can select placeholders expand it themselves (QuillEngine.ExpandSnippet).
         /// </summary>
         public Snippet Snippet { get; set; }
+        /// <summary>The database object a table, view, procedure or function item stands for (for rich tooltips).</summary>
+        public DbObject Object { get; set; }
 
         public string Match => FilterText ?? Label;
         public override string ToString() => $"{Kind} {Label}";
@@ -454,6 +456,7 @@ namespace Quill.Core.Completion
                         Kind = KindOf(o.Kind),
                         Group = group + (o.Kind == DbObjectKind.Table || o.Kind == DbObjectKind.View || o.Kind == DbObjectKind.Procedure ? 0 : 1),
                         Description = Describe(o),
+                        Object = o,
                         ExpandsDefinition = expandsDefinition,
                     });
                 }
@@ -477,8 +480,10 @@ namespace Quill.Core.Completion
             private HashSet<string> TakenAliases()
             {
                 var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var s in _c.Sources) taken.Add(s.RefName);
-                foreach (var s in _c.OuterSources) taken.Add(s.RefName);
+                // The half-typed table name parses as a source too: "from a|" must not take "a".
+                bool BeingTyped(Source s) => _c.WordIndex >= 0 && s.StartTok <= _c.WordIndex && _c.WordIndex <= s.EndTok;
+                foreach (var s in _c.Sources) if (!BeingTyped(s)) taken.Add(s.RefName);
+                foreach (var s in _c.OuterSources) if (!BeingTyped(s)) taken.Add(s.RefName);
                 // Every alias in the batch, so subqueries don't reuse an outer alias.
                 for (int i = 0; i + 1 < _c.T.Count; i++)
                 {
@@ -772,6 +777,7 @@ namespace Quill.Core.Completion
                         Kind = CompletionKind.ScalarFunction,
                         Group = group,
                         Description = Describe(o),
+                        Object = o,
                     });
                 }
             }
@@ -844,6 +850,7 @@ namespace Quill.Core.Completion
                         Kind = KindOf(o.Kind),
                         Group = o.Kind == DbObjectKind.ScalarFunction ? 0 : 1,
                         Description = Describe(o),
+                        Object = o,
                     });
                 }
             }

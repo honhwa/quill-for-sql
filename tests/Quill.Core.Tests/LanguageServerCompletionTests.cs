@@ -247,7 +247,9 @@ namespace Quill.Core.Tests
             // The client echoes the item; data is a JsonElement by then.
             var echoed = JsonSerializer.Deserialize<LspCompletionItem>(JsonSerializer.Serialize(table, RpcJson.Options), RpcJson.Options);
             var resolved = _handlers.Resolve(echoed);
-            Assert.Contains("CustomerID int (PK)", resolved.Documentation as string);
+            var markdown = Assert.IsType<MarkupContent>(resolved.Documentation);
+            Assert.Equal(MarkupContent.Markdown, markdown.Kind);
+            Assert.Contains("| PK | CustomerID | int |", markdown.Value);
         }
 
         [Fact]
