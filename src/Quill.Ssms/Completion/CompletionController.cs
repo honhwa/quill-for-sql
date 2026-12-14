@@ -341,7 +341,7 @@ namespace Quill.Ssms.CodeCompletion
             Replace(span.Start.Position, end - span.Start.Position, item.InsertText, span.Start.Position + (item.CaretOffset ?? item.InsertText.Length), "Quill completion");
             newLine = viaEnter && Settings.NewLineOnEnterAfterFullWord &&
                 (string.Equals(typed, item.InsertText, StringComparison.OrdinalIgnoreCase) || string.Equals(typed, item.Label, StringComparison.OrdinalIgnoreCase));
-            if (item.ExpandsDefinition && !viaEnter) TryExpand();
+            // An ALTER target commits just its name; the hint then offers Tab for the definition.
             return true;
         }
 
@@ -378,11 +378,11 @@ namespace Quill.Ssms.CodeCompletion
         }
 
         /// <summary>For the "Press Tab to expand columns" hint: would Tab expand the "*" before the caret?</summary>
-        private bool CanExpandStar(string text, int caret)
+        private ExpansionKind CanExpandStar(string text, int caret)
         {
-            if (!Enabled) return false;
+            if (!Enabled) return ExpansionKind.None;
             var engine = QuillHost.Engine;
-            return engine.ExpandAtCaret(text, caret, Metadata(engine, text, caret)) != null;
+            return engine.ExpansionAt(text, caret, Metadata(engine, text, caret));
         }
 
         private bool TryExpand()

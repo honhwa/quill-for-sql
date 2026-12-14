@@ -577,6 +577,21 @@ namespace Quill.Core.Tests
             Assert.Null(Engine.TryExpand(once, edit.Caret, Md));
         }
 
+        [Theory]
+        [InlineData("alter procedure dbo.uspGetCustomer|", ExpansionKind.Definition)]
+        [InlineData("alter proc uspGetCustomer|", ExpansionKind.Definition)]
+        [InlineData("alter view vCustomerOrders|", ExpansionKind.Definition)]
+        [InlineData("alter view vNoSuchView|", ExpansionKind.None)]
+        [InlineData("alter procedure dbo.uspGetCustomer| @CustomerID int as select 1", ExpansionKind.None)]
+        [InlineData("alter proc uspGet|Customer", ExpansionKind.None)]
+        [InlineData("select *| from Sales.Customer", ExpansionKind.Columns)]
+        [InlineData("select CustomerID| from Sales.Customer", ExpansionKind.None)]
+        public void ExpansionAt_SaysWhatTabWouldDo(string textWithCaret, ExpansionKind expected)
+        {
+            int caret = textWithCaret.IndexOf('|');
+            Assert.Equal(expected, Engine.ExpansionAt(textWithCaret.Remove(caret, 1), caret, Md));
+        }
+
         [Fact]
         public void Alter_FillsWhenAnotherStatementFollows()
         {

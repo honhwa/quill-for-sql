@@ -83,6 +83,16 @@ namespace Quill.Core.Completion
     }
 
     /// <summary>A replacement in the document, with where the caret goes afterwards.</summary>
+    /// <summary>What Tab expands at the caret (see CompletionEngine.ExpansionAt).</summary>
+    public enum ExpansionKind
+    {
+        None,
+        /// <summary>"*" or "alias.*" in a select list: the column list.</summary>
+        Columns,
+        /// <summary>"alter view name": the object's definition.</summary>
+        Definition,
+    }
+
     public sealed class ExpansionEdit
     {
         public int Start { get; set; }
@@ -1233,28 +1243,53 @@ namespace Quill.Core.Completion
             return text.Substring(ls, e - ls);
         }
 
-        private ExpansionEdit ExpandDefinition(SqlContext c, ICompletionMetadata md)
+        /// <summary>
+        /// What Tab would expand at the caret, without expanding it: cheap enough for a hint. A definition counts
+        /// only when the object is in the loaded metadata; its text is not fetched.
+        /// </summary>
+        public ExpansionKind ExpansionAt(string text, int caret, ICompletionMetadata metadata)
         {
-            if (md == null) return null;
-            // ALTER [PROC|PROCEDURE|FUNCTION|VIEW|TRIGGER] [db.][schema.]name<caret>, nothing else on the line after it.
+            var c = SqlContext.Analyze(text, caret, metadata, _version);
+            if (c.Suppressed) return ExpansionKind.None;
+            if (ExpandStar(c) != null) return ExpansionKind.Columns;
+            if (metadata == null || !DefinitionTarget(c, out var parts, out _)) return ExpansionKind.None;
+            var o = c.ResolveObject(parts.Count >= 3 ? parts[0] : null, parts.Count >= 2 ? parts[parts.Count - 2] : null, parts[parts.Count - 1]);
+            return o != null && o.Kind != DbObjectKind.Table && o.Kind != DbObjectKind.TableType && o.Kind != DbObjectKind.Synonym
+                ? ExpansionKind.Definition : ExpansionKind.None;
+        }
+
+        /// <summary>
+        /// ALTER [PROC|PROCEDURE|FUNCTION|VIEW|TRIGGER] [db.][schema.]name&lt;caret&gt;, with nothing after it on the line
+        /// and no definition following yet: the name's parts and the ALTER token.
+        /// </summary>
+        private static bool DefinitionTarget(SqlContext c, out List<string> parts, out Tok alter)
+        {
+            parts = null;
+            alter = null;
             int last = c.WordIndex >= 0 ? c.WordIndex : c.Before;
-            if (last < 0 || !c.T[last].IsName || c.T[last].End != c.Caret) return null;
+            if (last < 0 || !c.T[last].IsName || c.T[last].End != c.Caret) return false;
             int k = last;
-            var parts = new List<string> { c.T[k].Name };
+            parts = new List<string> { c.T[k].Name };
             while (k >= 2 && c.T[k - 1].Kind == TokKind.Dot && c.T[k - 2].IsName)
             {
                 parts.Insert(0, c.T[k - 2].Name);
                 k -= 2;
             }
-            if (parts.Count > 3 || k < 2) return null;
+            if (parts.Count > 3 || k < 2) return false;
             var kind = c.T[k - 1];
-            var alter = c.T[k - 2];
-            if (!(kind.Is("PROC") || kind.Is("PROCEDURE") || kind.Is("FUNCTION") || kind.Is("VIEW") || kind.Is("TRIGGER"))) return null;
-            if (!alter.Is("ALTER")) return null;
-            if (k - 3 >= 0 && !IsLineBreakBetween(c.Text, c.T[k - 3].End, alter.Start) && c.T[k - 3].Kind != TokKind.Semicolon) return null;
-            if (last + 1 < c.T.Count && !IsLineBreakBetween(c.Text, c.T[last].End, c.T[last + 1].Start)) return null;
+            alter = c.T[k - 2];
+            if (!(kind.Is("PROC") || kind.Is("PROCEDURE") || kind.Is("FUNCTION") || kind.Is("VIEW") || kind.Is("TRIGGER"))) return false;
+            if (!alter.Is("ALTER")) return false;
+            if (k - 3 >= 0 && !IsLineBreakBetween(c.Text, c.T[k - 3].End, alter.Start) && c.T[k - 3].Kind != TokKind.Semicolon) return false;
+            if (last + 1 < c.T.Count && !IsLineBreakBetween(c.Text, c.T[last].End, c.T[last + 1].Start)) return false;
             // The definition is already there (parameters, AS, RETURNS, ON ...): Tab again must not fill it in twice.
-            if (last + 1 < c.T.Count && ContinuesDefinition(c.T[last + 1])) return null;
+            if (last + 1 < c.T.Count && ContinuesDefinition(c.T[last + 1])) return false;
+            return true;
+        }
+
+        private ExpansionEdit ExpandDefinition(SqlContext c, ICompletionMetadata md)
+        {
+            if (md == null || !DefinitionTarget(c, out var parts, out var alter)) return null;
 
             string name = parts[parts.Count - 1];
             string schema = parts.Count >= 2 ? parts[parts.Count - 2] : null;

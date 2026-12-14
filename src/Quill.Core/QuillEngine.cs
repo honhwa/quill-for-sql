@@ -201,6 +201,19 @@ namespace Quill.Core
             }
         }
 
+        /// <summary>What Tab would expand at the caret, without fetching anything: for the "Press Tab" hint.</summary>
+        public ExpansionKind ExpansionAt(string text, int caret, ICompletionMetadata metadata)
+        {
+            try
+            {
+                return _completion.ExpansionAt(text ?? "", Clamp(text, caret), metadata);
+            }
+            catch (Exception)
+            {
+                return ExpansionKind.None;
+            }
+        }
+
         /// <summary>
         /// A snippet committed from the completion list: replaces [start, start + length) (the typed shortcut) with
         /// the expanded body, following the document's newlines, the line's indentation and the profile's indent

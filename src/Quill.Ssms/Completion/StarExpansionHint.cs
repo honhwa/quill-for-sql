@@ -9,6 +9,7 @@ using Microsoft.VisualStudio.Text;
 using Microsoft.VisualStudio.Text.Editor;
 using Microsoft.VisualStudio.Text.Formatting;
 using Microsoft.VisualStudio.Utilities;
+using Quill.Core.Completion;
 
 namespace Quill.Ssms.CodeCompletion
 {
@@ -27,16 +28,20 @@ namespace Quill.Ssms.CodeCompletion
 
         private readonly IWpfTextView _view;
         private readonly Func<bool> _listOpen;
-        private readonly Func<string, int, bool> _canExpand;
+        private readonly Func<string, int, ExpansionKind> _canExpand;
         private readonly DispatcherTimer _timer;
         private IAdornmentLayer _layer;
         private UIElement _shown;
         // The last spot that was checked, so resting there does not run the expansion again.
         private int _checkedVersion = -1;
         private int _checkedCaret = -1;
-        private bool _checkedResult;
+        private ExpansionKind _checkedResult;
 
-        public StarExpansionHint(IWpfTextView view, Func<bool> listOpen, Func<string, int, bool> canExpand)
+        // "alter view|proc|procedure|function|trigger" before the caret on its line: the only place a name expands.
+        private static readonly System.Text.RegularExpressions.Regex AlterLine = new System.Text.RegularExpressions.Regex(
+            @"\balter\s+(proc|procedure|function|view|trigger)\s+\S+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        public StarExpansionHint(IWpfTextView view, Func<bool> listOpen, Func<string, int, ExpansionKind> canExpand)
         {
             _view = view;
             _listOpen = listOpen;
@@ -82,11 +87,18 @@ namespace Quill.Ssms.CodeCompletion
 
         private void OnLostFocus(object sender, EventArgs e) => Hide();
 
-        private bool StarBeforeCaret()
+        /// <summary>A "*", or the end of a name after ALTER VIEW (PROC, FUNCTION, TRIGGER) on the same line.</summary>
+        private bool MayExpand()
         {
             if (_view.IsClosed || !_view.Selection.IsEmpty) return false;
             var caret = _view.Caret.Position.BufferPosition;
-            return caret.Position > 0 && caret.Snapshot[caret.Position - 1] == '*';
+            if (caret.Position == 0) return false;
+            char before = caret.Snapshot[caret.Position - 1];
+            if (before == '*') return true;
+            if (!(char.IsLetterOrDigit(before) || before == '_' || before == ']' || before == '$' || before == '#' || before == '@')) return false;
+            if (caret.Position < caret.Snapshot.Length && (char.IsLetterOrDigit(caret.Snapshot[caret.Position]) || caret.Snapshot[caret.Position] == '_')) return false;
+            var line = caret.GetContainingLine();
+            return AlterLine.IsMatch(caret.Snapshot.GetText(line.Start.Position, caret.Position - line.Start.Position));
         }
 
         private void OnTimer(object sender, EventArgs e)
@@ -94,7 +106,7 @@ namespace Quill.Ssms.CodeCompletion
             _timer.Stop();
             try
             {
-                if (!_view.HasAggregateFocus || _listOpen() || !StarBeforeCaret()) return;
+                if (!_view.HasAggregateFocus || _listOpen() || !MayExpand()) return;
                 var snapshot = _view.TextBuffer.CurrentSnapshot;
                 int caret = _view.Caret.Position.BufferPosition.Position;
                 if (snapshot.Version.VersionNumber != _checkedVersion || caret != _checkedCaret)
@@ -103,7 +115,7 @@ namespace Quill.Ssms.CodeCompletion
                     _checkedVersion = snapshot.Version.VersionNumber;
                     _checkedCaret = caret;
                 }
-                if (_checkedResult) Show(new SnapshotPoint(snapshot, caret));
+                if (_checkedResult != ExpansionKind.None) Show(new SnapshotPoint(snapshot, caret), _checkedResult);
             }
             catch (Exception ex)
             {
@@ -111,7 +123,7 @@ namespace Quill.Ssms.CodeCompletion
             }
         }
 
-        private void Show(SnapshotPoint caret)
+        private void Show(SnapshotPoint caret, ExpansionKind kind)
         {
             if (_layer == null) _layer = _view.GetAdornmentLayer(LayerName);
             var line = _view.GetTextViewLineContainingBufferPosition(caret);
@@ -135,7 +147,7 @@ namespace Quill.Ssms.CodeCompletion
             };
             text.Inlines.Add(new Run("Press "));
             text.Inlines.Add(new Run("Tab") { FontWeight = FontWeights.Bold });
-            text.Inlines.Add(new Run(" to expand columns"));
+            text.Inlines.Add(new Run(kind == ExpansionKind.Definition ? " to bring in the definition" : " to expand columns"));
             box.Child = text;
 
             Canvas.SetLeft(box, bounds.Right + 4);
