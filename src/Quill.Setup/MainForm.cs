@@ -482,8 +482,31 @@ namespace Quill.Setup
                 Directory.CreateDirectory(Installer.SettingsFolder);
                 Process.Start("explorer.exe", "\"" + Installer.SettingsFolder + "\"")?.Dispose();
             };
+            // Running SSMS is checked every second anyway; this looks at everything again (Quill, VsVim, fonts).
+            var refresh = new LinkLabel
+            {
+                Text = "Refresh",
+                AutoSize = true,
+                Location = new Point(20 + link.PreferredWidth + 18, 20),
+                LinkColor = Accent,
+                BackColor = FooterBack,
+            };
+            refresh.LinkClicked += (s, e) =>
+            {
+                if (_busy) return;
+                UseWaitCursor = true;
+                try
+                {
+                    Detect(firstTime: false);
+                }
+                finally
+                {
+                    UseWaitCursor = false;
+                }
+            };
             footer.Controls.Add(buttons);
             footer.Controls.Add(link);
+            footer.Controls.Add(refresh);
             return footer;
         }
 
@@ -659,7 +682,8 @@ namespace Quill.Setup
             if (open.Count > 0)
             {
                 _warning.Text = $"{Join(open)} {(open.Count == 1 ? "is" : "are")} open. Close {(open.Count == 1 ? "it" : "them")} to continue; "
-                    + "SSMS only loads extensions when it starts, and it locks Quill's files while it runs.";
+                    + "SSMS only loads extensions when it starts, and it locks Quill's files while it runs. "
+                    + "This clears by itself once SSMS has closed.";
                 _warning.Visible = true;
             }
             else _warning.Visible = false;
@@ -680,6 +704,8 @@ namespace Quill.Setup
                     : r.Target.Quill == QuillState.NotInstalled ? "install just this one"
                     : r.Target.Quill == QuillState.ThisBuild ? "reinstall just this one"
                     : "update just this one";
+                if (!_uninstallMode && r.Ssms != null && r.Ssms.SqlComplete == SqlCompleteState.On && _offerSqlComplete && _sqlComplete.Checked)
+                    r.Only.Text += " (turns off SQL Complete)";
                 r.Only.Visible = !_busy && !(r.Ssms != null && r.Ssms.IsRunning(_running)) && (!_uninstallMode || removable);
             }
             _sqlComplete.Enabled = !_busy;
