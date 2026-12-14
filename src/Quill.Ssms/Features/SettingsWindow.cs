@@ -76,10 +76,51 @@ namespace Quill.Ssms.Features
                 }
             }
 
+            string connections = WriteConnections();
+            if (connections != null)
+            {
+                args.Add("--connections");
+                args.Add(connections);
+            }
+
             using (Process.Start(new ProcessStartInfo(exe, string.Join(" ", args.Select(Quote))) { UseShellExecute = false, WorkingDirectory = dir }))
             {
             }
             Log.Write("Opened Quill Settings");
+        }
+
+        /// <summary>
+        /// What SSMS is connected to now, for the rule tables' Server and Database cells: query windows (server and
+        /// database) and Object Explorer's servers, one "server TAB database" per line in a temp file that
+        /// QuillSettings.exe deletes once read. Null when there is nothing (or it could not be read).
+        /// </summary>
+        private static string WriteConnections()
+        {
+            try
+            {
+                var lines = new List<string>();
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                void Add(string server, string database)
+                {
+                    server = (server ?? "").Replace("\t", " ").Replace("\r", "").Replace("\n", "").Trim();
+                    database = (database ?? "").Replace("\t", " ").Replace("\r", "").Replace("\n", "").Trim();
+                    if (server.Length > 0 && seen.Add(server + "\t" + database)) lines.Add(server + "\t" + database);
+                }
+                foreach (var c in Chrome.ChromeFeature.OpenConnections()) Add(c.Server, c.Database);
+                foreach (var s in ObjectExplorer.OpenQueryOnConnect.ConnectedServers()) Add(s, "");
+                if (lines.Count == 0) return null;
+                string folder = Path.Combine(Path.GetTempPath(), "Quill");
+                Directory.CreateDirectory(folder);
+                string path = Path.Combine(folder, "settings-connections-" + Guid.NewGuid().ToString("N") + ".txt");
+                File.WriteAllLines(path, lines, new UTF8Encoding(false));
+                return path;
+            }
+            catch (Exception ex)
+            {
+                // The window opens without them; SSMS's Connect history is still offered.
+                Log.Error("Settings window: listing open connections", ex);
+                return null;
+            }
         }
 
         /// <summary>One argument as CommandLineToArgvW reads it back (backslashes before a quote doubled).</summary>

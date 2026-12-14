@@ -116,6 +116,7 @@ namespace Quill.Settings.Ui
                 OnFilesChanged();
             };
 
+            KnownServers.ReadConnections(opts.ConnectionsPath);
             bool given = ReadSample(opts.SamplePath, out _userSql);
             _sampleItems = new List<SampleItem> { new SampleItem(null) };
             _sampleItems.AddRange(Samples.All.Select(s => new SampleItem(s)));
@@ -268,9 +269,10 @@ namespace Quill.Settings.Ui
             }
         }
 
-        /// <summary>Another start of Quill Settings handed over its page and SQL (SSMS, with this window already open).</summary>
-        internal void HandOver(string page, string samplePath)
+        /// <summary>Another start of Quill Settings handed over its page, SQL and open connections (SSMS, with this window already open).</summary>
+        internal void HandOver(string page, string samplePath, string connectionsPath = null)
         {
+            KnownServers.ReadConnections(connectionsPath);
             if (!string.IsNullOrEmpty(page)) ShowPage(PageKey(page), null);
             if (!ReadSample(samplePath, out var sql)) return;
             _userSql = sql;
@@ -1111,6 +1113,24 @@ namespace Quill.Settings.Ui
             if (column.Property.DeclaringType == typeof(EnvironmentRule) && column.Property.Name == nameof(EnvironmentRule.Environment))
                 return _settings.Settings.Environments.Select(x => x.Name).Where(n => !string.IsNullOrWhiteSpace(n));
             return null;
+        }
+
+        Func<IReadOnlyList<Suggestion>> ITablePolicy.Autocomplete(OptionDef table, object row, ColumnDef column)
+        {
+            // Any table's Server and Database columns (environment rules, open-query rules): connected servers,
+            // SSMS's Connect history, and what other rules name. Databases follow the row's server.
+            if (column.Property.PropertyType != typeof(string)) return null;
+            switch (column.Property.Name)
+            {
+                case "Server":
+                    return () => KnownServers.Servers(_settings?.Settings, row);
+                case "Database":
+                    var server = row.GetType().GetProperty("Server");
+                    if (server == null || server.PropertyType != typeof(string)) return null;
+                    return () => KnownServers.Databases(_settings?.Settings, row, server.GetValue(row) as string);
+                default:
+                    return null;
+            }
         }
 
         bool ITablePolicy.CanEdit(OptionDef table, object row, ColumnDef column) =>

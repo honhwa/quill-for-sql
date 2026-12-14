@@ -215,6 +215,13 @@ namespace Quill.Ssms.Features.Chrome
             return _selection != null && _selection.GetCurrentElementValue(SelectionEvents.DocumentFrame, out value) >= 0 ? value as IVsWindowFrame : null;
         }
 
+        /// <summary>The server and database of every open, connected query window (for the settings window's suggestions).</summary>
+        internal static List<QueryConnection> OpenConnections()
+        {
+            lock (Gate)
+                return Windows.Where(w => !w.Closed && w.Connection != null && w.Connection.Connected).Select(w => w.Connection).ToList();
+        }
+
         private static QueryWindow FindByFrame(IVsWindowFrame frame)
         {
             lock (Gate) return Windows.FirstOrDefault(w => ReferenceEquals(w.Frame, frame));
