@@ -66,6 +66,9 @@ namespace Quill.Ssms.CodeCompletion
 
         private bool Active => _session != null && !_session.IsDismissed;
 
+        /// <summary>The completion list is open (Tab and Enter are its own then).</summary>
+        internal bool ListOpen => Active;
+
         private int Caret => _view.Caret.Position.BufferPosition.Position;
 
         // ---------------------------------------------------------------- commands

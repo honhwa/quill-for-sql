@@ -54,6 +54,7 @@ you finish them with a space, Enter, `(`, `)` or `,` (`formatWordsWhileTyping`, 
 | Quill: Set Connection for This File | | The server and database completion reads names from (see Completion). Also: click Quill's database item in the status bar. |
 | Quill: Expand at Cursor | | `*` to the column list, `alter procedure name` to its definition (Tab in SSMS). |
 | Quill: Refresh Suggestions | | Forgets the cached database objects and reloads them. |
+| Rename Symbol | F2 | On a table alias (where it is declared, or in `c.Column`): renames it and every reference to it in its statement. Subqueries and CTE bodies that declare their own alias with that name keep theirs; a name already used in the query is refused with the reason. |
 
 Ctrl+K Ctrl+J replaces VS Code's Unfold All in SQL editors only.
 

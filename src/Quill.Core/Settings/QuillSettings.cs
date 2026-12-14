@@ -76,6 +76,11 @@ namespace Quill.Core.Settings
         /// </summary>
         public bool TurnOffSsmsLists { get; set; } = true;
         public bool HighlightOccurrences { get; set; } = true;
+        /// <summary>
+        /// SSMS: after you type over a table alias where it is declared, "Tab: rename c to cu" renames the
+        /// references to it in the statement. VS Code renames aliases with F2 (Rename Symbol) whatever this says.
+        /// </summary>
+        public bool AliasRenameHint { get; set; } = true;
         public int TriggerDelayMs { get; set; } = 100;
         /// <summary>
         /// SSMS only: milliseconds the mouse rests on an item in the completion list before that item's tooltip

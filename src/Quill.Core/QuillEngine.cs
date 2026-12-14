@@ -268,6 +268,39 @@ namespace Quill.Core
             }
         }
 
+        /// <summary>
+        /// The table alias at <paramref name="offset"/>, declared there or referenced there (c.Col, update c), with
+        /// every reference that binds to it, for renaming it (<see cref="AliasRename.RenameTo"/>). Null when the
+        /// token is not an alias. Never throws.
+        /// </summary>
+        public AliasRename AliasAt(string text, int offset)
+        {
+            try
+            {
+                return AliasRename.Find(text ?? "", Clamp(text, offset), SqlVersion, declarationOnly: false);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Like <see cref="AliasAt"/>, but only where the alias is declared ("from Customer c|"): what an editor
+        /// checks when the user starts typing over an alias, to offer renaming its references. Never throws.
+        /// </summary>
+        public AliasRename AliasDeclarationAt(string text, int offset)
+        {
+            try
+            {
+                return AliasRename.Find(text ?? "", Clamp(text, offset), SqlVersion, declarationOnly: true);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         private int SqlVersion => Settings.Formatting.SqlVersion <= 0 ? 170 : Settings.Formatting.SqlVersion;
 
         /// <summary>The database a USE before the caret switched to, or null.</summary>

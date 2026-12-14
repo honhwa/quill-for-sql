@@ -33,6 +33,8 @@ namespace Quill.Ssms.Features
             Run("turn off SSMS's own lists", () => SsmsListsOff.Run(adapter));
             // First: it only takes Tab / Shift+Tab while a snippet's placeholders are active.
             Run("snippets", () => Snippets.SnippetSession.Attach(view, filter));
+            // Before keyword case: it takes Tab only while its hint shows, and then nothing else should see that Tab.
+            Run("alias rename hint", () => Refactor.AliasRenameHint.Attach(view, filter));
             Run("parameter info", () => SignatureHelp.SignatureHelpFeature.Attach(view, filter));
             Run("keyword case while typing", () => TypingCase.TypingCaseFeature.Attach(view, filter));
             Run("execution monitor (view)", () => Execution.ExecutionFeature.AttachView(view, adapter, file, filter));

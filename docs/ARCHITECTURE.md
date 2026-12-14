@@ -42,6 +42,8 @@ ExpansionEdit e  = engine.ExpandAtCaret(text, caret, metadata); // Tab: * -> col
 SnippetExpansion x = engine.ExpandSnippet(text, start, length, snippet);  // body, caret, placeholders
 SignatureHelpResult h = engine.SignatureAt(text, caret, metadata);        // parameter info
 IReadOnlyList<TextSpan> o = engine.OccurrencesAt(text, caret, metadata);  // highlight references
+AliasRename a = engine.AliasAt(text, caret);            // a table alias and its references (rename)
+AliasRenameResult r = a.RenameTo("cu");                 // checked edits, or why not (taken, malformed)
 engine.FindOpenTransactions(sql)                        // BEGIN TRAN left open (reminder)
 engine.TabCaption(values) / MainWindowCaption(values)   // caption templates
 CrudResult c = engine.GenerateCrud(table, database);    // CRUD procedures, formatted
@@ -189,6 +191,13 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   `IUIElementProvider<Completion, ICompletionSession>`) with every column, key and index marks and the
   estimated row count; VS Code gets the same as a Markdown table. `StarExpansionHint` shows "Press Tab
   to expand columns" in its own adornment layer when the caret rests after an expandable `*`.
+  `Features/Refactor/AliasRenameHint` watches edits: when the first change of a burst is inside an alias
+  declaration (`engine.AliasDeclarationAt` on the snapshot before it) and, after a pause, the text is still
+  that snapshot with only the declaration changed, it asks `AliasRename.RenameTo` and shows "Tab: rename c
+  to cu (n references)" (or why the name is taken) in the same adornment layer. Tab, taken only while the
+  hint shows and after completion has passed on it, maps the reference spans from the old snapshot to the
+  current one and replaces them in one undo unit. The language server serves the same rename as
+  textDocument/prepareRename and textDocument/rename (`Handlers/RenameHandlers`).
   `CompletionHoverPreview` shows the same tooltip for an item the mouse rests on
   (`completion.hoverPreviewDelayMs`, default 400, 0 = off) without selecting it. It watches the mouse on
   the presenter's `SurfaceElement` (`IPopupIntellisensePresenter`). It maps the `ListBoxItem` to its

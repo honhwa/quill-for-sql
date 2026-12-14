@@ -57,6 +57,8 @@ namespace Quill.Core.Completion
         {
             /// <summary>The query parenthesis whose FROM holds it, or -1 for the statement's top level.</summary>
             public int Level = -1;
+            /// <summary>Its first token (the name's first part, the derived table's parenthesis, the @table).</summary>
+            public int At = -1;
             public int NameTok = -1;
             public int AliasTok = -1;
             public string Db, Schema, Name, Alias;
@@ -89,6 +91,11 @@ namespace Quill.Core.Completion
             public readonly HashSet<int> AliasRefs = new HashSet<int>();
             public readonly Dictionary<string, int> Ctes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             public readonly List<int> QueryParens = new List<int>();
+            /// <summary>
+            /// UNION / EXCEPT / INTERSECT keywords and the query level they split: each member of a set operation is
+            /// a scope of its own ("select c.a from A c union select c.b from B c" has two unrelated c).
+            /// </summary>
+            public readonly List<(int level, int tok)> Splits = new List<(int level, int tok)>();
             /// <summary>Object references keyed by their last name token.</summary>
             public readonly Dictionary<int, ObjRef> Objects = new Dictionary<int, ObjRef>();
         }
@@ -113,6 +120,57 @@ namespace Quill.Core.Completion
             var result = new Occurrences(c).Run(c.Caret);
             if (result.Count == 0) return None;
             return result.Distinct().OrderBy(i => i).Select(i => new TextSpan(c.T[i].Start, c.T[i].End - c.T[i].Start)).ToList();
+        }
+
+        /// <summary>A table alias: where it is declared and every token that names it (see <see cref="AliasAt"/>).</summary>
+        internal sealed class AliasTokens
+        {
+            public string Name;
+            public TextSpan Declaration;
+            public bool DeclarationQuoted;
+            /// <summary>The other tokens naming it, in text order: qualifiers (c.Col, [c].Col, c.*) and UPDATE / DELETE targets.</summary>
+            public List<(TextSpan span, bool quoted)> References = new List<(TextSpan, bool)>();
+        }
+
+        /// <summary>
+        /// The table alias whose declaration (or, unless <paramref name="declarationOnly"/>, one of whose
+        /// references) is at <paramref name="offset"/>: inside the token, at its end or at its start. References are
+        /// bound strictly by scope: an inner query that declares the same name keeps its own, a correlated subquery
+        /// that does not sees the outer one, each member of a UNION is separate. Null when the token is not an alias.
+        /// </summary>
+        internal static AliasTokens AliasAt(string text, int offset, int version, bool declarationOnly)
+        {
+            text = text ?? "";
+            var (ws, we) = BatchWindow.Around(text, offset);
+            var c = SqlContext.TokensOnly(text, offset, null, version, ws, we);
+            if (c.T.Count == 0) return null;
+            return new Occurrences(c).Alias(Math.Max(0, Math.Min(offset, text.Length)), declarationOnly);
+        }
+
+        private AliasTokens Alias(int offset, bool declarationOnly)
+        {
+            int w = TargetToken(offset);
+            if (w < 0 || !T[w].IsName) return null;
+            var st = Model(StatementOf(w));
+            Src s = null;
+            if (st.AliasDefs.TryGetValue(w, out var declared)) s = declared;
+            else if (!declarationOnly && !PrecededByDot(w) && !st.ChainTok.ContainsKey(w) && (FollowedByDot(w) || st.AliasRefs.Contains(w)))
+                s = ResolveRef(st, T[w].Name, w, strict: true);
+            if (s == null || s.AliasTok < 0) return null;
+
+            var decl = T[s.AliasTok];
+            var result = new AliasTokens
+            {
+                Name = decl.Name,
+                Declaration = new TextSpan(decl.Start, decl.End - decl.Start),
+                DeclarationQuoted = decl.Kind == TokKind.Quoted,
+            };
+            foreach (int i in AliasSpans(st, s, strict: true).Distinct().OrderBy(i => i))
+            {
+                if (i == s.AliasTok) continue;
+                result.References.Add((new TextSpan(T[i].Start, T[i].End - T[i].Start), T[i].Kind == TokKind.Quoted));
+            }
+            return result;
         }
 
         // ---------------------------------------------------------------- classification
@@ -227,7 +285,7 @@ namespace Quill.Core.Completion
 
         // ---------------------------------------------------------------- spans per kind
 
-        private List<int> AliasSpans(Stmt st, Src s)
+        private List<int> AliasSpans(Stmt st, Src s, bool strict = false)
         {
             var result = new List<int>();
             if (s.AliasTok >= 0) result.Add(s.AliasTok);
@@ -237,7 +295,7 @@ namespace Quill.Core.Completion
                 if (!T[i].IsName || !Eq(T[i].Name, name) || PrecededByDot(i)) continue;
                 if (!(FollowedByDot(i) || st.AliasRefs.Contains(i))) continue;
                 if (st.ChainTok.ContainsKey(i)) continue;
-                if (ReferenceEquals(ResolveRef(st, name, i), s)) result.Add(i);
+                if (ReferenceEquals(ResolveRef(st, name, i, strict), s)) result.Add(i);
             }
             return result;
         }
@@ -387,15 +445,30 @@ namespace Quill.Core.Completion
             }
         }
 
-        /// <summary>The source an alias or table name means at a token: the nearest query level first.</summary>
-        private Src ResolveRef(Stmt st, string name, int at)
+        /// <summary>
+        /// The source an alias or table name means at a token: the nearest query level first, and at each level
+        /// only the member of a UNION / EXCEPT / INTERSECT the token is in. Unless <paramref name="strict"/>, a name
+        /// nothing in scope declares falls back to any source with that name in the statement (highlights in
+        /// unfinished SQL); a rename wants only what is really in scope.
+        /// </summary>
+        private Src ResolveRef(Stmt st, string name, int at, bool strict = false)
         {
             foreach (int level in LevelsOf(st, at))
             {
-                var s = st.Sources.FirstOrDefault(x => x.Level == level && !x.InsertTarget && Eq(x.RefName, name));
+                int branch = Branch(st, level, at);
+                var s = st.Sources.FirstOrDefault(x => x.Level == level && !x.InsertTarget && Eq(x.RefName, name) && Branch(st, level, x.At) == branch);
                 if (s != null) return s;
             }
-            return st.Sources.FirstOrDefault(x => Eq(x.RefName, name));
+            return strict ? null : st.Sources.FirstOrDefault(x => Eq(x.RefName, name));
+        }
+
+        /// <summary>Which member of a set operation at <paramref name="level"/> a token is in (0 before any UNION).</summary>
+        private static int Branch(Stmt st, int level, int tok)
+        {
+            int n = 0;
+            foreach (var split in st.Splits)
+                if (split.level == level && split.tok < tok) n++;
+            return n;
         }
 
         /// <summary>Query parentheses around a token, innermost first, then -1 (the statement level).</summary>
@@ -526,11 +599,16 @@ namespace Quill.Core.Completion
                         case "OUTPUT":
                         case "SET":
                         case "SELECT":
+                        case "VALUES":
+                        case "FOR":
+                            inFrom = false;
+                            expect = false;
+                            i++;
+                            continue;
                         case "UNION":
                         case "EXCEPT":
                         case "INTERSECT":
-                        case "VALUES":
-                        case "FOR":
+                            st.Splits.Add((level, i));
                             inFrom = false;
                             expect = false;
                             i++;
@@ -586,7 +664,7 @@ namespace Quill.Core.Completion
         {
             next = i + 1;
             var t = T[i];
-            var src = new Src { Level = level };
+            var src = new Src { Level = level, At = i };
             if (t.Kind == TokKind.LParen)
             {
                 int close = t.Match >= 0 ? Math.Min(t.Match, end) : end;

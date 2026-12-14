@@ -25,6 +25,14 @@ T-SQL formatting inside SQL Server Management Studio, driven by `Quill.Core`. On
   - typing `;` with `formatOnSemicolon` -> lets the `;` through, then `FormatCompletedStatement`
   - Paste with `formatOnPaste` -> lets the paste through, then formats the pasted range
 
+  - Tab while the alias rename hint shows (`completion.aliasRenameHint`): after you type over a table
+    alias where it is declared (`from Customer c` to `cu`), "Tab: rename c to cu (n references)" appears
+    next to it, and Tab renames the references in its statement (one undo step, "Quill rename alias").
+    Subqueries and CTE bodies that declare their own alias with that name keep theirs; a name that is
+    already used in the query is refused with a note instead. Esc, moving the caret out of the name,
+    editing anywhere else or typing a space after it ends the offer. The completion list, snippet
+    placeholders and `*` expansion still have Tab first.
+
   The result is one buffer edit in a single undo step ("Quill: Format"); the caret (and selection) is
   moved with `FormatResult.MapOffset` so it stays on the same token. The result message goes to the
   status bar; syntax errors go to the **Quill** pane of the Output window (when `reportSyntaxErrors`

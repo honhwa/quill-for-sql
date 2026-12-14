@@ -16,6 +16,9 @@ namespace Quill.Core.Completion
     {
         private static readonly Regex Regular = new Regex(@"^[A-Za-z_@#\p{L}][A-Za-z0-9_@#$\p{L}\p{Nd}]*$", RegexOptions.Compiled);
 
+        /// <summary>A name that needs no quoting by its characters (it may still be a reserved word).</summary>
+        internal static bool IsRegular(string name) => !string.IsNullOrEmpty(name) && Regular.IsMatch(name);
+
         /// <summary>[name], with ] doubled.</summary>
         public static string Quote(string name) => "[" + (name ?? "").Replace("]", "]]") + "]";
 
