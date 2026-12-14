@@ -143,6 +143,28 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
+        public void From_AliasesInOtherStatementsAreFree()
+        {
+            Assert.Contains("Sales.Customer as c", Inserts(At("select * from Sales.Customer as c where c.CustomerID = 1\r\n\r\nselect * from cust|")));
+            Assert.Contains("Sales.Customer as c", Inserts(At("select * from Sales.Customer as c;\r\nselect * from cust|")));
+            // In the same statement (a subquery) it is still taken.
+            Assert.Contains("Sales.Customer as c1", Inserts(At("select * from Sales.Customer as c where exists (select * from cust|")));
+        }
+
+        [Theory]
+        [InlineData("delete from cust|", "Sales.Customer")]
+        [InlineData("delete top (10) from cust|", "Sales.Customer")]
+        [InlineData("delete top (10) percent from cust|", "Sales.Customer")]
+        [InlineData("with x as (select 1 as a) delete from cust|", "Sales.Customer")]
+        [InlineData("delete c from cust|", "Sales.Customer as c")]
+        [InlineData("delete from Sales.Customer from cust|", "Sales.Customer as c")]
+        public void Delete_TheTargetTakesNoAlias(string text, string expected)
+        {
+            Assert.Contains(expected, Inserts(At(text)));
+            if (!expected.Contains(" as ")) Assert.DoesNotContain(Inserts(At(text)), i => i.StartsWith("Sales.Customer as", System.StringComparison.Ordinal));
+        }
+
+        [Fact]
         public void From_AliasAvoidsOnesAlreadyUsed()
         {
             var list = At("select * from Sales.Customer as c join |");

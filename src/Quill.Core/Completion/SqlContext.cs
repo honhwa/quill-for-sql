@@ -390,6 +390,47 @@ namespace Quill.Core.Completion
         /// <summary>The index after a token, jumping over a parenthesised group that starts there.</summary>
         private int Skip(int i) => T[i].Kind == TokKind.LParen ? (T[i].Match >= 0 ? T[i].Match + 1 : T.Count) : i + 1;
 
+        /// <summary>
+        /// Whether the FROM at <paramref name="fromTok"/> is DELETE's own ("delete from Orders", "delete top (10)
+        /// from Orders", also after a WITH): it names the target, which takes no alias. A FROM after a name or
+        /// another FROM lists sources that may ("delete o from Orders o", "delete from Orders from Orders o join").
+        /// </summary>
+        private bool NamesTheDeleteTarget(int fromTok)
+        {
+            // Back to the DELETE keyword over parenthesized groups (a CTE's body, TOP's count).
+            int k = fromTok - 1;
+            while (k >= StatementStart && k >= 0)
+            {
+                var t = T[k];
+                if (t.Kind == TokKind.RParen && t.Match >= 0 && t.Match < k) { k = t.Match - 1; continue; }
+                if (t.Is("DELETE")) break;
+                if (t.Is("FROM") || t.Is("SELECT") || t.Is("UPDATE") || t.Is("INSERT") || t.Is("MERGE") || t.Kind == TokKind.Semicolon) return false;
+                k--;
+            }
+            if (k < 0 || k < StatementStart || !T[k].Is("DELETE")) return false;
+            for (int j = k + 1; j < fromTok && j < T.Count; j = Skip(j))
+            {
+                var t = T[j];
+                if (t.Is("TOP") || t.Is("PERCENT") || t.Kind == TokKind.LParen) continue;
+                if (t.Is("FROM") || t.IsName) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The name right after DELETE or UPDATE when a FROM follows: an alias declared in that FROM ("delete o
+        /// from Orders o"), not one already in use.
+        /// </summary>
+        public bool IsDmlTargetAlias(Source s)
+        {
+            if (s == null || s.Object != null || s.StartTok <= 0 || s.StartTok >= T.Count) return false;
+            int k = s.StartTok - 1;
+            if (T[k].Kind == TokKind.RParen && T[k].Match > 0) k = T[k].Match - 1; // TOP (n)
+            if (k >= 0 && T[k].Is("PERCENT")) k--;
+            if (k >= 0 && T[k].Is("TOP")) k--;
+            return k >= 0 && (T[k].Is("DELETE") || T[k].Is("UPDATE"));
+        }
+
         private Tok At(int i) => i >= 0 && i < T.Count ? T[i] : null;
 
         // ---------------------------------------------------------------- caret word and qualifier
@@ -1455,7 +1496,7 @@ namespace Quill.Core.Completion
                         case "FROM":
                             clause = Clause.TableName;
                             Filter = ObjectFilter.Rowsets;
-                            AliasOnCommit = h != "DELETE" || Sources.Count > 0;
+                            AliasOnCommit = !NamesTheDeleteTarget(i);
                             expectSource = true;
                             sourceDone = false;
                             continue;

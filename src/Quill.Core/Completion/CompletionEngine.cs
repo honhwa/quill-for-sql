@@ -482,10 +482,11 @@ namespace Quill.Core.Completion
                 var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 // The half-typed table name parses as a source too: "from a|" must not take "a".
                 bool BeingTyped(Source s) => _c.WordIndex >= 0 && s.StartTok <= _c.WordIndex && _c.WordIndex <= s.EndTok;
-                foreach (var s in _c.Sources) if (!BeingTyped(s)) taken.Add(s.RefName);
+                foreach (var s in _c.Sources) if (!BeingTyped(s) && !_c.IsDmlTargetAlias(s)) taken.Add(s.RefName);
                 foreach (var s in _c.OuterSources) if (!BeingTyped(s)) taken.Add(s.RefName);
-                // Every alias in the batch, so subqueries don't reuse an outer alias.
-                for (int i = 0; i + 1 < _c.T.Count; i++)
+                // Every alias in the statement, so subqueries don't reuse an outer alias (other statements may).
+                int end = Math.Min(_c.T.Count, _c.StatementEnd > _c.StatementStart ? _c.StatementEnd : _c.T.Count);
+                for (int i = Math.Max(0, _c.StatementStart); i + 1 < end; i++)
                 {
                     var t = _c.T[i];
                     if (t.Is("AS") && _c.T[i + 1].IsName) taken.Add(_c.T[i + 1].Name);
