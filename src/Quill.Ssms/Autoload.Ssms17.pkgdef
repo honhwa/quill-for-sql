@@ -1,0 +1,5 @@
+; SSMS 17-20: load Quill when SSMS starts (no solution open, or one open), so its always-on features start then.
+[$RootKey$\AutoLoadPackages\{ADFC4E64-0397-11D1-9F4E-00A0C911004F}]
+"{e52d275c-2270-4801-8ba3-fe941b54a768}"=dword:00000000
+[$RootKey$\AutoLoadPackages\{f1536ef8-92ec-443c-9ed7-fdadf150da82}]
+"{e52d275c-2270-4801-8ba3-fe941b54a768}"=dword:00000000

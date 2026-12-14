@@ -22,6 +22,9 @@ namespace Quill.Ssms.Interop
 
         public static ServiceSource FromOle(OleServiceProvider sp) => sp == null ? null : new ServiceSource(sp, null);
 
+        /// <summary>A managed service provider, such as an MPF package (the SSMS 21+ startup loader).</summary>
+        public static ServiceSource FromManaged(System.IServiceProvider sp) => sp == null ? null : new ServiceSource(null, sp);
+
         /// <summary>The service provider an editor object (view or buffer adapter) was sited with, if any.</summary>
         public static ServiceSource FromSitedObject(object o)
         {

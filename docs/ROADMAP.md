@@ -8,7 +8,7 @@ tests or checked by hand; "Not started" means only the settings model exists.
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Format Document (Ctrl+K, Ctrl+D; vim `gg=G`) | Done | Batches split at GO / SQLCMD lines; a batch with syntax errors is skipped (or the whole format aborts, per `onSyntaxError`) |
-| Format Selection (Ctrl+K, Ctrl+F; vim `=`) | Done | Widened to whole statements; innermost statements under the selection |
+| Format Selection (Ctrl+K, Ctrl+F; vim `=`) | Done | Widened to whole statements; innermost statements under the selection. A selection that is exactly one unit inside a statement (subquery, UNION member, CTE body, CASE, clause, select list) formats just that unit (`rangeMode: "WholeStatements"` turns this off) |
 | Format Current Statement (Ctrl+K, Ctrl+J; vim `==`) | Done | Innermost statement at the caret, spliced into place; if the batch does not parse, the blank-line paragraph around the caret is tried on its own |
 | Format on `;` | Done in Core and VS Code; SSMS hook in place | Quiet: does nothing until the statement parses |
 | Format on paste | SSMS only | |

@@ -34,6 +34,8 @@ namespace Quill.Ssms
                 QuillHost.OfferServices(ServiceSource.FromOle(psp), fromPackage: true);
                 QuillHost.EnsureInitialized();
                 Log.Write("QuillPackage loaded");
+                // SSMS 17-20 auto-load the package when SSMS starts (Autoload.Ssms17.pkgdef).
+                QuillStartup.Start(null);
             }
             catch (Exception ex)
             {

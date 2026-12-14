@@ -90,7 +90,7 @@ namespace Quill.Ssms.Features.ObjectExplorer
         }
 
         /// <summary>Object Explorer's trees: TreeViews on this thread inside a control whose type is Object Explorer's.</summary>
-        private static List<TreeView> FindTrees()
+        internal static List<TreeView> FindTrees()
         {
             var found = new List<TreeView>();
             var className = new StringBuilder(256);

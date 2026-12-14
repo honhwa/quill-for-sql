@@ -44,7 +44,7 @@ you finish them with a space, Enter, `(`, `)` or `,` (`formatWordsWhileTyping`, 
 | Command | Key | What it does |
 | --- | --- | --- |
 | Format Document | Shift+Alt+F | Formats every batch that parses. |
-| Format Selection | Ctrl+K Ctrl+F | Formats the whole statements the selection touches. |
+| Format Selection | Ctrl+K Ctrl+F | Formats the whole statements the selection touches; a selection that is exactly one piece of a statement (a subquery, a UNION member, a CTE body, a CASE expression, a WHERE clause) formats just that piece. |
 | Quill: Format Current Statement | Ctrl+K Ctrl+J | Formats the innermost statement at the caret. Also in the editor context menu. |
 | Quill: Open Settings | | Opens `settings.json`, creating it with defaults if needed. |
 | Quill: Open Active Formatting Profile | | Opens `profiles/<active>.json`, or settings.json if the active profile is the built-in one. |
@@ -135,8 +135,11 @@ VS Code's own list settings (selection, commit characters, Tab/Enter) apply to t
 VSCodeVim's `=` operator runs Format Selection, and Quill widens a range to whole statements, so:
 
 - `==` formats the statement on the current line (inside a procedure: just that statement, indented
-  for its context);
-- `=ap`, `=G`, or `=` over a visual selection formats every statement the lines touch;
+  for its context), unless the line is a whole query by itself (say a one-line subquery), which is
+  formatted alone;
+- `=` over lines that are exactly one piece of a statement (a UNION member, a subquery, a CTE body)
+  formats just that piece; otherwise `=ap`, `=G`, or `=` over a visual selection formats every statement
+  the lines touch;
 - `gg=G` formats the whole document.
 
 A statement formatted this way comes out exactly as Format Document would produce it. This needs

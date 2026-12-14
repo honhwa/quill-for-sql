@@ -34,10 +34,16 @@ namespace Quill.Core.Settings
 
     public enum RangeFormatMode
     {
-        /// <summary>Format whole statements touching the selection (vim: == formats the statement under the cursor).</summary>
+        /// <summary>
+        /// A selection that is exactly one unit inside a statement (a subquery, a UNION member, a CTE body, a CASE
+        /// expression, a clause, a select list) formats just that unit; anything else formats the whole statements
+        /// it touches (vim: == formats the statement under the cursor unless the line is a whole query on its own).
+        /// </summary>
         Statement,
         /// <summary>Only re-indent the selected lines to where the formatter would put them (vim-like =).</summary>
         Reindent,
+        /// <summary>Always format the whole statements the selection touches, even when it is one unit inside one.</summary>
+        WholeStatements,
     }
 
     public sealed class FormattingSettings
@@ -71,6 +77,11 @@ namespace Quill.Core.Settings
         public bool TurnOffSsmsLists { get; set; } = true;
         public bool HighlightOccurrences { get; set; } = true;
         public int TriggerDelayMs { get; set; } = 100;
+        /// <summary>
+        /// SSMS only: milliseconds the mouse rests on an item in the completion list before that item's tooltip
+        /// shows (without selecting it); 0 turns the hover preview off.
+        /// </summary>
+        public int HoverPreviewDelayMs { get; set; } = 400;
         public bool QualifyColumnsWithAlias { get; set; } = true;
         public bool IncludeDefaultSchema { get; set; }
         public bool ReverseJoinCondition { get; set; } = true;
@@ -225,6 +236,35 @@ namespace Quill.Core.Settings
         /// the light [+]/[-] boxes, and a dark selection when the pane does not have focus.
         /// </summary>
         public bool DarkTree { get; set; } = true;
+
+        /// <summary>
+        /// When Object Explorer connects to a server, open a new query window on the database that a rule in
+        /// <see cref="OpenQueryRules"/> names for that server (one window per matching rule).
+        /// </summary>
+        public bool OpenQueryOnConnect { get; set; } = true;
+
+        /// <summary>
+        /// With <see cref="OpenQueryOnConnect"/>: also expand the server's Databases folder in Object Explorer and
+        /// select the database the window opened on.
+        /// </summary>
+        public bool OpenQuerySelectsDatabase { get; set; } = true;
+
+        /// <summary>Server and database pairs for <see cref="OpenQueryOnConnect"/>.</summary>
+        public List<OpenQueryRule> OpenQueryRules { get; set; } = new List<OpenQueryRule>();
+    }
+
+    public sealed class OpenQueryRule
+    {
+        public bool Enabled { get; set; } = true;
+
+        /// <summary>
+        /// Server name as shown in Object Explorer; * and ? wildcards. ".", "(local)" and "localhost" match a
+        /// rule naming this machine, and the other way round.
+        /// </summary>
+        public string Server { get; set; } = "";
+
+        /// <summary>Database the new query window opens on.</summary>
+        public string Database { get; set; } = "";
     }
 
     public sealed class CsvExportSettings

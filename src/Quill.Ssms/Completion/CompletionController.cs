@@ -19,7 +19,8 @@ namespace Quill.Ssms.CodeCompletion
     /// - Tab with no list expands "*" into columns and "alter procedure name" into the definition (a hint says so
     ///   when the caret rests after such a "*": StarExpansionHint);
     /// - a snippet item inserts its expansion (Features.Snippets.SnippetSession); with "commit snippets immediately"
-    ///   Tab right after a complete shortcut expands it without the list.
+    ///   Tab right after a complete shortcut expands it without the list;
+    /// - resting the mouse on an item shows its tooltip without selecting it (CompletionHoverPreview).
     /// </summary>
     internal sealed class CompletionController
     {
@@ -280,6 +281,7 @@ namespace Quill.Ssms.CodeCompletion
             }
             if (session.SelectedCompletionSet != set) session.SelectedCompletionSet = set;
             set.SelectBestMatch();
+            CompletionHoverPreview.Attach(session, Settings.HoverPreviewDelayMs);
             if (list.MetadataPending && md != null) QuillHost.SetStatus("Quill: loading database objects...");
         }
 

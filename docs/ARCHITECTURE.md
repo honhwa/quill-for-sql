@@ -72,15 +72,28 @@ for a status bar), `MapOffset(int)` (keeps the caret on the same token after the
 
 ### Range formatting semantics (the vim `=` contract)
 
-A range is widened to whole statements:
+A range is widened to whole statements, unless it is exactly one unit inside a statement:
 
-- the range touches one statement: the innermost statement containing it is formatted (so `==` on a
-  line inside a procedure formats just that SELECT, indented for its context);
+- the range (trimmed of whitespace, and of comments at its edges) is exactly one syntactic unit inside
+  a statement: only that unit is formatted and the rest of the statement stays byte for byte. A unit is
+  a fragment of the parsed statement whose first and last tokens are the range's: a query (a UNION
+  member, a subquery or derived table body, a CTE body), a CASE expression, a search condition, a
+  clause (FROM, WHERE, GROUP BY, HAVING, ORDER BY), a join or table reference, a scalar expression, or
+  a whole select list. Text that would parse on its own but is no node of the statement does not count
+  (`b = 1 or c = 2` out of `a = 1 and b = 1 or c = 2`), nor does the left part of a chain of the same
+  operator (`A union all B` out of `A union all B union all C`, `x and y` out of `x and y and z`);
+- a single whole line (vim's `==`) only counts as a unit when it is a query, subquery, CASE expression
+  or CTE by itself; any other line (`from ...`, `where ...`, one column) still formats its statement;
+- the range touches one statement otherwise: the innermost statement containing it is formatted (so `==`
+  on a line inside a procedure formats just that SELECT, indented for its context);
 - the range spans several statements: each statement it touches is formatted;
 - `gg=G` selects everything, which is the same as Format Document.
 
-The batch is always formatted as a whole and only the target statements are spliced back, so a
-statement formatted with `==` comes out exactly as Format Document would produce it.
+The batch is always formatted as a whole and only the target statements (or the unit) are spliced
+back, so a statement formatted with `==` comes out exactly as Format Document would produce it. A unit's
+text is taken from the formatted batch the same way; its lines after the first keep their indentation
+relative to the unit's first line, measured from the column the unit starts at, so it stays where it
+was. `formatting.rangeMode: "WholeStatements"` turns units off (every range formats whole statements).
 
 ## Settings
 
@@ -140,9 +153,19 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   `IUIElementProvider<Completion, ICompletionSession>`) with every column, key and index marks and the
   estimated row count; VS Code gets the same as a Markdown table. `StarExpansionHint` shows "Press Tab
   to expand columns" in its own adornment layer when the caret rests after an expandable `*`.
-- Editor features hang off the MEF text view listener, because the package is only loaded when a
-  Quill menu command runs: `Features/FeatureHub` starts global features once (first SQL editor) and
-  attaches per-view ones; per-view command hooks implement `IViewCommandHandler` and are chained after
+  `CompletionHoverPreview` shows the same tooltip for an item the mouse rests on
+  (`completion.hoverPreviewDelayMs`, default 400, 0 = off) without selecting it. It watches the mouse on
+  the presenter's `SurfaceElement` (`IPopupIntellisensePresenter`). It maps the `ListBoxItem` to its
+  `Completion` through the presenter's internal `CompletionView.Completion`, the same in the SSMS 19 and 22
+  shells. It shows a WPF `Popup` beside the list.
+- Editor features hang off the MEF text view listener: `Features/FeatureHub` starts global features once
+  and attaches per-view ones. Global features start with SSMS (`QuillStartup`, once the shell is idle):
+  SSMS 17-20 auto-load `QuillPackage` (Autoload.Ssms17.pkgdef, synchronous, which those shells allow);
+  SSMS 21+ block synchronous auto-load, so the Ssms21 build adds `QuillLoader`, a small MPF
+  `AsyncPackage` that loads in the background (Autoload.Ssms21.pkgdef, the only MPF use, so the SSMS
+  17-20 build stays free of version-specific MPF assemblies). The first SQL editor still starts them
+  if neither ran. The build appends the right Autoload pkgdef to Quill.Ssms.pkgdef. Per-view command
+  hooks implement `IViewCommandHandler` and are chained after
   completion in `SqlCommandFilter` (snippets first, so Tab moves between placeholders).
 - `Features/`:
   - `Snippets`: placeholder sessions (Tab / Shift+Tab) and Edit Snippets.
@@ -161,6 +184,17 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   - `ObjectExplorer`: in a dark theme, Object Explorer's WinForms tree gets `SetWindowTheme
     ("DarkMode_Explorer")` (arrows, dark selection when unfocused); found by scanning the UI thread's
     windows, as nothing hooks its creation.
+    `OpenQueryOnConnect` (`objectExplorer.openQueryOnConnect` and `openQueryRules`): Object Explorer has
+    no connect event, so a 1 s timer watches the tree for new root nodes (`ObjectExplorerControl.
+    AddHierarchy` adds one per connected server). For a SQL Server root it takes the connection the way
+    New Query on a node does (ObjectExplorer's `Utils.GetUIConnectionWithDatabaseForNode`, then
+    ConnectionDlg's `UIConnectionInfoUtil.SetDatabaseName`) and opens a window with
+    `ScriptFactory.CreateNewBlankScript`, one per matching rule (`Core/Analysis/OpenQueryRules`, server
+    matching as for environment rules). Roots already there when Quill starts count only during SSMS's
+    first 90 seconds, so a connection made at startup still opens its window.
+    `objectExplorer.openQuerySelectsDatabase` first selects the database in the tree with the
+    `IObjectExplorerService` FindNode and SynchronizeTree (Synchronize's own path, which expands the
+    Databases folder), then folds the database node again.
 - `QueryWindowMetadata` is the one place that decides a window's connection and database (USE before
   the caret, the live database, the caption, the connect dialog's database).
 - Installed by copying the extension folder into each SSMS's `Common7\IDE\Extensions`: either
@@ -182,6 +216,24 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
 - Waits for the affected SSMS to close (checked every second). Copies itself to `Program Files\Quill`
   and registers under `HKLM\...\Uninstall\Quill`, so Installed apps can run it with `/uninstall`;
   removes both when Quill is gone from everywhere. Log: `%APPDATA%\Quill\logs\setup.log`.
+- "Also set up": personal extras, each with its own box. The Release build runs
+  `tools/collect-personal.ps1`, which gathers them from the build machine into `artifacts\personal`
+  (never in git; `-p:QuillPersonal=false` leaves them out), and Setup offers whatever is there:
+  - VsVim (pinned version and SHA-256, cached in `artifacts\vsvim`), installed per user into each ticked
+    SSMS 21+ with the VS installer's `VSIXInstaller.exe /quiet /instanceIds:<id>`;
+  - the vimrc VsVim reads (first of `.vsvimrc`, `_vsvimrc`, `vsvimrc`, `.vimrc`, `_vimrc`, `vimrc`),
+    written to the profile; a different one already there is kept as `*.before-quill`;
+  - Vim keys and SSMS 17 shortcuts: Setup writes the SSMS folder to `%APPDATA%\Quill\ssms-shortcuts-pending.txt`
+    and Quill (`Features/SsmsShortcuts.cs`) changes those commands' bindings through DTE on the next
+    start, so every other shortcut stays (importing a .vssettings would replace them all). VsVim only
+    clears the Global and Text Editor scopes, so the "SQL Query Editor" Ctrl keys (E, D, T, R, U) and the
+    other keys ViEmu had in 17 are freed for it; Alt+R, Alt+D and Ctrl+Shift+N take over. The unnamed
+    database list command cannot be rebound through DTE, so it goes through an export, edit and import of
+    the keyboard settings;
+  - the look (`environment.visualExperience.*`, `environment.fontsAndColors.*`) and the other options
+    of the newest SSMS 21+ `settings.json`, merged key by key into each ticked SSMS 21+ per-user
+    `settings.json` (first saved as `settings.json.before-quill`); per-user fonts those settings name
+    are carried and installed machine-wide when missing.
 - `Quill.ico` / `QuillLogo.png` are drawn by `make-icon.py`.
 
 ### VS Code / Azure Data Studio (hosts/vscode + src/Quill.LanguageServer)
@@ -189,7 +241,7 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
 - The extension starts the .NET language server and registers it for the `sql` language
   (the mssql extension's language id).
 - Formatting is standard LSP (`textDocument/formatting`, `rangeFormatting`, `onTypeFormatting` on `;`),
-  so VSCodeVim's `=` (which calls Format Selection) gets the same statement semantics as SSMS.
+  so VSCodeVim's `=` (which calls Format Selection) gets the same statement and unit semantics as SSMS.
 - The server is hand-written JSON-RPC over stdio (System.Text.Json, no LSP library): `LspServer`
   dispatches one handler per method, and each feature (`ILspFeature`: text sync, formatting, settings)
   registers its handlers and capabilities. Full document sync; positions are UTF-16, like .NET strings.
