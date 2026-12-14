@@ -54,11 +54,24 @@ namespace Quill.Setup
         private Label _extrasTitle;
         private FlowLayoutPanel _extrasPanel;
 
+        // "Advanced": SQL Complete and the extras, folded away behind one line that says what will happen.
+        private FlowLayoutPanel _advancedRow;
+        private LinkLabel _advancedToggle;
+        private Label _advancedSummary;
+        private FlowLayoutPanel _advancedPanel;
+        private bool _advancedOpen;
+        // What is offered, kept apart from Control.Visible, which also reads false while Advanced is folded.
+        private bool _offerSqlComplete;
+        private bool OfferExtras => !_uninstallMode && _extras.Count > 0;
+        private const int CollapsedHeight = 600;
+
         private sealed class Row
         {
             public Target Target;
             public CheckBox Check;
             public Label Status;
+            /// <summary>"update just this one": acts on this row alone, without the extras.</summary>
+            public LinkLabel Only;
             public SsmsTarget Ssms => Target as SsmsTarget;
         }
 
@@ -75,7 +88,7 @@ namespace Quill.Setup
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.White;
-            ClientSize = new Size(640, 830);
+            ClientSize = new Size(640, CollapsedHeight);
 
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty, Padding = Padding.Empty };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -196,6 +209,7 @@ namespace Quill.Setup
                 Margin = new Padding(18, 0, 0, 8),
             };
             BuildExtras();
+            BuildAdvanced();
             _warning = new Label { ForeColor = Warn, AutoSize = true, MaximumSize = new Size(590, 0), Margin = new Padding(0, 2, 0, 4), Visible = false };
             _progress = new ProgressBar { Style = ProgressBarStyle.Marquee, Height = 6, Dock = DockStyle.Top, Margin = new Padding(0, 4, 0, 4), Visible = false };
             _result = new Label { AutoSize = true, MaximumSize = new Size(590, 0), Margin = new Padding(0, 2, 0, 2), Visible = false };
@@ -214,22 +228,104 @@ namespace Quill.Setup
                 WordWrap = false,
             };
 
-            body.RowCount = 11;
+            body.RowCount = 9;
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            for (int i = 0; i < 9; i++) body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            for (int i = 0; i < 7; i++) body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.Controls.Add(intro, 0, 0);
             body.Controls.Add(_list, 0, 1);
-            body.Controls.Add(_sqlComplete, 0, 2);
-            body.Controls.Add(_sqlCompleteNote, 0, 3);
-            body.Controls.Add(_extrasTitle, 0, 4);
-            body.Controls.Add(_extrasPanel, 0, 5);
-            body.Controls.Add(_warning, 0, 6);
-            body.Controls.Add(_progress, 0, 7);
-            body.Controls.Add(_result, 0, 8);
-            body.Controls.Add(_toggleDetails, 0, 9);
-            body.Controls.Add(_details, 0, 10);
+            body.Controls.Add(_advancedRow, 0, 2);
+            body.Controls.Add(_advancedPanel, 0, 3);
+            body.Controls.Add(_warning, 0, 4);
+            body.Controls.Add(_progress, 0, 5);
+            body.Controls.Add(_result, 0, 6);
+            body.Controls.Add(_toggleDetails, 0, 7);
+            body.Controls.Add(_details, 0, 8);
             return body;
+        }
+
+        private void BuildAdvanced()
+        {
+            _advancedToggle = new LinkLabel
+            {
+                Text = "\u25B8 Advanced",
+                AutoSize = true,
+                LinkColor = Accent,
+                ActiveLinkColor = AccentDark,
+                LinkBehavior = LinkBehavior.HoverUnderline,
+                Font = new Font("Segoe UI Semibold", 9.75F),
+                Margin = new Padding(0, 2, 8, 2),
+            };
+            _advancedToggle.LinkClicked += (s, e) => SetAdvancedOpen(!_advancedOpen);
+            _advancedSummary = new Label { AutoSize = true, ForeColor = Muted, MaximumSize = new Size(480, 0), Margin = new Padding(0, 4, 0, 2) };
+            _advancedRow = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                AutoSize = true,
+                Dock = DockStyle.Top,
+                Margin = new Padding(0, 2, 0, 4),
+            };
+            _advancedRow.Controls.Add(_advancedToggle);
+            _advancedRow.Controls.Add(_advancedSummary);
+            _advancedPanel = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoSize = true,
+                Dock = DockStyle.Top,
+                Margin = new Padding(14, 0, 0, 4),
+                Visible = false,
+            };
+            _advancedPanel.Controls.Add(_sqlComplete);
+            _advancedPanel.Controls.Add(_sqlCompleteNote);
+            _advancedPanel.Controls.Add(_extrasTitle);
+            _advancedPanel.Controls.Add(_extrasPanel);
+        }
+
+        private void SetAdvancedOpen(bool open)
+        {
+            _advancedOpen = open;
+            _advancedToggle.Text = (open ? "\u25BE" : "\u25B8") + " Advanced";
+            _advancedSummary.Visible = !open;
+            _advancedPanel.Visible = open;
+            int height = CollapsedHeight;
+            if (open)
+            {
+                height += _advancedPanel.GetPreferredSize(new Size(590, 0)).Height;
+                height = Math.Min(height, Screen.FromControl(this).WorkingArea.Height - 60);
+            }
+            ClientSize = new Size(ClientSize.Width, height);
+        }
+
+        /// <summary>What the folded "Advanced" part will do, in one line.</summary>
+        private void UpdateAdvanced()
+        {
+            bool any = _offerSqlComplete || OfferExtras;
+            _advancedRow.Visible = any;
+            if (!any)
+            {
+                if (_advancedOpen) SetAdvancedOpen(false);
+                return;
+            }
+            var parts = new List<string>();
+            if (_offerSqlComplete) parts.Add(_sqlComplete.Checked ? "turns off SQL Complete" : "leaves SQL Complete on");
+            var names = _extras.Where(x => x.Check.Checked && x.Check.Enabled).Select(x => ShortName(x.Kind)).ToList();
+            if (names.Count > 0) parts.Add((parts.Count > 0 ? "also sets up " : "sets up ") + Join(names));
+            string text = parts.Count == 0 ? "nothing extra" : string.Join("; ", parts);
+            _advancedSummary.Text = char.ToUpperInvariant(text[0]) + text.Substring(1) + ".";
+        }
+
+        private static string ShortName(Extra kind)
+        {
+            switch (kind)
+            {
+                case Extra.VsVim: return "VsVim";
+                case Extra.Vimrc: return "your " + Personal.VimrcName;
+                case Extra.Shortcuts: return "Vim keys";
+                case Extra.Look: return "your SSMS look";
+                default: return "your other SSMS options";
+            }
         }
 
         /// <summary>The personal extras this Setup carries (tools\collect-personal.ps1), each with its own box.</summary>
@@ -274,7 +370,7 @@ namespace Quill.Setup
 
         private void UpdateExtras(bool firstTime)
         {
-            bool show = !_uninstallMode && _extras.Count > 0;
+            bool show = OfferExtras;
             _extrasTitle.Visible = show;
             _extrasPanel.Visible = show;
             if (!show) return;
@@ -472,17 +568,30 @@ namespace Quill.Setup
                     Margin = new Padding(18, 0, 0, 2),
                     MaximumSize = new Size(570, 0),
                 };
+                row.Only = new LinkLabel
+                {
+                    AutoSize = true,
+                    LinkColor = Accent,
+                    ActiveLinkColor = AccentDark,
+                    LinkBehavior = LinkBehavior.HoverUnderline,
+                    Margin = new Padding(12, 8, 0, 0),
+                };
+                row.Only.LinkClicked += async (s, e) => await RunAsync(install: !_uninstallMode, only: row);
+                var line = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = true, Margin = Padding.Empty };
+                line.Controls.Add(row.Check);
+                line.Controls.Add(row.Only);
                 _tips.SetToolTip(row.Check, t.Location);
                 _tips.SetToolTip(row.Status, t.Location);
                 _rows.Add(row);
-                _list.Controls.Add(row.Check);
+                _list.Controls.Add(line);
                 _list.Controls.Add(row.Status);
             }
             _list.ResumeLayout();
 
             bool anySqlComplete = _rows.Any(r => r.Ssms != null && r.Ssms.SqlComplete != SqlCompleteState.None);
-            _sqlComplete.Visible = anySqlComplete && !_uninstallMode;
-            _sqlCompleteNote.Visible = _sqlComplete.Visible;
+            _offerSqlComplete = anySqlComplete && !_uninstallMode;
+            _sqlComplete.Visible = _offerSqlComplete;
+            _sqlCompleteNote.Visible = _offerSqlComplete;
             UpdateStatuses();
             UpdateExtras(firstTime);
             UpdateButtons();
@@ -563,9 +672,19 @@ namespace Quill.Setup
             _uninstall.Enabled = !_busy && anyRemovable && open.Count == 0;
             _install.Text = any && Checked.All(r => r.Target.Quill != QuillState.NotInstalled) ? "Update" : "Install";
             _close.Enabled = !_busy;
-            foreach (var r in _rows) r.Check.Enabled = !_busy;
+            foreach (var r in _rows)
+            {
+                r.Check.Enabled = !_busy;
+                bool removable = r.Target.Quill != QuillState.NotInstalled || (r.Ssms != null && r.Ssms.SqlComplete == SqlCompleteState.OffByQuill);
+                r.Only.Text = _uninstallMode ? "remove just this one"
+                    : r.Target.Quill == QuillState.NotInstalled ? "install just this one"
+                    : r.Target.Quill == QuillState.ThisBuild ? "reinstall just this one"
+                    : "update just this one";
+                r.Only.Visible = !_busy && !(r.Ssms != null && r.Ssms.IsRunning(_running)) && (!_uninstallMode || removable);
+            }
             _sqlComplete.Enabled = !_busy;
             if (_busy) foreach (var x in _extras) x.Check.Enabled = false;
+            UpdateAdvanced();
         }
 
         private IEnumerable<Extra> CheckedExtras =>
@@ -579,12 +698,14 @@ namespace Quill.Setup
 
         // ---------------------------------------------------------------- actions
 
-        private async Task RunAsync(bool install)
+        /// <summary>Installs or removes Quill in the ticked targets (or only <paramref name="only"/>, without the extras).</summary>
+        private async Task RunAsync(bool install, Row only = null)
         {
-            var rows = Checked.ToList();
-            var extras = install ? CheckedExtras.ToList() : new List<Extra>();
+            if (_busy) return;
+            var rows = only != null ? new List<Row> { only } : Checked.ToList();
+            var extras = install && only == null ? CheckedExtras.ToList() : new List<Extra>();
             if (rows.Count == 0 && extras.Count == 0) return;
-            bool switchSqlComplete = _sqlComplete.Visible && _sqlComplete.Checked;
+            bool switchSqlComplete = _offerSqlComplete && _sqlComplete.Checked;
             var extrasDone = new List<string>();
             var problems = new List<string>();
 

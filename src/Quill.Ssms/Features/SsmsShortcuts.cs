@@ -15,7 +15,9 @@ namespace Quill.Ssms.Features
     /// - VsVim only removes conflicting bindings in the Global and Text Editor scopes, but SSMS binds
     ///   Ctrl+E, D, T, R, U in the "SQL Query Editor" scope, which wins in a query window. Those go, along with
     ///   the Global / Text Editor bindings on the other Ctrl keys ViEmu had (B, F, I, P, T, Y, ], Ctrl+R and
-    ///   Ctrl+[ chords) and the ones given to VsVim on the machine this was set up from (D, U, O, W, A, X).
+    ///   Ctrl+[ chords). The Global / Text Editor keys VsVim takes itself (Ctrl+D, U, O, W, A, X) are left to
+    ///   VsVim's own prompt: it records what it removed, falls back to SSMS's command where Vim does not use
+    ///   the key, and can restore them.
     ///   Execute stays on F5 and Alt+X.
     /// - Alt+R toggles the results pane, Alt+D moves to the database list, Ctrl+Shift+N also opens a new query.
     /// - Ctrl+Shift+L (lowercase) and Ctrl+K, Ctrl+S (surround with) go, as in SSMS 17.
@@ -59,9 +61,6 @@ namespace Quill.Ssms.Features
 
         /// <summary>First keys freed from every command in <see cref="EditorScopes"/>, alone or starting a chord.</summary>
         private static readonly string[] FreeEverywhere = { "Ctrl+R", "Ctrl+[" };
-
-        /// <summary>First keys given to VsVim in the Global and Text Editor scopes, as VsVim itself would.</summary>
-        private static readonly string[] VimKeys = { "Ctrl+D", "Ctrl+U", "Ctrl+O", "Ctrl+W", "Ctrl+A", "Ctrl+X" };
 
         private static readonly (string Command, string Binding)[] Assign =
         {
@@ -161,9 +160,7 @@ namespace Quill.Ssms.Features
             string first = Normalize(keys.Split(new[] { ", " }, StringSplitOptions.None)[0]);
             bool editorScope = EditorScopes.Any(s => string.Equals(s, scope, StringComparison.OrdinalIgnoreCase));
             if (editorScope && FreeEverywhere.Any(k => Normalize(k) == first)) return true;
-            bool vimScope = string.Equals(scope, "Global", StringComparison.OrdinalIgnoreCase) || string.Equals(scope, "Text Editor", StringComparison.OrdinalIgnoreCase);
-            if (vimScope && VimKeys.Any(k => Normalize(k) == first)) return true;
-            // A key assigned below is taken off whatever else has it in the editor scopes.
+            // A key assigned below is taken off whatever else has it in the editor scopes (Ctrl+Shift+N off File.NewProject).
             if (editorScope && Assign.Any(a => Normalize(Split(a.Binding).Keys) == Normalize(keys) && !string.Equals(a.Command, command, StringComparison.OrdinalIgnoreCase))) return true;
             return false;
         }
