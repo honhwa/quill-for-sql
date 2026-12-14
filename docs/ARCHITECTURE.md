@@ -231,6 +231,18 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     `objectExplorer.openQuerySelectsDatabase` first selects the database in the tree with the
     `IObjectExplorerService` FindNode and SynchronizeTree (Synchronize's own path, which expands the
     Databases folder), then folds the database node again.
+- `Vim/VsVimSurround` (SSMS 21/22 with VsVim; `vim.surround`): vim-surround's `ys{motion}{char}`, `yss`,
+  `ds`, `cs` and visual `S`. VsVim has no plugin API and Quill has no reference to it: per SQL view it finds
+  VsVim by reflection (the `Vim.IVimTextBuffer` in the text buffer's properties gives `IVim`, and
+  `IVim.TryGetVimBuffer` the view's `IVimBuffer`) and listens to `IVimBuffer.KeyInputStart`, which VsVim
+  raises for each key before mapping or running it, with a settable `Handled`. It takes `s` only while
+  normal mode's `Command` is a lone `y`, `d` or `c` and its command runner waits for more input (so a
+  count or a register leaves the keys to VsVim), drops that pending operator with `IMode.OnEnter(None)`
+  (normal mode's own reset), and takes the keys after it until the command is complete; `S` in visual
+  character and line mode. The keys and the text logic are `Core/Vim/SurroundKeys` and `Surround`
+  (quotes pair on the caret's line with SQL's `''` escape; brackets pair across lines and skip strings
+  and comments); the edit is one `ITextEdit`, so one undo step. `.` does not repeat it (VsVim's repeat only
+  knows its own commands). Any failure turns it off for that view and VsVim keeps every key.
 - `QueryWindowMetadata` is the one place that decides a window's connection and database (USE before
   the caret, the live database, the caption, the connect dialog's database).
 - Installed by copying the extension folder into each SSMS's `Common7\IDE\Extensions`: either

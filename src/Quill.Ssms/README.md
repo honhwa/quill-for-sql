@@ -80,6 +80,22 @@ leaves unhandled. Quill handles it, so:
 Format-on-semicolon only fires when typing `;` actually inserted text, so `;` as a ViEmu motion in normal
 mode is ignored.
 
+### VsVim surround (SSMS 21 and 22)
+
+With VsVim installed, Quill adds vim-surround's commands (Settings > Vim > Surround, `vim.surround`):
+
+- `ys{motion}{char}`: motions `w W e E $`, text objects `iw aw iW aW`, `i" a" i' a'` (and the backtick
+  pair), `i( a( ib ab`, `i[ a[`, `i{ a{ iB aB`, `i< a<`; `yss{char}` takes the line without its indent
+- `ds{char}` deletes the surrounding pair, `cs{old}{new}` changes it; `S{char}` surrounds a visual
+  selection (in visual line mode the characters go on lines of their own and the lines are indented)
+- `( [ { <` put a space inside, `) ] } >` and `b B r a` do not; `ds(` and `cs(` also take that space away;
+  any other punctuation surrounds with itself (`ysiw*`)
+- quotes pair on the cursor's line, reading SQL's doubled quote (`'it''s'`) as one string; brackets pair
+  across lines and skip the ones inside strings and comments
+
+`.` does not repeat a surround (VsVim's repeat only knows its own commands). A count or a register before
+`y`, `d` or `c` leaves the keys to VsVim. Without VsVim (SSMS 17-20 with ViEmu) nothing changes.
+
 ## Build
 
 Windows only (the VS SDK command-table compiler, `vsct.exe`, comes from the `Microsoft.VSSDK.BuildTools`

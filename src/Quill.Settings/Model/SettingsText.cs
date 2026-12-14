@@ -49,6 +49,7 @@ namespace Quill.Settings.Model
             new Page("csvExport", "CSV export", "Copy and save results as CSV.", "CsvExport"),
             new Page("crud", "CRUD procedures", "Script select, insert, update and delete procedures for a table.", "Crud"),
             new Page("objectExplorer", "Object Explorer", "The server tree, and a query window opened for you when you connect.", "ObjectExplorer"),
+            new Page("vim", "Vim", "Extras for VsVim in SSMS 21 and later.", "Vim"),
         };
 
         /// <summary>Not shown as an option: the formatter page's profile picker sets it.</summary>
@@ -185,6 +186,7 @@ namespace Quill.Settings.Model
             ["CrudUpdateSettings.ReturnUpdatedRow"] = "Return the updated row",
 
             // Object Explorer
+            ["VimSettings.Surround"] = "Surround (vim-surround)",
             ["ObjectExplorerSettings.DarkTree"] = "Dark tree in dark themes",
             ["ObjectExplorerSettings.OpenQueryOnConnect"] = "Open a query window when connecting",
             ["ObjectExplorerSettings.OpenQuerySelectsDatabase"] = "Select that database in the tree",
@@ -258,6 +260,7 @@ namespace Quill.Settings.Model
 
             ["CrudProcedureSettings.Enabled"] = "Off: this procedure is left out of the script.",
 
+            ["VimSettings.Surround"] = "ys, yss, cs, ds and S in visual mode add, change and delete quotes and brackets around text: ysiw\" quotes a word, cs'( turns 'a' into ( a ), ds) unwraps. The . command does not repeat them.",
             ["ObjectExplorerSettings.OpenQueryOnConnect"] = "When Object Explorer connects to a server, open a query window on the database a rule below names for it (one window per matching rule).",
             ["ObjectExplorerSettings.OpenQuerySelectsDatabase"] = "Also expand the server's Databases folder and select the database the window opened on.",
             ["ObjectExplorerSettings.OpenQueryRules"] = "Server as Object Explorer shows it, with * and ? wildcards. \".\", \"(local)\" and \"localhost\" match a rule naming this machine.",
