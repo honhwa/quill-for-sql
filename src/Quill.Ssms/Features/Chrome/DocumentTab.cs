@@ -144,7 +144,7 @@ namespace Quill.Ssms.Features.Chrome
             }
         }
 
-        private static FrameworkElement FindDescendant(DependencyObject root, string typeName)
+        internal static FrameworkElement FindDescendant(DependencyObject root, string typeName)
         {
             var stack = new Stack<DependencyObject>();
             stack.Push(root);
@@ -160,7 +160,11 @@ namespace Quill.Ssms.Features.Chrome
         }
     }
 
-    /// <summary>A translucent fill plus a solid stripe along the top of a document tab. Not hit-testable.</summary>
+    /// <summary>
+    /// A translucent fill plus a solid stripe along the top of a document tab. Not hit-testable. An adorner
+    /// draws above the tab, so the fill would tint the caption too and wash it out; the caption is drawn
+    /// again on top of the fill (a live VisualBrush of it), keeping the theme's own text color.
+    /// </summary>
     internal sealed class TabColorAdorner : Adorner
     {
         private const byte FillAlpha = 0x55;
@@ -168,6 +172,8 @@ namespace Quill.Ssms.Features.Chrome
         private readonly AdornerLayer _layer;
         private Brush _fill;
         private Brush _stripe;
+        private FrameworkElement _caption;
+        private VisualBrush _captionBrush;
 
         public TabColorAdorner(UIElement tab, AdornerLayer layer, Color color) : base(tab)
         {
@@ -176,6 +182,22 @@ namespace Quill.Ssms.Features.Chrome
             SetColor(color);
             tab.IsVisibleChanged += OnTabVisibleChanged;
         }
+
+        /// <summary>The tab's caption (TabItemTextControl), found again when the tab rebuilt its template.</summary>
+        private FrameworkElement Caption()
+        {
+            if (_caption != null && _caption.IsDescendantOf(AdornedElement)) return _caption;
+            if (_caption != null) _caption.SizeChanged -= OnCaptionSizeChanged;
+            _caption = DocumentTab.FindDescendant(AdornedElement, "TabItemTextControl");
+            _captionBrush = null;
+            if (_caption == null) return null;
+            _caption.SizeChanged += OnCaptionSizeChanged;
+            // Absolute viewbox = the caption's own layout box, so the copy is drawn 1:1 (never stretched to its ink).
+            _captionBrush = new VisualBrush(_caption) { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
+            return _caption;
+        }
+
+        private void OnCaptionSizeChanged(object sender, SizeChangedEventArgs e) => InvalidateVisual();
 
         public void SetColor(Color color)
         {
@@ -187,6 +209,9 @@ namespace Quill.Ssms.Features.Chrome
         public void Detach()
         {
             AdornedElement.IsVisibleChanged -= OnTabVisibleChanged;
+            if (_caption != null) _caption.SizeChanged -= OnCaptionSizeChanged;
+            _caption = null;
+            _captionBrush = null;
             try
             {
                 _layer.Remove(this);
@@ -204,7 +229,26 @@ namespace Quill.Ssms.Features.Chrome
             var size = AdornedElement.RenderSize;
             if (!AdornedElement.IsVisible || size.Width <= 0 || size.Height <= 0) return;
             dc.DrawRectangle(_fill, null, new Rect(size));
+            DrawCaption(dc);
             dc.DrawRectangle(_stripe, null, new Rect(0, 0, size.Width, Math.Min(StripeHeight, size.Height)));
+        }
+
+        private void DrawCaption(DrawingContext dc)
+        {
+            try
+            {
+                var caption = Caption();
+                if (caption == null || _captionBrush == null || !caption.IsVisible) return;
+                var box = new Rect(caption.RenderSize);
+                if (box.Width <= 0 || box.Height <= 0) return;
+                _captionBrush.Viewbox = box;
+                dc.DrawRectangle(_captionBrush, null, caption.TransformToAncestor(AdornedElement).TransformBounds(box));
+            }
+            catch (Exception ex)
+            {
+                // Not drawn: the tint still shows, only over the caption too.
+                QuillHost.LogOnce("chrome-caption", "Tab color: drawing the caption over the tint failed: " + ex.Message);
+            }
         }
 
         private static Brush Frozen(Color c)

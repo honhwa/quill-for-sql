@@ -3,7 +3,8 @@
   Quill menus and key bindings. Compiled by the VS SDK VSCT compiler into Menus.ctmenu inside
   VSPackage.resources (see Quill.Ssms.csproj). The pkgdef registers it under [$RootKey$\Menus].
 
-  - Tools > Quill, and the same Quill submenu in the SQL query editor context menu.
+  - Quill on the main menu bar (next to Tools), and the same Quill submenu in the SQL query editor
+    context menu.
   - Format Document / Format Selection run the standard Edit.FormatDocument / Edit.FormatSelection
     commands on the active editor (QuillPackage), which the text-view command filter handles.
   - Ctrl+K, Ctrl+J: Format Current Statement. Ctrl+K, Ctrl+D / Ctrl+K, Ctrl+F are bound to the standard
@@ -16,8 +17,9 @@
 
   <Commands package="guidQuillPackage">
     <Menus>
-      <Menu guid="guidQuillCmdSet" id="menuQuill" priority="0x0100" type="Menu">
-        <Parent guid="guidQuillCmdSet" id="grpToolsQuill" />
+      <!-- A top-level menu: the main menu bar's Tools/Extensions group, after Tools. -->
+      <Menu guid="guidQuillCmdSet" id="menuQuill" priority="0x0200" type="Menu">
+        <Parent guid="guidSHLMainMenu" id="IDG_VS_MM_TOOLSADDINS" />
         <Strings>
           <ButtonText>&amp;Quill</ButtonText>
           <CommandName>Quill</CommandName>
@@ -26,10 +28,6 @@
     </Menus>
 
     <Groups>
-      <!-- Tools menu, next to the other extension tools. -->
-      <Group guid="guidQuillCmdSet" id="grpToolsQuill" priority="0x0100">
-        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" />
-      </Group>
       <!-- SSMS SQL query editor context menu (guid/id reported by SSMS VSIP logging: {33F13AC3-...}:0x50). -->
       <Group guid="guidQuillCmdSet" id="grpSqlEditorContextQuill" priority="0x0600">
         <Parent guid="guidSqlEditorContextMenu" id="IDM_SqlEditorContext" />
@@ -171,7 +169,6 @@
 
     <GuidSymbol name="guidQuillCmdSet" value="{c0ca3445-8e4e-441f-899e-1aa6d9279e8e}">
       <IDSymbol name="menuQuill" value="0x1000" />
-      <IDSymbol name="grpToolsQuill" value="0x1100" />
       <IDSymbol name="grpSqlEditorContextQuill" value="0x1101" />
       <IDSymbol name="grpQuillFormat" value="0x1102" />
       <IDSymbol name="grpQuillSettings" value="0x1103" />

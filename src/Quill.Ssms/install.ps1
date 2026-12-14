@@ -272,7 +272,7 @@ Write-Host ''
 if ($Uninstall) {
     Write-Host "Quill: removed from $changed SSMS installation(s). Your settings in $env:APPDATA\Quill were left alone."
 } else {
-    Write-Host "Quill: installed into $changed SSMS installation(s). Start SSMS and look for Tools > Quill."
+    Write-Host "Quill: installed into $changed SSMS installation(s). Start SSMS and look for the Quill menu next to Tools."
     Write-Host "Log file: $env:APPDATA\Quill\logs\ssms.log"
     Write-Host 'If the menu is missing after a restart, run this script again with -RunSetup.'
 }

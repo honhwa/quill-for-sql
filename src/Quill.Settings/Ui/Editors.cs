@@ -144,6 +144,8 @@ namespace Quill.Settings.Ui
         /// opens; null for a plain text box.
         /// </summary>
         Func<IReadOnlyList<Suggestion>> Autocomplete(OptionDef table, object row, ColumnDef column);
+        /// <summary>Faint text an empty free-text cell shows, saying what blank means ("any server"); null for none.</summary>
+        string Placeholder(OptionDef table, ColumnDef column);
     }
 
     /// <summary>Puts a <see cref="TableEditor"/> in a row template: <c>&lt;ui:TableHost Row="{Binding}" /&gt;</c>.</summary>
@@ -355,6 +357,7 @@ namespace Quill.Settings.Ui
                         field.Box.Text = value as string ?? "";
                         field.Box.ToolTip = c.Description;
                         field.Box.Padding = CellPadding;
+                        field.Placeholder = _policy?.Placeholder(Def, c);
                         field.Box.TextChanged += (s, e) => Set(field.Box.Text);
                         return field;
                     }

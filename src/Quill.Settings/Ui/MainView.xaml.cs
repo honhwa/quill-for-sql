@@ -1118,6 +1118,18 @@ namespace Quill.Settings.Ui
             return null;
         }
 
+        string ITablePolicy.Placeholder(OptionDef table, ColumnDef column)
+        {
+            // An environment rule's blank server or database matches any (EnvironmentMatch.IsWildcard).
+            if (column.Property.DeclaringType != typeof(EnvironmentRule)) return null;
+            switch (column.Property.Name)
+            {
+                case nameof(EnvironmentRule.Server): return "any server";
+                case nameof(EnvironmentRule.Database): return "any database";
+                default: return null;
+            }
+        }
+
         Func<IReadOnlyList<Suggestion>> ITablePolicy.Autocomplete(OptionDef table, object row, ColumnDef column)
         {
             // Any table's Server and Database columns (environment rules, open-query rules): connected servers,
@@ -1144,7 +1156,13 @@ namespace Quill.Settings.Ui
         object ITablePolicy.NewRow(OptionDef table)
         {
             var row = Activator.CreateInstance(table.ElementType);
-            if (row is EnvironmentRule rule) rule.Environment = _settings.Settings.Environments.FirstOrDefault()?.Name ?? "";
+            if (row is EnvironmentRule rule)
+            {
+                // Blank (any) rather than "*", so the server and database lists open as soon as the box has focus.
+                rule.Server = "";
+                rule.Database = "";
+                rule.Environment = _settings.Settings.Environments.FirstOrDefault()?.Name ?? "";
+            }
             if (row is EnvironmentDefinition env) env.Name = "New environment";
             return row;
         }

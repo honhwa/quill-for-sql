@@ -62,6 +62,52 @@ namespace Quill.Settings.Ui
         /// <summary>The text box itself: its Text, and TextChanged for the value.</summary>
         public TextBox Box { get; }
 
+        private TextBlock _placeholder;
+
+        /// <summary>Faint text shown while the box is empty (what blank means), or null for none.</summary>
+        public string Placeholder
+        {
+            get => _placeholder?.Text;
+            set
+            {
+                if (string.IsNullOrEmpty(value))
+                {
+                    if (_placeholder != null) _placeholder.Visibility = Visibility.Collapsed;
+                    return;
+                }
+                if (_placeholder == null)
+                {
+                    _placeholder = new TextBlock { IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, FontStyle = FontStyles.Italic };
+                    _placeholder.SetResourceReference(TextBlock.ForegroundProperty, "Fg.Faint");
+                    Children.Insert(1, _placeholder);
+                    Box.TextChanged += (s, e) => ShowPlaceholder();
+                    Box.Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(AlignPlaceholder), System.Windows.Threading.DispatcherPriority.Loaded);
+                }
+                _placeholder.Text = value;
+                AlignPlaceholder();
+                ShowPlaceholder();
+            }
+        }
+
+        /// <summary>Starts the placeholder where typed text starts (the caret position of character 0, once laid out).</summary>
+        private void AlignPlaceholder()
+        {
+            if (_placeholder == null) return;
+            // Until laid out: WPF's text view starts its text 7px inside the content host.
+            double left = Box.Padding.Left + Box.BorderThickness.Left + 7;
+            if (Box.IsLoaded)
+            {
+                var first = Box.GetRectFromCharacterIndex(0);
+                if (!first.IsEmpty && first.Left > 0) left = first.Left;
+            }
+            _placeholder.Margin = new Thickness(left, 0, Box.Padding.Right + 2, 0);
+        }
+
+        private void ShowPlaceholder()
+        {
+            if (_placeholder != null) _placeholder.Visibility = string.IsNullOrEmpty(Box.Text) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private bool IsOpen => _popup.IsOpen;
 
         /// <summary>Fills the list from what is typed, and shows it when it has something to offer.</summary>
@@ -77,6 +123,7 @@ namespace Quill.Settings.Ui
                 all = Array.Empty<Suggestion>();
             }
             string typed = (Box.Text ?? "").Trim();
+            if (typed == "*") typed = ""; // "any": offer everything, as for an empty box
             var matches = typed.Length == 0
                 ? all.ToList()
                 : all.Where(x => x.Value.StartsWith(typed, StringComparison.OrdinalIgnoreCase))

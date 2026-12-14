@@ -231,7 +231,7 @@ namespace Quill.Settings.Model
             ["AliasSettings.Rules"] = "Always use this alias for a table or view. Give its name (Order_Notes) or a schema and name (Sales.Order); * and ? are wildcards (tbl_*). An exact name wins over a wildcard; among wildcards the highest row wins.",
 
             ["QuillSettings.Environments"] = "Each environment's color, and which statements ask before they run there. (Not specified) is for servers no rule names.",
-            ["QuillSettings.EnvironmentRules"] = "The first rule that matches a query window's server and database picks its environment. * and ? are wildcards.",
+            ["QuillSettings.EnvironmentRules"] = "The first rule that matches a query window's server and database picks its environment. A blank server or database matches any; * and ? are wildcards.",
 
             ["ExecutionWarningSettings.Enabled"] = "Ask before running a risky statement on an environment that warns about it.",
             ["ExecutionWarningSettings.MaxScriptSizeKb"] = "Bigger scripts run without being checked.",
