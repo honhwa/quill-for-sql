@@ -28,7 +28,7 @@ in `tests/golden/private/` (git-ignored) must come back unchanged from Quill.
 | Feature | Status |
 | --- | --- |
 | Completion: tables, views, procedures, functions, columns (through aliases, CTEs, derived tables, #temp, @table), schemas, databases, variables, EXEC parameters, keywords | Done in Core (tests + `quill complete` against a live server); SSMS host written, **not yet run inside SSMS** |
-| JOIN suggestions from foreign keys (after JOIN, and after ON), reverse-order setting | Done (same status) |
+| JOIN suggestions from foreign keys (after JOIN, and after ON), reverse-order setting | Done (same status); without a foreign key, from names (`JoinNaming`: a column named after a table plus Id, e.g. `OrderId`, points at that table's key), then same-named key columns (never `Id = Id`, never a number against a string) |
 | Alias generation on commit (initials, ignored prefixes, custom rules, AS, bracketed keywords) | Done (same status) |
 | Tab: `*` / `alias.*` to the column list; the statement is then formatted with the profile (stacked by hand if it does not parse yet) | Done (same status) |
 | Tab: `alter procedure name` (also function, view, trigger) to the stored definition | Done (same status) |

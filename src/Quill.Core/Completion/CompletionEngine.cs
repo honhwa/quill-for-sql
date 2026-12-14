@@ -569,43 +569,80 @@ namespace Quill.Core.Completion
                 return b >= 0 && (_c.T[b].Is("JOIN") || _c.T[b].Is("APPLY")) && _c.Sources.Any(s => s.StartTok < _c.Pos && s.Object != null);
             }
 
-            /// <summary>"Customer as c on c.CustomerID = soh.CustomerID": tables related by a foreign key to one already in FROM.</summary>
+            /// <summary>
+            /// "Customer as c on c.CustomerID = soh.CustomerID": tables related to one already in FROM by a foreign key,
+            /// then tables whose names say so (<see cref="JoinNaming"/>: a column named after the other table plus Id).
+            /// </summary>
             private void AddJoinSuggestions(int group)
             {
                 var db = Db;
                 if (db == null) return;
                 var taken = TakenAliases();
-                foreach (var src in _c.Sources.Where(s => s.StartTok < _c.Pos && s.Object != null && s.Object.Kind != DbObjectKind.TableType))
+                var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var sources = _c.Sources.Where(s => s.StartTok < _c.Pos && s.Object != null && s.Object.Kind != DbObjectKind.TableType).ToList();
+                foreach (var src in sources)
                 {
-                    var srcDb = db;
-                    foreach (var fk in srcDb.ForeignKeysOf(src.Object))
+                    foreach (var fk in db.ForeignKeysOf(src.Object))
                     {
                         bool srcIsParent = Same(fk.ParentSchema, fk.ParentTable, src.Object);
                         bool srcIsRef = Same(fk.ReferencedSchema, fk.ReferencedTable, src.Object);
-                        if (srcIsParent) AddJoinSuggestion(db, src, fk, otherIsParent: false, taken, group);
-                        if (srcIsRef) AddJoinSuggestion(db, src, fk, otherIsParent: true, taken, group);
+                        if (srcIsParent) AddJoinSuggestion(db, src, fk, otherIsParent: false, taken, group, added);
+                        if (srcIsRef) AddJoinSuggestion(db, src, fk, otherIsParent: true, taken, group, added);
+                    }
+                }
+                foreach (var src in sources)
+                {
+                    var srcCols = src.Object.Columns;
+                    string srcKey = JoinNaming.KeyOf(src.Object.Name, srcCols.Select(c => (c.Name, c.IsPrimaryKey)));
+                    foreach (var other in db.Objects)
+                    {
+                        if (other.Kind != DbObjectKind.Table || ReferenceEquals(other, src.Object)) continue;
+                        // other has a column named after src: other.OrderId = src.Id
+                        if (srcKey != null)
+                        {
+                            var key = srcCols.First(c => string.Equals(c.Name, srcKey, StringComparison.OrdinalIgnoreCase));
+                            foreach (var oc in other.Columns)
+                                if (JoinNaming.Refers(oc.Name, src.Object.Name) && JoinNaming.Compatible(oc.DataType, key.DataType))
+                                    AddJoinItem(db, src, other, new[] { (oc.Name, key.Name) }, taken, group, 1, Named(oc.Name, src.Object.Name, key.Name), added);
+                        }
+                        // src has a column named after other: other.Id = src.CustomerId
+                        string otherKey = JoinNaming.KeyOf(other.Name, other.Columns.Select(c => (c.Name, c.IsPrimaryKey)));
+                        if (otherKey == null) continue;
+                        var ok = other.Columns.First(c => string.Equals(c.Name, otherKey, StringComparison.OrdinalIgnoreCase));
+                        foreach (var sc in srcCols)
+                            if (JoinNaming.Refers(sc.Name, other.Name) && JoinNaming.Compatible(sc.DataType, ok.DataType))
+                                AddJoinItem(db, src, other, new[] { (ok.Name, sc.Name) }, taken, group, 1, Named(sc.Name, other.Name, ok.Name), added);
                     }
                 }
             }
 
-            private void AddJoinSuggestion(DatabaseModel db, Source src, DbForeignKey fk, bool otherIsParent, HashSet<string> taken, int group)
+            private static string Named(string column, string table, string key) =>
+                "join by naming: " + column + " looks like a reference to " + table + "." + key + " (no foreign key)";
+
+            private void AddJoinSuggestion(DatabaseModel db, Source src, DbForeignKey fk, bool otherIsParent, HashSet<string> taken, int group, HashSet<string> added)
             {
                 var other = otherIsParent ? db.Find(fk.ParentSchema, fk.ParentTable) : db.Find(fk.ReferencedSchema, fk.ReferencedTable);
                 if (other == null) return;
+                var pairs = fk.Columns.Select(p => otherIsParent ? (p.Key, p.Value) : (p.Value, p.Key));
+                AddJoinItem(db, src, other, pairs, taken, group, 0, "join on foreign key " + fk.Name, added);
+            }
+
+            /// <summary>"Other as o on o.otherCol = src.srcCol": one join suggestion, skipped when the same text was offered.</summary>
+            private void AddJoinItem(DatabaseModel db, Source src, DbObject other, IEnumerable<(string otherCol, string srcCol)> pairs, HashSet<string> taken, int group, int order, string why, HashSet<string> added)
+            {
                 bool showSchema = S.IncludeDefaultSchema || !string.Equals(other.Schema, db.DefaultSchema, StringComparison.OrdinalIgnoreCase) || db.IsAmbiguous(other.Name);
                 string name = (showSchema ? _e.Id(other.Schema) + "." : "") + _e.Id(other.Name);
                 string alias = AliasGenerator.Generate(other.Name, S.Aliases, taken);
                 string srcRef = _e.Id(src.RefName);
-                var parts = fk.Columns.Select(p =>
+                var parts = pairs.Select(p =>
                 {
-                    string otherCol = otherIsParent ? p.Key : p.Value;
-                    string srcCol = otherIsParent ? p.Value : p.Key;
-                    string left = alias + "." + _e.Id(otherCol);
-                    string right = srcRef + "." + _e.Id(srcCol);
+                    string left = alias + "." + _e.Id(p.otherCol);
+                    string right = srcRef + "." + _e.Id(p.srcCol);
                     return S.ReverseJoinCondition ? left + " = " + right : right + " = " + left;
                 });
                 string condition = string.Join(" " + _e.Kw("and") + " ", parts);
                 string insert = name + (S.Aliases.UseAsKeyword ? " " + _e.Kw("as") + " " : " ") + alias + " " + _e.Kw("on") + " " + condition;
+                if (!added.Add(insert)) return;
                 _items.Add(new CompletionItem
                 {
                     Label = insert,
@@ -613,7 +650,8 @@ namespace Quill.Core.Completion
                     FilterText = other.Name,
                     Kind = CompletionKind.Join,
                     Group = group,
-                    Description = "join on foreign key " + fk.Name,
+                    Order = order,
+                    Description = why,
                 });
             }
 
@@ -626,11 +664,16 @@ namespace Quill.Core.Completion
                 AddExpression(baseGroup: 1);
             }
 
-            /// <summary>ON conditions between the joined source and each earlier one: foreign keys, then same-named key columns.</summary>
+            /// <summary>
+            /// ON conditions between the joined source and each earlier one: foreign keys; with none, names (a column
+            /// named after the other table plus Id against that table's key, <see cref="JoinNaming"/>), then same-named
+            /// key columns. All above the column list.
+            /// </summary>
             private void AddOnConditions(Source joined, int group)
             {
                 var db = Db;
                 string jRef = _e.Id(joined.RefName);
+                var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var other in _c.Sources.Where(s => s != joined && s.StartTok < joined.StartTok))
                 {
                     string oRef = _e.Id(other.RefName);
@@ -641,23 +684,43 @@ namespace Quill.Core.Completion
                         {
                             bool jParent = Same(fk.ParentSchema, fk.ParentTable, joined.Object) && Same(fk.ReferencedSchema, fk.ReferencedTable, other.Object);
                             bool jRefd = Same(fk.ReferencedSchema, fk.ReferencedTable, joined.Object) && Same(fk.ParentSchema, fk.ParentTable, other.Object);
-                            if (jParent) any |= AddCondition(fk.Columns.Select(p => (p.Key, p.Value)), jRef, oRef, group, "foreign key " + fk.Name);
-                            if (jRefd) any |= AddCondition(fk.Columns.Select(p => (p.Value, p.Key)), jRef, oRef, group, "foreign key " + fk.Name);
+                            if (jParent) any |= AddCondition(fk.Columns.Select(p => (p.Key, p.Value)), jRef, oRef, group, "foreign key " + fk.Name, 0, added);
+                            if (jRefd) any |= AddCondition(fk.Columns.Select(p => (p.Value, p.Key)), jRef, oRef, group, "foreign key " + fk.Name, 0, added);
                         }
                     }
                     if (any) continue;
-                    // No foreign key: same-named columns where one side is a key, or named like an id.
+
+                    // No foreign key. Names: joined.OrderId = other.Id, or joined.Id = other.CustomerId.
+                    string jName = joined.Object?.Name ?? joined.Name, oName = other.Object?.Name ?? other.Name;
+                    string oKey = JoinNaming.KeyOf(oName, other.Columns.Select(c => (c.Name, c.IsPrimaryKey)));
+                    if (oKey != null)
+                    {
+                        var key = other.Columns.First(c => string.Equals(c.Name, oKey, StringComparison.OrdinalIgnoreCase));
+                        foreach (var jc in joined.Columns)
+                            if (JoinNaming.Refers(jc.Name, oName) && JoinNaming.Compatible(jc.DataType, key.DataType))
+                                AddCondition(new[] { (jc.Name, key.Name) }, jRef, oRef, group, Named(jc.Name, oName, key.Name), 1, added);
+                    }
+                    string jKey = JoinNaming.KeyOf(jName, joined.Columns.Select(c => (c.Name, c.IsPrimaryKey)));
+                    if (jKey != null)
+                    {
+                        var key = joined.Columns.First(c => string.Equals(c.Name, jKey, StringComparison.OrdinalIgnoreCase));
+                        foreach (var oc in other.Columns)
+                            if (JoinNaming.Refers(oc.Name, jName) && JoinNaming.Compatible(oc.DataType, key.DataType))
+                                AddCondition(new[] { (key.Name, oc.Name) }, jRef, oRef, group, Named(oc.Name, jName, key.Name), 1, added);
+                    }
+
+                    // Then same-named columns where one side is a key, or named like an id (not two surrogate keys both called Id).
                     foreach (var jc in joined.Columns)
                     {
                         var oc = other.Columns.FirstOrDefault(x => string.Equals(x.Name, jc.Name, StringComparison.OrdinalIgnoreCase));
-                        if (oc == null) continue;
+                        if (oc == null || JoinNaming.IsGeneric(jc.Name) || !JoinNaming.Compatible(jc.DataType, oc.DataType)) continue;
                         bool keyish = jc.IsPrimaryKey || oc.IsPrimaryKey || jc.Name.EndsWith("id", StringComparison.OrdinalIgnoreCase) || jc.Name.EndsWith("key", StringComparison.OrdinalIgnoreCase) || jc.Name.EndsWith("code", StringComparison.OrdinalIgnoreCase);
-                        if (keyish) AddCondition(new[] { (jc.Name, oc.Name) }, jRef, oRef, group + 1, "matching column names");
+                        if (keyish) AddCondition(new[] { (jc.Name, oc.Name) }, jRef, oRef, group, "matching column names", 2, added);
                     }
                 }
             }
 
-            private bool AddCondition(IEnumerable<(string joinedCol, string otherCol)> pairs, string jRef, string oRef, int group, string why)
+            private bool AddCondition(IEnumerable<(string joinedCol, string otherCol)> pairs, string jRef, string oRef, int group, string why, int order, HashSet<string> added)
             {
                 var parts = pairs.Select(p =>
                 {
@@ -667,7 +730,8 @@ namespace Quill.Core.Completion
                 }).ToList();
                 if (parts.Count == 0) return false;
                 string text = string.Join(" " + _e.Kw("and") + " ", parts);
-                _items.Add(new CompletionItem { Label = text, InsertText = text, FilterText = text, Kind = CompletionKind.Join, Group = group, Description = why });
+                if (!added.Add(text)) return true;
+                _items.Add(new CompletionItem { Label = text, InsertText = text, FilterText = text, Kind = CompletionKind.Join, Group = group, Order = order, Description = why });
                 return true;
             }
 
