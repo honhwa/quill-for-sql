@@ -125,6 +125,9 @@ namespace Quill.Ssms
                     case QuillCmd.CopyResultsAsCsv:
                         Features.ResultGrid.ResultGridCommands.CopyAsCsv();
                         break;
+                    case Features.SettingsWindow.CommandId:
+                        Features.SettingsWindow.Open();
+                        break;
                 }
             }
             catch (Exception ex)
@@ -139,7 +142,7 @@ namespace Quill.Ssms
             id == QuillCmd.FormatDocument || id == QuillCmd.FormatSelection || id == QuillCmd.FormatStatement ||
             id == QuillCmd.OpenSettings || id == QuillCmd.OpenProfile || id == QuillCmd.ReloadSettings ||
             id == QuillCmd.RefreshSuggestions || id == QuillCmd.ExecutionHistory || id == QuillCmd.GenerateCrud ||
-            id == QuillCmd.OpenSnippets || id == QuillCmd.CopyResultsAsCsv;
+            id == QuillCmd.OpenSnippets || id == QuillCmd.CopyResultsAsCsv || id == Features.SettingsWindow.CommandId;
 
         /// <summary>
         /// Runs Edit.FormatDocument / Edit.FormatSelection on the active editor through its command chain, exactly

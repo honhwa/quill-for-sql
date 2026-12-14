@@ -1,0 +1,406 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using Quill.Core.Settings;
+
+namespace Quill.Settings.Model
+{
+    /// <summary>
+    /// Words for settings.json: its pages, and labels and descriptions where a doc comment is missing or reads
+    /// like code. Keys are "Type.Property" (by name, so settings Quill.Core adds later can be described here
+    /// before they land) or a bare property name.
+    /// </summary>
+    public static class SettingsText
+    {
+        public sealed class Page
+        {
+            public Page(string key, string label, string description, params string[] properties)
+            {
+                Key = key;
+                Label = label;
+                Description = description;
+                Properties = properties;
+            }
+
+            public string Key { get; }
+            public string Label { get; }
+            public string Description { get; }
+            /// <summary>QuillSettings properties shown on the page, the main one first.</summary>
+            public string[] Properties { get; }
+        }
+
+        /// <summary>The pages of settings.json in the order the window lists them. Formatting is the formatter page's "When to format" part.</summary>
+        public static readonly Page[] Pages =
+        {
+            new Page("whenToFormat", "When to format", "When Quill formats, and how it reads your SQL. The layout itself is the profile's, below.", "Formatting"),
+            new Page("completion", "Code completion", "The completion list, parameter info and aliases.", "Completion"),
+            new Page("environments", "Environments", "Name your servers' environments and color their query windows, so production never looks like a sandbox.", "Environments", "EnvironmentRules", "TabColors"),
+            new Page("executionWarnings", "Execution warnings", "Ask before running a DELETE or UPDATE without WHERE, a DROP or a TRUNCATE, on the environments set to warn.", "ExecutionWarnings"),
+            new Page("notifications", "Notifications", "Tell you when a long query finishes, and remind you of open transactions.", "Notifications"),
+            new Page("history", "Query history", "Every query you run is kept, to search and run again.", "History"),
+            new Page("caption", "Window and tab titles", "What SSMS's title bar and query tabs show.", "Caption"),
+            new Page("resultGrid", "Results grid", "The summary of selected cells, and row shading.", "ResultGrid"),
+            new Page("csvExport", "CSV export", "Copy and save results as CSV.", "CsvExport"),
+            new Page("crud", "CRUD procedures", "Script select, insert, update and delete procedures for a table.", "Crud"),
+            new Page("objectExplorer", "Object Explorer", "The server tree, and a query window opened for you when you connect.", "ObjectExplorer"),
+        };
+
+        /// <summary>Not shown as an option: the formatter page's profile picker sets it.</summary>
+        public static bool Hidden(PropertyInfo p) => p.DeclaringType == typeof(FormattingSettings) && p.Name == nameof(FormattingSettings.ActiveProfile);
+
+        private static readonly Dictionary<string, string> Groups = new Dictionary<string, string>
+        {
+            ["Aliases"] = "Aliases",
+            ["TabColors"] = "Where the color shows",
+            ["Select"] = "Select procedure",
+            ["Insert"] = "Insert procedure",
+            ["Update"] = "Update procedure",
+            ["Delete"] = "Delete procedure",
+        };
+
+        private static readonly Dictionary<string, string> GroupDescriptions = new Dictionary<string, string>
+        {
+            ["Aliases"] = "The alias Quill adds after a table or view you pick from the list.",
+            ["TabColors"] = "The environment's color, in SSMS.",
+        };
+
+        public static string GroupLabel(PropertyInfo p) => Groups.TryGetValue(p.Name, out var g) ? g : Humanize(p.Name);
+
+        public static string GroupDescription(PropertyInfo p) => GroupDescriptions.TryGetValue(p.Name, out var d) ? d : null;
+
+        private static readonly Dictionary<string, string> Labels = new Dictionary<string, string>
+        {
+            // When to format
+            ["FormattingSettings.FormatOnPaste"] = "Format on paste",
+            ["FormattingSettings.FormatOnSemicolon"] = "Format on semicolon",
+            ["FormattingSettings.FormatWordsWhileTyping"] = "Fix letter case as you type",
+            ["FormattingSettings.OnSyntaxError"] = "When a batch has a syntax error",
+            ["FormattingSettings.RangeMode"] = "Format Selection",
+            ["FormattingSettings.SqlVersion"] = "T-SQL version",
+            ["FormattingSettings.ReportSyntaxErrors"] = "Report syntax errors",
+
+            // Completion
+            ["CompletionSettings.Enabled"] = "Code completion",
+            ["CompletionSettings.AutoListMembers"] = "Show the list as you type",
+            ["CompletionSettings.AutoParameterInfo"] = "Show parameter info",
+            ["CompletionSettings.TurnOffSsmsLists"] = "Turn off SSMS's own lists",
+            ["CompletionSettings.HighlightOccurrences"] = "Highlight occurrences",
+            ["CompletionSettings.TriggerDelayMs"] = "Delay before the list shows (ms)",
+            ["CompletionSettings.HoverPreviewDelayMs"] = "Hover preview delay (ms)",
+            ["CompletionSettings.QualifyColumnsWithAlias"] = "Qualify columns with the alias",
+            ["CompletionSettings.IncludeDefaultSchema"] = "Include the default schema",
+            ["CompletionSettings.ReverseJoinCondition"] = "JOIN conditions: new table first",
+            ["CompletionSettings.AddParenthesesToFunctions"] = "Add parentheses to functions",
+            ["CompletionSettings.Bracketing"] = "Bracket names",
+            ["CompletionSettings.SortByRelevance"] = "Sort by relevance",
+            ["CompletionSettings.CyclicNavigation"] = "Wrap around at the ends of the list",
+            ["CompletionSettings.CamelCaseFiltering"] = "Match capitals (CamelCase)",
+            ["CompletionSettings.CommitOnTab"] = "Tab inserts the selected item",
+            ["CompletionSettings.CommitOnSpace"] = "Space inserts the selected item",
+            ["CompletionSettings.CommitCharacters"] = "Other keys that insert it",
+            ["CompletionSettings.NewLineOnEnterAfterFullWord"] = "Enter after a whole word starts a new line",
+            ["CompletionSettings.PreselectWhenInputExpected"] = "Preselect the first item",
+            ["CompletionSettings.CommitSnippetsImmediately"] = "Tab expands a snippet right away",
+            ["CompletionSettings.ExcludedDatabases"] = "Databases to skip",
+            ["CompletionSettings.MetadataRefreshMinutes"] = "Check for schema changes every (minutes)",
+            ["CompletionSettings.DetectSchemaChanges"] = "Detect schema changes",
+            ["AliasSettings.GenerateOnCommit"] = "Add an alias",
+            ["AliasSettings.UpperCase"] = "Upper case aliases",
+            ["AliasSettings.UseAsKeyword"] = "Write AS before the alias",
+            ["AliasSettings.IgnoredPrefixes"] = "Prefixes to skip",
+            ["AliasSettings.Rules"] = "Your aliases",
+            ["AliasRule.Mask"] = "Table or view",
+            ["AliasRule.Alias"] = "Alias",
+
+            // Environments
+            ["QuillSettings.Environments"] = "Names, colors and warnings",
+            ["QuillSettings.EnvironmentRules"] = "Which servers are which",
+            ["EnvironmentDefinition.Name"] = "Name",
+            ["EnvironmentDefinition.Color"] = "Color",
+            ["EnvironmentDefinition.WarnOnDelete"] = "Warn: DELETE",
+            ["EnvironmentDefinition.WarnOnDrop"] = "DROP",
+            ["EnvironmentDefinition.WarnOnTruncate"] = "TRUNCATE",
+            ["EnvironmentDefinition.WarnOnUpdate"] = "UPDATE",
+            ["EnvironmentRule.Server"] = "Server",
+            ["EnvironmentRule.Database"] = "Database",
+            ["EnvironmentRule.Environment"] = "Environment",
+            ["TabColorSettings.ColorTabs"] = "Color the query tab",
+            ["TabColorSettings.ColorStatusBar"] = "Color the query window's status bar",
+            ["TabColorSettings.EditorBar"] = "Colored bar above the editor",
+
+            // Execution warnings
+            ["ExecutionWarningSettings.Enabled"] = "Execution warnings",
+            ["ExecutionWarningSettings.MaxScriptSizeKb"] = "Skip scripts bigger than (KB)",
+            ["ExecutionWarningSettings.NoWarnStartTag"] = "No-warning region start tag",
+            ["ExecutionWarningSettings.NoWarnEndTag"] = "No-warning region end tag",
+
+            // Notifications
+            ["NotificationSettings.LongQueryEnabled"] = "Tell me when a long query finishes",
+            ["NotificationSettings.LongQuerySeconds"] = "A long query takes at least (seconds)",
+            ["NotificationSettings.LongQueryAlways"] = "Even when I am watching it",
+            ["NotificationSettings.OpenTransactionReminder"] = "Remind me of open transactions",
+            ["NotificationSettings.DurationSeconds"] = "Notifications stay for (seconds)",
+
+            // History
+            ["HistorySettings.Enabled"] = "Keep query history",
+            ["HistorySettings.RetentionDays"] = "Keep queries for (days)",
+            ["HistorySettings.MaxScriptSizeKb"] = "Skip scripts bigger than (KB)",
+            ["HistorySettings.Folder"] = "Folder",
+            ["HistorySettings.DefaultFilter"] = "The history window opens on",
+
+            // Titles
+            ["CaptionSettings.ChangeMainWindowTitle"] = "Change SSMS's title",
+            ["CaptionSettings.MainWindowTemplate"] = "Title",
+            ["CaptionSettings.ChangeTabCaption"] = "Change query tab titles",
+            ["CaptionSettings.TabTemplate"] = "Tab title",
+            ["CaptionSettings.AdjustTabWidth"] = "Fit the tab to its title",
+
+            // Results grid
+            ["ResultGridSettings.SummaryPanel"] = "Summary of the selected cells",
+            ["ResultGridSettings.DecimalPlaces"] = "Decimal places",
+            ["ResultGridSettings.MaxSummaryCells"] = "Most cells to sum up",
+            ["ResultGridSettings.StripeRows"] = "Shade every other row",
+            ["ResultGridSettings.StripeAmount"] = "Shading strength (percent)",
+
+            // CSV
+            ["CsvExportSettings.Unicode"] = "Unicode (UTF-8)",
+            ["CsvExportSettings.Header"] = "Column names on the first line",
+            ["CsvExportSettings.Quote"] = "Quote character",
+            ["CsvExportSettings.ForceQuote"] = "Quote every value",
+            ["CsvExportSettings.Separator"] = "Separator",
+
+            // CRUD
+            ["CrudSettings.ColumnOrder"] = "Column order",
+            ["CrudProcedureSettings.Enabled"] = "Script this procedure",
+            ["CrudProcedureSettings.Name"] = "Procedure name",
+            ["CrudProcedureSettings.Template"] = "Template",
+            ["CrudSelectSettings.ReturnAllIfParametersNull"] = "Return every row when the parameters are null",
+            ["CrudInsertSettings.ReturnInsertedRow"] = "Return the inserted row",
+            ["CrudUpdateSettings.ReturnUpdatedRow"] = "Return the updated row",
+
+            // Object Explorer
+            ["ObjectExplorerSettings.DarkTree"] = "Dark tree in dark themes",
+            ["ObjectExplorerSettings.OpenQueryOnConnect"] = "Open a query window when connecting",
+            ["ObjectExplorerSettings.OpenQuerySelectsDatabase"] = "Select that database in the tree",
+            ["ObjectExplorerSettings.OpenQueryRules"] = "Which database to open",
+            ["OpenQueryRule.Enabled"] = "On",
+            ["OpenQueryRule.Server"] = "Server",
+            ["OpenQueryRule.Database"] = "Database",
+        };
+
+        private static readonly Dictionary<string, string> Descriptions = new Dictionary<string, string>
+        {
+            ["FormattingSettings.FormatOnPaste"] = "Format the SQL you paste into a query window.",
+            ["FormattingSettings.ReportSyntaxErrors"] = "Say which batch could not be formatted, and where its error is.",
+            ["FormattingSettings.SqlVersion"] = "The SQL Server grammar Quill reads your SQL with.",
+            ["FormattingSettings.RangeMode"] = "What Format Selection (and vim's = operator) formats: just the selected part or lines, or the whole statements they touch.",
+
+            ["CompletionSettings.Enabled"] = "Quill's completion list, parameter info and occurrence highlighting.",
+            ["CompletionSettings.AutoListMembers"] = "Off: the list shows only when you ask for it (Ctrl+Space).",
+            ["CompletionSettings.AutoParameterInfo"] = "Show a procedure's or function's parameters as you type its arguments.",
+            ["CompletionSettings.HighlightOccurrences"] = "Mark the other places the name under the caret is used.",
+            ["CompletionSettings.TriggerDelayMs"] = "How long typing pauses before the list shows.",
+            ["CompletionSettings.HoverPreviewDelayMs"] = "SSMS only: how long the mouse rests on a list item before its tooltip shows, without selecting it. 0 turns the preview off.",
+            ["CompletionSettings.QualifyColumnsWithAlias"] = "Insert p.PlantName, not PlantName, when the table has an alias.",
+            ["CompletionSettings.IncludeDefaultSchema"] = "Insert dbo.Plant, not Plant, for objects in your default schema.",
+            ["CompletionSettings.ReverseJoinCondition"] = "Suggested JOINs read new.Id = old.Id. Off: old.Id = new.Id.",
+            ["CompletionSettings.AddParenthesesToFunctions"] = "Insert GETDATE() with its parentheses.",
+            ["CompletionSettings.Bracketing"] = "When an inserted name gets [brackets].",
+            ["CompletionSettings.SortByRelevance"] = "Best matches first. Off: alphabetical.",
+            ["CompletionSettings.CyclicNavigation"] = "Down on the last item goes to the first one.",
+            ["CompletionSettings.CamelCaseFiltering"] = "PN finds PlantName.",
+            ["CompletionSettings.CommitCharacters"] = "Characters that insert the selected item and are typed after it, for example ( or .",
+            ["CompletionSettings.NewLineOnEnterAfterFullWord"] = "When you typed the whole name, Enter also starts a new line.",
+            ["CompletionSettings.PreselectWhenInputExpected"] = "Select the first item before you type anything, so Tab inserts it.",
+            ["CompletionSettings.ExcludedDatabases"] = "Never read the objects of these databases. Separate them with commas.",
+            ["CompletionSettings.MetadataRefreshMinutes"] = "How often Quill looks for new and changed tables, views and procedures.",
+            ["CompletionSettings.DetectSchemaChanges"] = "Reload a database's objects when they change, not only on the timer.",
+            ["AliasSettings.GenerateOnCommit"] = "Picking a table or view adds an alias after it: dbo.Plant p.",
+            ["AliasSettings.UseAsKeyword"] = "dbo.Plant AS p, not dbo.Plant p.",
+            ["AliasSettings.IgnoredPrefixes"] = "Skipped when building an alias (tblPlant gets p). Separate them with commas.",
+            ["AliasSettings.Rules"] = "Always use this alias for these names. * and ? are wildcards.",
+
+            ["QuillSettings.Environments"] = "Each environment's color, and which statements ask before they run there. (Not specified) is for servers no rule names.",
+            ["QuillSettings.EnvironmentRules"] = "The first rule that matches a query window's server and database picks its environment. * and ? are wildcards.",
+
+            ["ExecutionWarningSettings.Enabled"] = "Ask before running a risky statement on an environment that warns about it.",
+            ["ExecutionWarningSettings.MaxScriptSizeKb"] = "Bigger scripts run without being checked.",
+            ["ExecutionWarningSettings.NoWarnStartTag"] = "SQL between --nowarn and --endnowarn comments runs without asking.",
+            ["ExecutionWarningSettings.NoWarnEndTag"] = "Ends a no-warning region.",
+
+            ["NotificationSettings.LongQueryEnabled"] = "A Windows notification when a query that ran a while is done.",
+            ["NotificationSettings.OpenTransactionReminder"] = "When a query leaves a transaction open, say so.",
+
+            ["HistorySettings.Enabled"] = "Save every query you run.",
+            ["HistorySettings.RetentionDays"] = "Older queries are removed.",
+            ["HistorySettings.MaxScriptSizeKb"] = "Bigger scripts are not kept.",
+            ["HistorySettings.Folder"] = "Where the history is kept. Empty: the history folder next to settings.json.",
+            ["HistorySettings.DefaultFilter"] = "The time range the history window shows first.",
+
+            ["CaptionSettings.ChangeMainWindowTitle"] = "Show the file, server and database in SSMS's title bar.",
+            ["CaptionSettings.MainWindowTemplate"] = "$File$, $Project$, $Server$, $Database$ and $User$ are filled in. A part in [brackets] is left out when a value in it is empty.",
+            ["CaptionSettings.ChangeTabCaption"] = "Show the server and database on each query tab.",
+            ["CaptionSettings.TabTemplate"] = "Same placeholders as the title.",
+            ["CaptionSettings.AdjustTabWidth"] = "Widen the tab so the whole title shows.",
+
+            ["ResultGridSettings.SummaryPanel"] = "Count, sum, average, smallest and largest of the cells you select.",
+            ["ResultGridSettings.DecimalPlaces"] = "Decimal places in the summary.",
+
+            ["CsvExportSettings.Unicode"] = "Write UTF-8. Off: the Windows code page.",
+            ["CsvExportSettings.Quote"] = "Values that hold the separator, a quote or a line break are quoted.",
+            ["CsvExportSettings.ForceQuote"] = "Quote every value, not only the ones that need it. NULL stays unquoted.",
+
+            ["CrudProcedureSettings.Enabled"] = "Off: this procedure is left out of the script.",
+
+            ["ObjectExplorerSettings.OpenQueryOnConnect"] = "When Object Explorer connects to a server, open a query window on the database a rule below names for it (one window per matching rule).",
+            ["ObjectExplorerSettings.OpenQuerySelectsDatabase"] = "Also expand the server's Databases folder and select the database the window opened on.",
+            ["ObjectExplorerSettings.OpenQueryRules"] = "Server as Object Explorer shows it, with * and ? wildcards. \".\", \"(local)\" and \"localhost\" match a rule naming this machine.",
+        };
+
+        /// <summary>Strings and numbers with a fixed set of values, shown as a list.</summary>
+        private static readonly Dictionary<string, EnumChoice[]> FixedChoices = new Dictionary<string, EnumChoice[]>
+        {
+            ["FormattingSettings.SqlVersion"] = new[]
+            {
+                new EnumChoice(100, "SQL Server 2008", null),
+                new EnumChoice(110, "SQL Server 2012", null),
+                new EnumChoice(120, "SQL Server 2014", null),
+                new EnumChoice(130, "SQL Server 2016", null),
+                new EnumChoice(140, "SQL Server 2017", null),
+                new EnumChoice(150, "SQL Server 2019", null),
+                new EnumChoice(160, "SQL Server 2022", null),
+                new EnumChoice(170, "SQL Server 2025", null),
+                new EnumChoice(180, "Next version", "The newest grammar ScriptDom has."),
+            },
+            ["CsvExportSettings.Separator"] = new[]
+            {
+                new EnumChoice(",", "Comma", null),
+                new EnumChoice(";", "Semicolon", null),
+                new EnumChoice("\t", "Tab", null),
+                new EnumChoice(" ", "Space", null),
+            },
+            ["CsvExportSettings.Quote"] = new[]
+            {
+                new EnumChoice("\"", "Double quote \"", null),
+                new EnumChoice("'", "Single quote '", null),
+                new EnumChoice("", "None", "Never quote. A value with the separator in it breaks the line apart."),
+            },
+            ["HistorySettings.DefaultFilter"] = new[]
+            {
+                new EnumChoice("today", "Today", null),
+                new EnumChoice("lastWeek", "The last week", null),
+                new EnumChoice("lastMonth", "The last month", null),
+                new EnumChoice("all", "Everything", null),
+            },
+        };
+
+        private static readonly Dictionary<Type, Dictionary<string, string>> EnumLabels = new Dictionary<Type, Dictionary<string, string>>
+        {
+            [typeof(SyntaxErrorBehavior)] = new Dictionary<string, string> { ["SkipBatch"] = "Skip that batch", ["Abort"] = "Format nothing" },
+            [typeof(RangeFormatMode)] = new Dictionary<string, string> { ["Statement"] = "Just what's selected", ["WholeStatements"] = "Whole statements", ["Reindent"] = "Re-indent only (not implemented)" },
+            [typeof(IdentifierBracketing)] = new Dictionary<string, string> { ["Always"] = "Always", ["IfKeyword"] = "Keywords and odd names", ["IfRequired"] = "Only when required" },
+            [typeof(EnvironmentBarMode)] = new Dictionary<string, string> { ["Never"] = "Never", ["WhenTabNotColored"] = "If the tab can't be colored", ["Always"] = "Always" },
+            [typeof(SummaryPanelVisibility)] = new Dictionary<string, string> { ["Never"] = "Never", ["Always"] = "Always", ["WhenMultipleCellsSelected"] = "When several cells are selected" },
+            [typeof(CrudColumnOrder)] = new Dictionary<string, string> { ["OrdinalNumber"] = "Table order", ["Alphabetical"] = "Alphabetical" },
+        };
+
+        private static readonly HashSet<string> WideText = new HashSet<string> { "MainWindowTemplate", "TabTemplate", "Folder", "Name" };
+
+        private static readonly Dictionary<string, (int Min, int Max)> Ranges = new Dictionary<string, (int, int)>
+        {
+            ["TriggerDelayMs"] = (0, 2000),
+            ["HoverPreviewDelayMs"] = (0, 5000),
+            ["MetadataRefreshMinutes"] = (1, 1440),
+            ["LongQuerySeconds"] = (1, 86400),
+            ["DurationSeconds"] = (0, 600),
+            ["RetentionDays"] = (1, 36500),
+            ["MaxScriptSizeKb"] = (1, 1000000),
+            ["DecimalPlaces"] = (0, 10),
+            ["MaxSummaryCells"] = (100, 10000000),
+            ["StripeAmount"] = (1, 40),
+        };
+
+        internal static void Describe(OptionDef def, IDocSource docs)
+        {
+            var p = def.Property;
+            var keys = Keys(p, def.Chain.Length >= 2 ? def.Chain[def.Chain.Length - 2].PropertyType : typeof(QuillSettings));
+            def.Label = Lookup(Labels, keys) ?? Humanize(p.Name);
+            def.Description = Lookup(Descriptions, keys) ?? docs.Property(p);
+            var fixedChoices = Lookup(FixedChoices, keys);
+            if (def.Kind == OptionKind.Int)
+            {
+                var r = Ranges.TryGetValue(p.Name, out var range) ? range : (0, 100000);
+                def.Min = r.Item1;
+                def.Max = r.Item2;
+            }
+            if (def.Kind == OptionKind.Enum) def.Choices = Choices(p.PropertyType, docs);
+            def.Wide = def.Kind == OptionKind.Text && WideText.Contains(p.Name);
+            // A string or number with a fixed set of values: a list like an enum's.
+            if (fixedChoices != null) def.Choices = fixedChoices;
+        }
+
+        internal static void Describe(ColumnDef col, IDocSource docs)
+        {
+            var p = col.Property;
+            var keys = Keys(p, p.ReflectedType);
+            col.Label = Lookup(Labels, keys) ?? Humanize(p.Name);
+            col.Description = Lookup(Descriptions, keys) ?? docs.Property(p);
+            if (col.Kind == OptionKind.Int)
+            {
+                var r = Ranges.TryGetValue(p.Name, out var range) ? range : (0, 100000);
+                col.Min = r.Item1;
+                col.Max = r.Item2;
+            }
+            if (col.Kind == OptionKind.Enum) col.Choices = Choices(p.PropertyType, docs);
+        }
+
+        private static string[] Keys(PropertyInfo p, Type owner)
+        {
+            var list = new List<string> { owner.Name + "." + p.Name };
+            for (var t = p.DeclaringType; t != null && t != typeof(object); t = t.BaseType) list.Add(t.Name + "." + p.Name);
+            list.Add(p.Name);
+            return list.Distinct().ToArray();
+        }
+
+        private static T Lookup<T>(Dictionary<string, T> map, string[] keys) where T : class
+        {
+            foreach (var k in keys)
+                if (map.TryGetValue(k, out var v)) return v;
+            return null;
+        }
+
+        /// <summary>Values Quill has but does not act on: left out of the list (a file that holds one still shows it).</summary>
+        private static readonly HashSet<string> HiddenEnumValues = new HashSet<string> { "RangeFormatMode.Reindent" };
+
+        public static IReadOnlyList<EnumChoice> Choices(Type enumType, IDocSource docs)
+        {
+            EnumLabels.TryGetValue(enumType, out var labels);
+            return Enum.GetNames(enumType)
+                .Where(n => !HiddenEnumValues.Contains(enumType.Name + "." + n))
+                .Select(n => new EnumChoice(Enum.Parse(enumType, n), labels != null && labels.TryGetValue(n, out var l) ? l : Humanize(n), docs?.EnumValue(enumType, n)))
+                .ToList();
+        }
+
+        /// <summary>"WarnOnDelete" to "Warn on delete": plain words, no SQL keywords in capitals.</summary>
+        public static string Humanize(string name)
+        {
+            var words = new List<string>();
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < name.Length; i++)
+            {
+                char c = name[i];
+                bool boundary = i > 0 && char.IsUpper(c) && (char.IsLower(name[i - 1]) || (i + 1 < name.Length && char.IsLower(name[i + 1]) && char.IsUpper(name[i - 1])));
+                if (boundary && sb.Length > 0)
+                {
+                    words.Add(sb.ToString());
+                    sb.Clear();
+                }
+                sb.Append(c);
+            }
+            if (sb.Length > 0) words.Add(sb.ToString());
+            var text = string.Join(" ", words.Select((w, i) => i == 0 ? w : (w.Length > 1 && w.All(char.IsUpper) ? w : w.ToLowerInvariant())));
+            return text.Length == 0 ? name : char.ToUpperInvariant(text[0]) + text.Substring(1);
+        }
+    }
+}

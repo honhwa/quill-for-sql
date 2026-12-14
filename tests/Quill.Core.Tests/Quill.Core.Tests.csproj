@@ -18,4 +18,9 @@
     <ProjectReference Include="..\..\src\Quill.LanguageServer\Quill.LanguageServer.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Quill Settings' model is WPF-free: compiled in here to test it on .NET 8. -->
+    <Compile Include="..\..\src\Quill.Settings\Model\*.cs" Link="SettingsModel\%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

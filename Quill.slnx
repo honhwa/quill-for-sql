@@ -4,6 +4,7 @@
     <Project Path="src/Quill.Core/Quill.Core.csproj" />
     <Project Path="src/Quill.LanguageServer/Quill.LanguageServer.csproj" />
     <Project Path="src/Quill.Setup/Quill.Setup.csproj" />
+    <Project Path="src/Quill.Settings/Quill.Settings.csproj" />
     <Project Path="src/Quill.Ssms/Quill.Ssms.csproj" />
     <Project Path="src/Quill.Ssms21/Quill.Ssms21.csproj" />
   </Folder>

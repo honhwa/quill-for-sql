@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { LanguageClient } from 'vscode-languageclient/node';
 import { EnsureSettingsFileRequest, FormatStatementRequest, ReloadRequest, SettingsInfoRequest } from './protocol';
 import { QuillServer } from './server';
+import { openSettingsWindow } from './settingsWindow';
 import { StatusReporter } from './status';
 
 export function registerCommands(
@@ -25,6 +26,7 @@ export function registerCommands(
 
   context.subscriptions.push(
     vscode.commands.registerCommand('quill.formatStatement', withClient('Format statement', formatStatement)),
+    vscode.commands.registerCommand('quill.openSettingsWindow', withClient('Open Quill Settings', (client) => openSettingsWindow(context, client))),
     vscode.commands.registerCommand('quill.openSettings', withClient('Open settings', openSettings)),
     vscode.commands.registerCommand('quill.openProfile', withClient('Open profile', openProfile)),
     // The server reports the outcome of a reload with quill/status.
