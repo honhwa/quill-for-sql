@@ -23,6 +23,7 @@ namespace Quill.Ssms.Features
             Run("execution history", History.HistoryFeature.Start);
             Run("window captions and tab colors", Chrome.ChromeFeature.Start);
             Run("result grid", ResultGrid.ResultGridFeature.Start);
+            Run("Object Explorer dark tree", ObjectExplorer.DarkTreeFeature.Start);
         }
 
         public static void AttachView(IWpfTextView view, IVsTextView adapter, string file, SqlCommandFilter filter)

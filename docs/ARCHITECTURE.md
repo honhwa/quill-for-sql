@@ -13,7 +13,8 @@ src/Quill.Cli             net8.0 console: quill format | check | complete | sign
                           import-devart | import-snippets | import-history
 src/Shared                source files compiled into more than one project (the SQL Complete history reader)
 src/Quill.LanguageServer  net8.0 LSP server over stdio, used by VS Code (and ADS)
-src/Quill.Ssms            net472 VSIX for SSMS 17 through 22 (one binary)
+src/Quill.Ssms            net472 VSIX for SSMS 17 through 20
+src/Quill.Ssms21          the same source built against the VS 2022 SDK, for SSMS 21 and 22
 src/Quill.Setup           net472 WinForms installer (artifacts\Quill-Setup.exe) with the SSMS and VS Code packages embedded
 hosts/vscode              VS Code / Azure Data Studio extension (TypeScript LSP client)
 tests/Quill.Core.Tests    golden-file tests for the formatter
@@ -115,8 +116,12 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
 
 ### SSMS (src/Quill.Ssms)
 
-- One AnyCPU net472 assembly for SSMS 17 (VS 2015 shell) through SSMS 22 (SSMS 21 uses the VS 2022 shell, SSMS 22 the VS 2026 shell; both 64-bit).
-  It is compiled against the v14 editor assemblies; SSMS 18+ redirect them to their own versions.
+- One AnyCPU net472 assembly for SSMS 17 (VS 2015 shell) through SSMS 20, compiled against the v14
+  editor assemblies (SSMS 18+ redirect them to their own versions) and the 7.1 COM interop assemblies.
+- SSMS 21 (VS 2022 shell) and SSMS 22 (VS 2026 shell), both 64-bit, have no redirect from the 7.1 interop
+  assemblies (and their types differ from the 17.0/18.0 ones), so `src/Quill.Ssms21` compiles the same
+  source against the 17.0 editor assemblies and the consolidated `Microsoft.VisualStudio.Interop`, which
+  SSMS 22 redirects to 18.0. Same assembly name and pkgdef; laid out in `artifacts\ssms21\Quill`.
   It does not use the MPF `Microsoft.VisualStudio.Shell.xx.0` assemblies, whose names change per VS
   version: the package implements `IVsPackage`/`IOleCommandTarget` directly.
 - A text-view command filter handles the standard `Edit.FormatDocument` and `Edit.FormatSelection`
@@ -149,6 +154,9 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     the editor bar margin as fallback; `ChromeFeature.DatabaseOf(view)` reads the live database.
   - `ResultGrid`: reflection over SSMS's GridControl for the summary bar and Copy as CSV.
   - `Crud`: Generate CRUD Procedures opens the script in a new query window on the same connection.
+  - `ObjectExplorer`: in a dark theme, Object Explorer's WinForms tree gets `SetWindowTheme
+    ("DarkMode_Explorer")` (arrows, dark selection when unfocused); found by scanning the UI thread's
+    windows, as nothing hooks its creation.
 - `QueryWindowMetadata` is the one place that decides a window's connection and database (USE before
   the caret, the live database, the caption, the connect dialog's database).
 - Installed by copying the extension folder into each SSMS's `Common7\IDE\Extensions`: either
@@ -156,8 +164,8 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
 
 ### Installer (`src/Quill.Setup`)
 
-- One exe, built with the solution in Release (`artifacts\Quill-Setup.exe`). It embeds the SSMS layout
-  (`artifacts\ssms\Quill`) and the VS Code package (`artifacts\vscode\*.vsix`); rebuild the .vsix with
+- One exe, built with the solution in Release (`artifacts\Quill-Setup.exe`). It embeds both SSMS layouts
+  (`artifacts\ssms\Quill` for 17-20, `artifacts\ssms21\Quill` for 21+) and the VS Code package (`artifacts\vscode\*.vsix`); rebuild the .vsix with
   `npm run package` in `hosts/vscode` when the language server changes.
 - Finds SSMS the same way `install.ps1` does (fixed paths for 17-20, vswhere and Program Files for 21+),
   plus VS Code and Azure Data Studio by their `bin\*.cmd`. Shows Quill's state per target (not installed,

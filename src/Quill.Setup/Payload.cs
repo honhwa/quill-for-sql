@@ -11,12 +11,14 @@ namespace Quill.Setup
     internal static class Payload
     {
         private const string SsmsPrefix = "Payload/ssms/";
+        /// <summary>The SSMS 21+ build (VS 2022 SDK), with its manifest already named extension.vsixmanifest.</summary>
+        private const string Ssms21Prefix = "Payload/ssms21/";
         private const string VscodePrefix = "Payload/vscode/";
 
-        /// <summary>SSMS 17-20 manifest (isolated shell). Installed as extension.vsixmanifest.</summary>
-        public const string OldManifest = "extension.vsixmanifest";
-        /// <summary>SSMS 21+ manifest. Installed as extension.vsixmanifest.</summary>
-        public const string NewManifest = "ssms21.vsixmanifest.xml";
+        /// <summary>The manifest in either build: the isolated-shell one for SSMS 17-20, the 2011 schema one for SSMS 21+.</summary>
+        public const string Manifest = "extension.vsixmanifest";
+        /// <summary>The SSMS 21+ manifest that the SSMS 17-20 layout still carries for install.ps1; not installed from there.</summary>
+        public const string LegacyNewManifest = "ssms21.vsixmanifest.xml";
 
         private static readonly Assembly Self = typeof(Payload).Assembly;
         private static readonly string[] Names = Self.GetManifestResourceNames();
@@ -33,11 +35,19 @@ namespace Quill.Setup
         public static string BuildTime =>
             Self.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "BuildTime")?.Value;
 
-        /// <summary>File names of the SSMS extension folder (both manifests included).</summary>
-        public static IReadOnlyList<string> SsmsFiles =>
-            Names.Where(n => n.StartsWith(SsmsPrefix, StringComparison.Ordinal)).Select(n => n.Substring(SsmsPrefix.Length)).ToList();
+        private static string PrefixFor(bool newShell) => newShell ? Ssms21Prefix : SsmsPrefix;
 
-        public static byte[] ReadSsmsFile(string name) => Read(SsmsPrefix + name);
+        /// <summary>
+        /// File names of the SSMS extension folder: the SSMS 17-20 build (with both manifests) or, for SSMS 21+
+        /// (<paramref name="newShell"/>), the build against the VS 2022 SDK.
+        /// </summary>
+        public static IReadOnlyList<string> SsmsFiles(bool newShell)
+        {
+            string prefix = PrefixFor(newShell);
+            return Names.Where(n => n.StartsWith(prefix, StringComparison.Ordinal)).Select(n => n.Substring(prefix.Length)).ToList();
+        }
+
+        public static byte[] ReadSsmsFile(string name, bool newShell) => Read(PrefixFor(newShell) + name);
 
         public static string VsixName => Names.FirstOrDefault(n => n.StartsWith(VscodePrefix, StringComparison.Ordinal))?.Substring(VscodePrefix.Length);
 
@@ -53,10 +63,10 @@ namespace Quill.Setup
             return path;
         }
 
-        public static long SsmsSize => SsmsFiles.Sum(f => (long)ReadSsmsFile(f).Length);
+        public static long SsmsSize => SsmsFiles(false).Sum(f => (long)ReadSsmsFile(f, false).Length) + SsmsFiles(true).Sum(f => (long)ReadSsmsFile(f, true).Length);
 
         /// <summary>Fingerprint of the Quill code shipped to SSMS, to tell whether an installed copy is this build.</summary>
-        public static string SsmsFingerprint() => Fingerprint(name => ReadSsmsFile(name));
+        public static string SsmsFingerprint(bool newShell) => Fingerprint(name => ReadSsmsFile(name, newShell));
 
         /// <summary>The same fingerprint for an installed Extensions\Quill folder, or null when it has no Quill.</summary>
         public static string InstalledFingerprint(string folder) =>

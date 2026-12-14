@@ -25,7 +25,8 @@ namespace Quill.Setup
         /// <summary>Suffix Quill adds to SQL Complete's registration files to switch it off.</summary>
         public const string DisabledSuffix = ".quill-disabled";
 
-        private static readonly Lazy<string> PayloadFingerprint = new Lazy<string>(Payload.SsmsFingerprint);
+        private static readonly Lazy<string> PayloadFingerprint = new Lazy<string>(() => Payload.SsmsFingerprint(false));
+        private static readonly Lazy<string> PayloadFingerprint21 = new Lazy<string>(() => Payload.SsmsFingerprint(true));
 
         public SsmsTarget(int major, string ide)
         {
@@ -78,7 +79,7 @@ namespace Quill.Setup
         public override void Refresh()
         {
             string fp = Directory.Exists(QuillFolder) ? Payload.InstalledFingerprint(QuillFolder) : null;
-            Quill = fp == null ? QuillState.NotInstalled : fp == PayloadFingerprint.Value ? QuillState.ThisBuild : QuillState.OtherBuild;
+            Quill = fp == null ? QuillState.NotInstalled : fp == (NewShell ? PayloadFingerprint21 : PayloadFingerprint).Value ? QuillState.ThisBuild : QuillState.OtherBuild;
 
             SqlCompleteFolders = new List<string>();
             foreach (var ext in AllExtensionFolders)

@@ -11,7 +11,7 @@
         SSMS 21+       found with vswhere (and C:\Program Files\Microsoft SQL Server Management Studio NN\<channel>\Common7\IDE)
 
     SSMS 17-20 get the old-style manifest (extension.vsixmanifest, isolated shell "ssms"); SSMS 21 and later get
-    ssms21.vsixmanifest.xml copied in as extension.vsixmanifest. Afterwards it touches
+    the separate VS 2022 SDK build from artifacts\ssms21\Quill (src\Quill.Ssms21), manifest included. Afterwards it touches
     Extensions\extensions.configurationchanged so SSMS rebuilds its package/menu/MEF configuration on the next start,
     and clears the current user's MEF cache for that SSMS version.
 
@@ -242,14 +242,25 @@ foreach ($t in $selected) {
     }
     New-Item -ItemType Directory -Path $dest | Out-Null
 
-    foreach ($file in Get-ChildItem -Path $Source -File) {
+    # SSMS 21+ need the build against the VS 2022 SDK (src\Quill.Ssms21, laid out in artifacts\ssms21\Quill,
+    # manifest included): the SSMS 17-20 build references interop assemblies those shells do not redirect.
+    $from = $Source
+    $manifestFrom = Join-Path $Source 'extension.vsixmanifest'
+    if ($newShell) {
+        $from = Join-Path (Split-Path (Split-Path $Source -Parent) -Parent) 'ssms21\Quill'
+        if (-not (Test-Path (Join-Path $from 'Quill.Ssms.dll'))) {
+            Write-Host "Quill: no SSMS 21+ build found at $from (build src\Quill.Ssms21)" -ForegroundColor Red
+            continue
+        }
+        $manifestFrom = Join-Path $from 'extension.vsixmanifest'
+    }
+    foreach ($file in Get-ChildItem -Path $from -File) {
         if ($file.Name -eq $NewManifestName -or $file.Name -eq 'extension.vsixmanifest') { continue }
         Copy-Item -Path $file.FullName -Destination $dest
         Write-Step "copied $($file.Name)"
     }
-    $manifest = if ($newShell) { $NewManifestName } else { 'extension.vsixmanifest' }
-    Copy-Item -Path (Join-Path $Source $manifest) -Destination (Join-Path $dest 'extension.vsixmanifest')
-    Write-Step "copied $manifest as extension.vsixmanifest ($(if ($newShell) { 'SSMS 21+ manifest' } else { 'SSMS 17-20 isolated shell manifest' }))"
+    Copy-Item -Path $manifestFrom -Destination (Join-Path $dest 'extension.vsixmanifest')
+    Write-Step "copied the $(if ($newShell) { 'SSMS 21+ build and manifest' } else { 'SSMS 17-20 isolated shell manifest' })"
 
     Touch-ConfigurationChanged $extensions
     Clear-MefCache $t.Major

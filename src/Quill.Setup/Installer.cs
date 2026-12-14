@@ -41,15 +41,15 @@ namespace Quill.Setup
                 _log("  removed the previous Quill folder");
             }
             Directory.CreateDirectory(t.QuillFolder);
-            foreach (var name in Payload.SsmsFiles)
+            // SSMS 21+ get their own build (VS 2022 SDK), whose manifest is already extension.vsixmanifest.
+            foreach (var name in Payload.SsmsFiles(t.NewShell))
             {
-                if (name == Payload.OldManifest || name == Payload.NewManifest) continue;
-                File.WriteAllBytes(Path.Combine(t.QuillFolder, name), Payload.ReadSsmsFile(name));
+                if (name == Payload.Manifest || name == Payload.LegacyNewManifest) continue;
+                File.WriteAllBytes(Path.Combine(t.QuillFolder, name), Payload.ReadSsmsFile(name, t.NewShell));
                 _log("  copied " + name);
             }
-            string manifest = t.NewShell ? Payload.NewManifest : Payload.OldManifest;
-            File.WriteAllBytes(Path.Combine(t.QuillFolder, "extension.vsixmanifest"), Payload.ReadSsmsFile(manifest));
-            _log($"  copied the {(t.NewShell ? "SSMS 21+" : "SSMS 17-20")} manifest");
+            File.WriteAllBytes(Path.Combine(t.QuillFolder, "extension.vsixmanifest"), Payload.ReadSsmsFile(Payload.Manifest, t.NewShell));
+            _log($"  copied the {(t.NewShell ? "SSMS 21+" : "SSMS 17-20")} build and manifest");
             ConfigurationChanged(t);
             ClearMefCache(t);
         }

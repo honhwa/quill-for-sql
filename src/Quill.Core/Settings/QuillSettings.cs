@@ -21,6 +21,7 @@ namespace Quill.Core.Settings
         public ResultGridSettings ResultGrid { get; set; } = new ResultGridSettings();
         public CsvExportSettings CsvExport { get; set; } = new CsvExportSettings();
         public CrudSettings Crud { get; set; } = new CrudSettings();
+        public ObjectExplorerSettings ObjectExplorer { get; set; } = new ObjectExplorerSettings();
     }
 
     public enum SyntaxErrorBehavior
@@ -203,6 +204,15 @@ namespace Quill.Core.Settings
         public int DecimalPlaces { get; set; } = 2;
         /// <summary>Most cells read for the summary; a bigger selection shows the aggregates of its first N cells.</summary>
         public int MaxSummaryCells { get; set; } = 100000;
+    }
+
+    public sealed class ObjectExplorerSettings
+    {
+        /// <summary>
+        /// In a dark SSMS theme, draw Object Explorer's tree with Windows' dark tree style: arrows instead of
+        /// the light [+]/[-] boxes, and a dark selection when the pane does not have focus.
+        /// </summary>
+        public bool DarkTree { get; set; } = true;
     }
 
     public sealed class CsvExportSettings

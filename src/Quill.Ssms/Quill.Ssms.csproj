@@ -2,13 +2,15 @@
   <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
   <!--
     SSMS host for Quill: one AnyCPU net472 assembly that loads in SSMS 17 (VS 2015 isolated shell,
-    32-bit), SSMS 18/19/20 (VS 2017 shell, 32-bit) and SSMS 21/22 (VS 2022/2026 shell, 64-bit).
+    32-bit) and SSMS 18/19/20 (VS 2017 shell, 32-bit). SSMS 21/22 (VS 2022/2026 shells, 64-bit) get the
+    same source built by src\Quill.Ssms21 against the 17.0 SDK, because of the interop assemblies below.
 
     - Compiled against the v14 editor assemblies. SSMS 18+ redirect them to their own versions
       (Ssms.exe.config / devenv-style config), so they are compile-only and never copied.
     - The 7.1 COM interop assemblies (Shell/TextManager/OLE.Interop 7.1.40304.0) cannot be embedded
       (they are not marked as PIAs) and are referenced as-is: SSMS 17 finds them in the GAC, SSMS 18-20
-      ship them in PublicAssemblies, and VS 2022-based shells redirect 7.1.40304.0 to their 17.0 facades.
+      ship them in PublicAssemblies. VS 2022-based shells have no redirect from 7.1 (checked in SSMS 22),
+      which is why SSMS 21+ need the Quill.Ssms21 build.
     - No MPF (Microsoft.VisualStudio.Shell.xx.0) and no ComponentModelHost: their assembly versions
       differ per SSMS release and are not redirected everywhere (SSMS 19 ships ComponentModelHost
       15.0 without a 14.0 redirect, and Shell.Immutable.10.0 as a 15.0 assembly).

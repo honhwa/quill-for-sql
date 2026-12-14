@@ -4,7 +4,8 @@
     Studio when they are present), removes it again, and lists itself in Windows' Installed apps.
 
     - net472 WinForms: runs on any Windows without installing a .NET runtime.
-    - The SSMS extension folder (artifacts\ssms\Quill, laid out by building Quill.Ssms) and the VS Code
+    - The SSMS extension folders (artifacts\ssms\Quill for SSMS 17-20 and artifacts\ssms21\Quill for SSMS 21+,
+      laid out by building Quill.Ssms and Quill.Ssms21) and the VS Code
       package (artifacts\vscode\*.vsix, built with "npm run package" in hosts\vscode) are embedded as
       resources, so the exe is the whole installer.
     - Release builds copy the exe to artifacts\Quill-Setup.exe.
@@ -37,6 +38,7 @@
   <ItemGroup>
     <!-- Build order only: the SSMS extension must be laid out before its files are embedded. -->
     <ProjectReference Include="..\Quill.Ssms\Quill.Ssms.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\Quill.Ssms21\Quill.Ssms21.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -50,11 +52,14 @@
   <Target Name="QuillEmbedPayload" AfterTargets="ResolveProjectReferences">
     <ItemGroup>
       <_QuillSsmsFile Include="$(QuillArtifactsDir)ssms\Quill\*.*" />
+      <_QuillSsms21File Include="$(QuillArtifactsDir)ssms21\Quill\*.*" />
       <_QuillVsix Include="$(QuillArtifactsDir)vscode\*.vsix" />
       <EmbeddedResource Include="@(_QuillSsmsFile)" LogicalName="Payload/ssms/%(Filename)%(Extension)" />
+      <EmbeddedResource Include="@(_QuillSsms21File)" LogicalName="Payload/ssms21/%(Filename)%(Extension)" />
       <EmbeddedResource Include="@(_QuillVsix)" LogicalName="Payload/vscode/%(Filename)%(Extension)" />
     </ItemGroup>
     <Error Condition="'@(_QuillSsmsFile)' == ''" Text="No SSMS extension layout in $(QuillArtifactsDir)ssms\Quill. Build src\Quill.Ssms first." />
+    <Error Condition="'@(_QuillSsms21File)' == ''" Text="No SSMS 21+ extension layout in $(QuillArtifactsDir)ssms21\Quill. Build src\Quill.Ssms21 first." />
     <Message Importance="high" Condition="'@(_QuillVsix)' == ''" Text="Quill Setup: no VS Code package in $(QuillArtifactsDir)vscode, so the installer will offer SSMS only. Build it with 'npm run package' in hosts\vscode." />
   </Target>
 
