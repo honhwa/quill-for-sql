@@ -154,7 +154,9 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     file (the extension ships `LiteDB.dll` and `System.Buffers.dll`).
   - `Chrome`: tab and main window captions, environment tab tint and stripe, query status bar color,
     the editor bar margin as fallback; `ChromeFeature.DatabaseOf(view)` reads the live database.
-  - `ResultGrid`: reflection over SSMS's GridControl for the summary bar and Copy as CSV.
+  - `ResultGrid`: reflection over SSMS's GridControl for the summary bar and Copy as CSV, and row
+    stripes (`RowStripes`: a CustomizeCellGDIObjects handler that swaps the background brush of odd
+    rows; it runs after SSMS's NULL-cell handler, and the selection highlight still wins).
   - `Crud`: Generate CRUD Procedures opens the script in a new query window on the same connection.
   - `ObjectExplorer`: in a dark theme, Object Explorer's WinForms tree gets `SetWindowTheme
     ("DarkMode_Explorer")` (arrows, dark selection when unfocused); found by scanning the UI thread's

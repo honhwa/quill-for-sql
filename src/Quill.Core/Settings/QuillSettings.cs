@@ -209,6 +209,13 @@ namespace Quill.Core.Settings
         public int DecimalPlaces { get; set; } = 2;
         /// <summary>Most cells read for the summary; a bigger selection shows the aggregates of its first N cells.</summary>
         public int MaxSummaryCells { get; set; } = 100000;
+        /// <summary>Shade every other row of the results grid, so a wide row is easier to follow across the screen.</summary>
+        public bool StripeRows { get; set; } = true;
+        /// <summary>
+        /// How far the shaded rows move from the cell background, in percent: toward white on a dark background,
+        /// toward black on a light one. Clamped to 1-40.
+        /// </summary>
+        public int StripeAmount { get; set; } = 6;
     }
 
     public sealed class ObjectExplorerSettings
