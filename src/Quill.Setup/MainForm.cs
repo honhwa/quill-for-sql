@@ -759,7 +759,9 @@ namespace Quill.Setup
         {
             if (_busy) return;
             var rows = only != null ? new List<Row> { only } : Checked.ToList();
-            var extras = install && only == null ? CheckedExtras.ToList() : new List<Extra>();
+            // The checked extras run with "just this one" too (their SSMS parts for that SSMS only): a box that is
+            // checked but skipped reads as a broken install.
+            var extras = install ? CheckedExtras.ToList() : new List<Extra>();
             if (rows.Count == 0 && extras.Count == 0) return;
             bool switchSqlComplete = _offerSqlComplete && _sqlComplete.Checked;
             var extrasDone = new List<string>();
