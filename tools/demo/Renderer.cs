@@ -34,6 +34,9 @@ static class Renderer
         Number = B("#B5CEA8"), Func = B("#DCDCAA"), Op = B("#B4B4B4"), LineNo = B("#2B91AF"), Dim = B("#8B8B8B"), White = B("#F1F1F1");
     static readonly Brush EnvGreen = B("#32CD32"), PopBg = B("#252526"), PopBorder = B("#454545"), PopSel = B("#04395E"), PopSelBorder = B("#0E639C");
     static readonly Brush HintBg = B("#424245"), HintBorder = B("#5A5A5E"), ChipBg = B("#2D2D30"), ChipBorder = B("#4A4A4F"), ChipHot = B("#3794FF"), CurLine = B("#262626");
+    // Quill for SSMS's occurrence highlight and rename hint colors (dark theme)
+    static readonly Brush Occurrence = B("#607F9FBF"), RenameDim = B("#B4B4B4"), RenameText = B("#F1F1F1");
+    static readonly Typeface UiName = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 
     static readonly HashSet<string> Functions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     { "COUNT", "SUM", "AVG", "MIN", "MAX", "GETDATE", "DATEADD", "DATEDIFF", "ISNULL", "COALESCE", "CAST", "CONVERT", "LEN", "UPPER", "LOWER" };
@@ -133,6 +136,12 @@ static class Renderer
         double top = TabH + TopPad;
 
         dc.DrawRectangle(CurLine, null, new Rect(Gutter + 2, top + cl * LineH, W - Gutter - 2, LineH));
+        if (f.Highlights != null)
+            foreach (var h in f.Highlights)
+            {
+                var (hl, hc) = LineCol(text, h.Start);
+                dc.DrawRectangle(Occurrence, null, new Rect(TextLeft + hc * CharW, top + hl * LineH + 1, h.Length * CharW, LineH - 2));
+            }
 
         // token colors over the whole text (offsets without \r)
         string flat = text.Replace("\r", "");
@@ -168,6 +177,7 @@ static class Renderer
         dc.DrawRectangle(Plain, null, new Rect(cx - 0.5, cy + 1, 1.6, LineH - 2));
 
         if (f.Hint != ExpansionKind.None) DrawHint(dc, f, cx, cy);
+        if (f.Rename != null) DrawRenameHint(dc, f, top);
         if (f.Popup != null) DrawPopup(dc, f, text, cy);
     }
 
@@ -213,6 +223,30 @@ static class Renderer
         dc.DrawText(a, new Point(x, y)); x += a.WidthIncludingTrailingWhitespace;
         dc.DrawText(b, new Point(x, y)); x += b.WidthIncludingTrailingWhitespace;
         dc.DrawText(c, new Point(x, y));
+    }
+
+    /// <summary>As AliasRenameHint draws it: right of the name, from just past the middle of its line.</summary>
+    static void DrawRenameHint(DrawingContext dc, Frame f, double top)
+    {
+        var h = f.Rename;
+        var parts = new List<FormattedText>();
+        if (h.Error == null)
+        {
+            parts.Add(Text("Tab", UiBold, 11.5, RenameText));
+            parts.Add(Text(": rename ", Ui, 11.5, RenameText));
+            parts.Add(Text(h.Old, UiName, 11.5, RenameText));
+            parts.Add(Text(" to ", Ui, 11.5, RenameText));
+            parts.Add(Text(h.New, UiName, 11.5, RenameText));
+            parts.Add(Text($" ({h.Count} {(h.Count == 1 ? "reference" : "references")})", Ui, 11.5, RenameDim));
+        }
+        else parts.Add(Text(h.Error, Ui, 11.5, RenameDim));
+        double w = parts.Sum(p => p.WidthIncludingTrailingWhitespace);
+        var (l, c) = LineCol(f.Text, h.End);
+        var r = new Rect(TextLeft + c * CharW + 4, top + l * LineH + 1 + (LineH - 2) * 0.55, w + 10 + 2, parts[0].Height + 3 + 2);
+        dc.DrawRectangle(B("#40000000"), null, new Rect(r.X + 2, r.Y + 3, r.Width, r.Height));
+        dc.DrawRectangle(HintBg, new Pen(HintBorder, 1), r);
+        double x = r.X + 6, y = r.Y + 1.5;
+        foreach (var p in parts) { dc.DrawText(p, new Point(x, y)); x += p.WidthIncludingTrailingWhitespace; }
     }
 
     static (string letter, Brush color) Glyph(CompletionKind k)

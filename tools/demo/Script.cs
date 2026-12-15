@@ -27,6 +27,17 @@ sealed class Frame
     public string Key;
     public double Seconds;
     public int Scene;
+    /// <summary>Highlighted occurrences (the identifier at the caret), or null.</summary>
+    public IReadOnlyList<TextSpan> Highlights;
+    /// <summary>The alias rename hint beside the declaration, or null.</summary>
+    public RenameHint Rename;
+}
+
+sealed class RenameHint
+{
+    public int Start, End;
+    public string Old, New, Error;
+    public int Count;
 }
 
 sealed class Recorder
@@ -107,6 +118,60 @@ sealed class Recorder
         Caret = x.Caret;
     }
 
+    /// <summary>The occurrences SSMS highlights at the caret once it rests.</summary>
+    public IReadOnlyList<TextSpan> Highlights() => E.OccurrencesAt(Text, Caret, M);
+
+    public void Backspace(double seconds = 0.14)
+    {
+        Text = Text.Remove(Caret - 1, 1);
+        Caret--;
+        Add(seconds, key: "Backspace");
+    }
+
+    // An alias rename session, as SSMS runs it: the text from before the declaration was first changed, and the
+    // alias found there.
+    AliasRename _alias;
+    string _base;
+
+    public void StartRename()
+    {
+        _alias = E.AliasDeclarationAt(Text, Caret) ?? throw new Exception("no alias declared at " + Caret);
+        _base = Text;
+    }
+
+    (string name, int start) CurrentName()
+    {
+        int start = _alias.Declaration.Start, suffix = _base.Length - _alias.Declaration.End;
+        return (Text.Substring(start, Text.Length - start - suffix), start);
+    }
+
+    /// <summary>What the hint shows for the name as typed so far, null when it shows nothing.</summary>
+    public RenameHint RenameHint()
+    {
+        var (name, start) = CurrentName();
+        if (name.Length == 0 || name == _base.Substring(_alias.Declaration.Start, _alias.Declaration.Length)) return null;
+        var plan = _alias.RenameTo(name);
+        if (!plan.Success && !plan.Taken) return null;
+        return new RenameHint { Start = start, End = start + name.Length, Old = _alias.OldName, New = plan.NewName, Count = plan.ReferenceEdits.Count, Error = plan.Success ? null : plan.Error };
+    }
+
+    /// <summary>Tab: renames the references (edits in the old text's offsets, moved past the changed declaration).</summary>
+    public int ApplyRename()
+    {
+        var (name, _) = CurrentName();
+        var plan = _alias.RenameTo(name);
+        if (!plan.Success) throw new Exception("rename refused: " + plan.Error);
+        int delta = Text.Length - _base.Length, declEnd = _alias.Declaration.End;
+        foreach (var e in plan.ReferenceEdits.OrderByDescending(e => e.Start))
+        {
+            int at = e.Start >= declEnd ? e.Start + delta : e.Start;
+            Text = Text.Remove(at, e.Length).Insert(at, e.NewText);
+            if (at < Caret) Caret += e.NewText.Length - e.Length;
+        }
+        _alias = null;
+        return plan.ReferenceEdits.Count;
+    }
+
     public void Format()
     {
         var r = E.FormatDocument(Text);
@@ -123,7 +188,9 @@ static class Script
 "from Sales.Customers c join Sales.Orders o on o.CustomerId=c.CustomerId\n" +
 "  where o.OrderDate >= '2026-01-01' and c.IsActive = 1 group by c.Name order by Spent desc";
 
-    public static List<Frame> Build()
+    public static List<Frame> Build(string demo) => demo == "rename" ? RenameDemo.Build() : Main();
+
+    static List<Frame> Main()
     {
         var r = new Recorder();
 

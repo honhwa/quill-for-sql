@@ -41,6 +41,8 @@ Studio 17 through 22, and in VS Code and Azure Data Studio.
 - Every use of the alias, column or variable under the cursor is highlighted. To rename an alias, type
   over it where it's declared and press Tab.
 
+![Renaming table aliases: type a new name over the alias where it's declared, press Tab, and every reference follows](docs/media/quill-alias-rename.gif)
+
 ### Snippets
 
 - Type a shortcut and press Tab: `ssf` becomes `SELECT * FROM`, and `Tran` a transaction inside
@@ -128,7 +130,7 @@ closed.
 
 - `src/Quill.Cli` runs the same engine from the command line: `quill format`, `quill check`,
   `quill complete` and more. Run it with no arguments for the list.
-- `tools/demo/make-demo.sh` redraws the demo above from the current code.
+- `tools/demo/make-demo.sh` redraws the demos above from the current code.
 - [docs/RELEASING.md](docs/RELEASING.md) covers releases and code signing.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how Quill fits together, and
   [docs/ROADMAP.md](docs/ROADMAP.md) lists every feature and its status.
