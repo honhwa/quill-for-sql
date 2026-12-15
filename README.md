@@ -67,7 +67,7 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
 - Tab and window titles show the server and database.
 - Quill tells you when a long query finishes, and reminds you about open transactions.
 
-![Quill Settings: environments, their colors and warnings, and which servers belong to each](docs/media/settings-environments.png)
+![Quill Settings: environments, their colors and warnings, and rules for the servers in each](docs/media/settings-environments.png)
 
 ### Only in SSMS
 
