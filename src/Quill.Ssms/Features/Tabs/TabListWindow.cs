@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -39,6 +41,9 @@ namespace Quill.Ssms.Features.Tabs
         private readonly ScrollViewer _previewScroll;
         private readonly Border _previewHead;
         private readonly Border _banner;
+        private readonly ColumnDefinition _listColumn;
+        private readonly ColumnDefinition _previewColumn;
+        private EscapeHook _escape;
         private readonly DispatcherTimer _filterDelay;
         private readonly List<Row> _rows = new List<Row>();
         private List<TabRecord> _closed = new List<TabRecord>();
@@ -73,10 +78,11 @@ namespace Quill.Ssms.Features.Tabs
             FontFamily = new FontFamily("Segoe UI");
             FontSize = 12.5;
             var work = SystemParameters.WorkArea;
-            Width = Math.Min(1150, work.Width * 0.85);
-            Height = Math.Min(640, work.Height * 0.8);
+            var layout = Layout.Read();
             MinWidth = 600;
             MinHeight = 300;
+            Width = Math.Max(MinWidth, Math.Min(layout.Width ?? 1150, work.Width * (layout.Width != null ? 1 : 0.85)));
+            Height = Math.Max(MinHeight, Math.Min(layout.Height ?? 640, work.Height * (layout.Height != null ? 1 : 0.8)));
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
             _filterDelay = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(120) };
@@ -178,14 +184,35 @@ namespace Quill.Ssms.Features.Tabs
             previewPane.Children.Add(_previewHead);
             previewPane.Children.Add(_previewScroll);
 
+            // The list and the preview, with a draggable 1px line between them (it grabs 2px either side).
             var body = new Grid();
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var listBorder = new Border { Child = _rowsScroll, BorderBrush = _t.Border, BorderThickness = new Thickness(0, 1, 1, 0) };
+            double split = layout.Split ?? 0.535;
+            _listColumn = new ColumnDefinition { Width = new GridLength(split, GridUnitType.Star), MinWidth = 220 };
+            _previewColumn = new ColumnDefinition { Width = new GridLength(1 - split, GridUnitType.Star), MinWidth = 160 };
+            body.ColumnDefinitions.Add(_listColumn);
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
+            body.ColumnDefinitions.Add(_previewColumn);
+            var listBorder = new Border { Child = _rowsScroll, BorderBrush = _t.Border, BorderThickness = new Thickness(0, 1, 0, 0) };
             var previewBorder = new Border { Child = previewPane, BorderBrush = _t.Border, BorderThickness = new Thickness(0, 1, 0, 0) };
-            Grid.SetColumn(previewBorder, 1);
+            var line = new Border { Background = _t.Border };
+            var splitter = new GridSplitter
+            {
+                Width = 5,
+                Margin = new Thickness(-2, 0, -2, 0),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                ResizeDirection = GridResizeDirection.Columns,
+                ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+                Background = Brushes.Transparent,
+                Focusable = false,
+                Cursor = Cursors.SizeWE,
+            };
+            Grid.SetColumn(line, 1);
+            Grid.SetColumn(splitter, 1);
+            Grid.SetColumn(previewBorder, 2);
             body.Children.Add(listBorder);
             body.Children.Add(previewBorder);
+            body.Children.Add(line);
+            body.Children.Add(splitter);
 
             // Footer
             var keys = new TextBlock
@@ -227,8 +254,12 @@ namespace Quill.Ssms.Features.Tabs
                 }
             };
             Deactivated += (s, e) => CloseList();
+            SourceInitialized += (s, e) => _escape = new EscapeHook(this, CloseList);
+            Closing += (s, e) => SaveLayout();
             Closed += (s, e) =>
             {
+                _escape?.Dispose();
+                _escape = null;
                 TabsFeature.Changed -= OnTabsChanged;
                 if (ReferenceEquals(_instance, this)) _instance = null;
             };
@@ -269,6 +300,72 @@ namespace Quill.Ssms.Features.Tabs
             if (_closing) return;
             _closing = true;
             Dispatcher.BeginInvoke(DispatcherPriority.Normal, (Action)Close);
+        }
+
+        private void SaveLayout()
+        {
+            double list = _listColumn.ActualWidth, preview = _previewColumn.ActualWidth;
+            Layout.Write(new Layout
+            {
+                Split = list + preview > 0 ? list / (list + preview) : (double?)null,
+                Width = WindowState == WindowState.Normal ? ActualWidth : (double?)null,
+                Height = WindowState == WindowState.Normal ? ActualHeight : (double?)null,
+            });
+        }
+
+        /// <summary>
+        /// The list's size and where its divider was left, in %LocalAppData%\Quill\tab-list.txt ("split=0.53",
+        /// "width=1150", "height=640"; the user wants no registry). Missing or unreadable: the defaults.
+        /// </summary>
+        private sealed class Layout
+        {
+            public double? Split;
+            public double? Width;
+            public double? Height;
+
+            private static string FilePath => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quill", "tab-list.txt");
+
+            public static Layout Read()
+            {
+                var layout = new Layout();
+                try
+                {
+                    if (!File.Exists(FilePath)) return layout;
+                    foreach (var line in File.ReadAllLines(FilePath))
+                    {
+                        int eq = line.IndexOf('=');
+                        if (eq <= 0 || !double.TryParse(line.Substring(eq + 1).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v)) continue;
+                        switch (line.Substring(0, eq).Trim())
+                        {
+                            case "split": if (v >= 0.15 && v <= 0.85) layout.Split = v; break;
+                            case "width": if (v >= 300 && v <= 20000) layout.Width = v; break;
+                            case "height": if (v >= 200 && v <= 20000) layout.Height = v; break;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("Tab list: could not read its layout - " + ex.Message);
+                }
+                return layout;
+            }
+
+            public static void Write(Layout layout)
+            {
+                try
+                {
+                    var lines = new List<string>();
+                    if (layout.Split != null) lines.Add("split=" + layout.Split.Value.ToString("0.####", CultureInfo.InvariantCulture));
+                    if (layout.Width != null) lines.Add("width=" + Math.Round(layout.Width.Value).ToString(CultureInfo.InvariantCulture));
+                    if (layout.Height != null) lines.Add("height=" + Math.Round(layout.Height.Value).ToString(CultureInfo.InvariantCulture));
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath));
+                    File.WriteAllLines(FilePath, lines);
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("Tab list: could not save its layout - " + ex.Message);
+                }
+            }
         }
 
         private void OnTabsChanged() => Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
@@ -420,7 +517,7 @@ namespace Quill.Ssms.Features.Tabs
 
         private void Add(Row row, bool isActive)
         {
-            var r = row.Open != null ? Fresh(row.Open) : row.Closed;
+            var r = row.Open != null ? Fresh(row.Open) : row.Record;
             int index = _rows.Count;
             _rows.Add(row);
 
@@ -449,7 +546,7 @@ namespace Quill.Ssms.Features.Tabs
             if (!string.IsNullOrEmpty(r.Server)) where.Add(string.IsNullOrEmpty(r.Database) ? r.Server : r.Server + "  ·  " + r.Database);
             if (!string.IsNullOrEmpty(r.Name) && !string.Equals(r.Name, r.SsmsName, StringComparison.OrdinalIgnoreCase)) where.Add(r.SsmsName);
             if (r.CustomName != null) where.Add("name kept");
-            if (!string.IsNullOrEmpty(r.File)) where.Add(r.File);
+            if (ShownFile(r).Length > 0) where.Add(ShownFile(r));
             names.Children.Add(new TextBlock
             {
                 Text = where.Count == 0 ? (row.Other != null ? "not a query window" : "not connected") : string.Join("    ", where),
@@ -492,6 +589,9 @@ namespace Quill.Ssms.Features.Tabs
             row.Element = border;
             _rowsPanel.Children.Add(border);
         }
+
+        /// <summary>The window's file, when it is one of the user's (not SSMS's temp file for an untitled window, which older records kept).</summary>
+        private static string ShownFile(TabRecord r) => string.IsNullOrEmpty(r.File) || TabsFeature.IsTempQueryFile(r.File) ? "" : r.File;
 
         private static Color? EnvironmentColor(TabRecord r)
         {
@@ -552,10 +652,10 @@ namespace Quill.Ssms.Features.Tabs
             var r = row.Record;
             _previewTitle.Text = string.IsNullOrEmpty(r.Name) ? r.SsmsName : r.Name;
             _previewInfo.Text = (string.IsNullOrEmpty(r.Server) ? "not connected" : r.Server + (string.IsNullOrEmpty(r.Database) ? "" : "." + r.Database))
-                + (string.IsNullOrEmpty(r.File) ? "" : "    " + r.File);
+                + (ShownFile(r).Length == 0 ? "" : "    " + ShownFile(r));
             if (row.Other != null)
             {
-                _previewInfo.Text = string.IsNullOrEmpty(r.File) ? "" : r.File;
+                _previewInfo.Text = ShownFile(r);
                 _preview.Inlines.Add(new Run("Not a query window: Quill keeps no preview of it.") { Foreground = _t.Faint });
                 return;
             }

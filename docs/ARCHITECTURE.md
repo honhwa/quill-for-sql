@@ -248,7 +248,8 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   - `Crud`: Generate CRUD Procedures opens the script in a new query window on the same connection.
   - `Tabs` (`tabs.*`): every query window gets a `TabState` (from `ChromeFeature.AttachView`) holding a
     `Core/Tabs/TabRecord`: names, connection, created / last edited / last run / closed times. 1.5 s after
-    typing stops (and when a run starts) the window is named from its SQL (`TabNamer`, untitled windows only;
+    typing stops (and when a run starts) the window is named from its SQL (`TabNamer`, untitled windows only:
+    no file, or SSMS's temp file for one, `SQLQuery1.sql` up to SSMS 21 and `~vstka3ridp.sql` in SSMS 22;
     the caption code uses the name as `$File$`, or alone when caption templates are off), its tooltip gets
     the first lines, and the record and text are written by `TabStore` on a worker queue (one write at a
     time; text over `tabs.maxTextKb` is not kept). Double-click on the tab (`DocumentTab.SetDoubleClick`)
@@ -260,7 +261,10 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     (`tabs.keepClosedDays`). `TabListWindow` (Quill > Tabs, Ctrl+K Ctrl+T) lists open windows by last
     worked, other document windows, then closed ones, filters on names, connection and SQL
     (`TabSearch`), previews with matches marked, switches (`frame.Show`) or reopens (a file by path, else
-    `QueryWindowOpener` with a pending adopt so the new window takes the old record). `TabListButton`
+    `QueryWindowOpener` with a pending adopt so the new window takes the old record). Its size and divider
+    are kept in `%LocalAppData%\Quill\tab-list.txt`. SSMS's message loop takes Esc before a modeless WPF
+    window sees it, so `EscapeHook` (a WH_GETMESSAGE hook on the UI thread, only while the list is open)
+    catches Esc on its way to the list. `TabListButton`
     registers a priority command target for `cmdidShowEzMDIFileMenu` (the shell's window list: Ctrl+Alt+Down
     and, normally, the list button at the end of the tabs) and logs the tab well's buttons once, hooking one
     whose name says it is the window list (`tabs.replaceListButton`).

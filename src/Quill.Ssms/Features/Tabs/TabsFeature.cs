@@ -74,7 +74,8 @@ namespace Quill.Ssms.Features.Tabs
     {
         private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1.5);
         private static readonly TimeSpan AdoptWithin = TimeSpan.FromSeconds(10);
-        private static readonly Regex UntitledName = new Regex(@"^SQLQuery\d+\.sql$", RegexOptions.IgnoreCase);
+        /// <summary>SSMS's files for untitled query windows: SQLQuery1.sql (SSMS 17 to 21), ~vstka3ridp.sql (SSMS 22).</summary>
+        private static readonly Regex UntitledName = new Regex(@"^(SQLQuery\d+|~vs\w+)\.sql$", RegexOptions.IgnoreCase);
         private static readonly object Gate = new object();
         private static readonly List<TabState> States = new List<TabState>();
         private static Dispatcher _ui;
@@ -320,12 +321,26 @@ namespace Quill.Ssms.Features.Tabs
             try
             {
                 if (!Path.IsPathRooted(moniker) || !File.Exists(moniker)) return true;
-                return UntitledName.IsMatch(Path.GetFileName(moniker)) &&
-                       Path.GetFullPath(moniker).StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase);
+                return IsTempQueryFile(moniker);
             }
             catch (Exception)
             {
                 return true;
+            }
+        }
+
+        /// <summary>The temp file SSMS keeps an untitled query window in (not a file of the user's).</summary>
+        public static bool IsTempQueryFile(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            try
+            {
+                return Path.IsPathRooted(path) && UntitledName.IsMatch(Path.GetFileName(path)) &&
+                       Path.GetFullPath(path).StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 
@@ -336,7 +351,11 @@ namespace Quill.Ssms.Features.Tabs
             var w = state.Window;
             string ssmsName = w.Frame != null ? FrameProps.FileName(w.Frame) : "";
             if (string.IsNullOrEmpty(ssmsName)) ssmsName = FrameProps.SafeFileName(w.File ?? "");
-            r.SsmsName = ssmsName ?? "";
+            ssmsName = ssmsName ?? "";
+            // SSMS 22's temp file name (~vstka3ridp.sql) shows when the tab's name is not to be had, as while it
+            // closes: keep the name it had (SQLQuery1.sql).
+            bool tempName = ssmsName.StartsWith("~", StringComparison.Ordinal) && UntitledName.IsMatch(ssmsName);
+            if (!(tempName && !string.IsNullOrEmpty(r.SsmsName))) r.SsmsName = ssmsName;
             r.Name = state.DisplayName ?? r.SsmsName;
             r.File = IsUntitled(w) ? "" : (FrameProps.GetString(w.Frame, FrameProps.MkDocument) ?? w.File ?? "");
             var c = w.Connection;
@@ -493,7 +512,7 @@ namespace Quill.Ssms.Features.Tabs
         {
             if (record == null || _store == null) return;
             var r = record.Clone();
-            if (!string.IsNullOrEmpty(r.File) && Path.IsPathRooted(r.File) && File.Exists(r.File))
+            if (!string.IsNullOrEmpty(r.File) && Path.IsPathRooted(r.File) && File.Exists(r.File) && !IsTempQueryFile(r.File))
             {
                 Adopt(r);
                 if (OpenFile(r.File)) return;
