@@ -59,7 +59,7 @@ namespace Quill.Settings.Ui
             public IntPtr Pointer;
         }
 
-        /// <summary>A second QuillSettings.exe sends its --page, --sample and --connections here (WM_COPYDATA, "page\nsample\nconnections") and exits.</summary>
+        /// <summary>A second QuillSettings.exe sends its --page, --sample, --connections and --new-snippet here (WM_COPYDATA, "page\nsample\nconnections\nsnippet") and exits.</summary>
         private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             if (msg != WM_COPYDATA) return IntPtr.Zero;
@@ -68,11 +68,12 @@ namespace Quill.Settings.Ui
                 var cds = Marshal.PtrToStructure<CopyData>(lParam);
                 if (cds.Data == (IntPtr)0x51554C4C && cds.Length > 0)
                 {
-                    var parts = Marshal.PtrToStringUni(cds.Pointer, cds.Length / 2).TrimEnd('\0').Split(new[] { '\n' }, 3);
+                    var parts = Marshal.PtrToStringUni(cds.Pointer, cds.Length / 2).TrimEnd('\0').Split(new[] { '\n' }, 4);
                     string page = parts[0], path = parts.Length > 1 ? parts[1] : null, connections = parts.Length > 2 ? parts[2] : null;
+                    string snippet = parts.Length > 3 ? parts[3] : null;
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        _view.HandOver(page, path, connections);
+                        _view.HandOver(page, path, connections, snippet);
                         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
                         Activate();
                     }));

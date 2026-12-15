@@ -9,6 +9,8 @@
     commands on the active editor (QuillPackage), which the text-view command filter handles.
   - Ctrl+K, Ctrl+J: Format Current Statement. Ctrl+K, Ctrl+D / Ctrl+K, Ctrl+F are bound to the standard
     commands too, in case the SSMS keymap lacks them.
+  - Snippets... opens Quill Settings on its Snippets page; New Snippet from Selection opens it with a new
+    snippet made from the query window's selection (disabled without one).
   - Tabs: Quill's tab list (Ctrl+K, Ctrl+T) and Reopen Closed Tab (Ctrl+Shift+T), in the Quill menu; the
     document tab's context menu gets Rename Tab, Keep Tab Name, Tab Name From SQL, SSMS's Tab Name and the
     tab list (IDM_VS_CTXT_EZDOCWINTAB). QueryStatus hides the name commands on tabs that are not query windows.
@@ -101,9 +103,18 @@
       <Button guid="guidQuillCmdSet" id="cmdidOpenSnippets" priority="0x0300" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
         <Strings>
-          <ButtonText>Edit S&amp;nippets</ButtonText>
+          <ButtonText>S&amp;nippets...</ButtonText>
           <CanonicalName>.Quill.EditSnippets</CanonicalName>
           <LocCanonicalName>.Quill.EditSnippets</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidNewSnippetFromSelection" priority="0x0310" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <CommandFlag>DefaultDisabled</CommandFlag>
+        <Strings>
+          <ButtonText>New Snippet from Se&amp;lection...</ButtonText>
+          <CanonicalName>.Quill.NewSnippetFromSelection</CanonicalName>
+          <LocCanonicalName>.Quill.NewSnippetFromSelection</LocCanonicalName>
         </Strings>
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidCopyResultsAsCsv" priority="0x0400" type="Button">
@@ -262,6 +273,7 @@
       <IDSymbol name="cmdidKeepTabName" value="0x020C" />
       <IDSymbol name="cmdidAutomaticTabName" value="0x020D" />
       <IDSymbol name="cmdidSsmsTabName" value="0x020E" />
+      <IDSymbol name="cmdidNewSnippetFromSelection" value="0x020F" />
     </GuidSymbol>
 
     <!-- SSMS: context menu of the SQL query editor window. -->

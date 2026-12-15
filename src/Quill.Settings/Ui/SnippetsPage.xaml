@@ -13,7 +13,7 @@
         <DockPanel Grid.Column="0">
             <StackPanel DockPanel.Dock="Top" Margin="18,18,12,8">
                 <TextBlock Text="Snippets" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Fg.Strong}" />
-                <TextBlock Text="Type a shortcut and pick it from the completion list to insert its text." Foreground="{DynamicResource Fg.Faint}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                <TextBlock Text="Type a shortcut and pick it from the completion list to insert its text. In SSMS, right-click selected SQL and pick Quill > New Snippet from Selection to start one from it." Foreground="{DynamicResource Fg.Faint}" TextWrapping="Wrap" Margin="0,3,0,10" />
                 <Grid>
                     <TextBox x:Name="FilterBox" Padding="26,4,6,4" TextChanged="OnFilter" PreviewKeyDown="OnFilterKey" />
                     <TextBlock Text="&#xE71C;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource Fg.Faint}" VerticalAlignment="Center" Margin="9,0,0,0" IsHitTestVisible="False" />
@@ -76,8 +76,19 @@
             <Border Grid.Row="2" Padding="18,8" Background="{DynamicResource Bg.Toolbar}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,1,0,0">
                 <StackPanel>
                     <TextBlock x:Name="ProblemText" Foreground="{DynamicResource Fg.Error}" Margin="0,0,0,4" Visibility="Collapsed" />
-                    <TextBlock Foreground="{DynamicResource Fg.Muted}" TextWrapping="Wrap"
-                               Text="$end$ is where the caret goes.  $name$ or $name:default$ is a placeholder (Tab moves to the next).  $selected$ is the selected text.  $$ is a dollar sign.  A tab at the start of a line is one indent." />
+                    <WrapPanel x:Name="InsertBar" Margin="0,0,0,6">
+                        <TextBlock Text="Insert at the cursor:" Foreground="{DynamicResource Fg.Muted}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                        <Button Content="Caret position" Click="OnInsertEnd" Padding="8,2" Margin="0,0,6,0"
+                                ToolTip="$end$: where the caret goes after the snippet is inserted. Without it, the caret goes to the end." />
+                        <Button Content="Placeholder" Click="OnInsertField" Padding="8,2" Margin="0,0,6,0"
+                                ToolTip="$name$: a field to fill in, inserted as its name and selected; Tab moves to the next. $name:text$ inserts text instead. Every $name$ with the same name gets the same value." />
+                        <Button Content="Selected text" Click="OnInsertSelected" Padding="8,2" Margin="0,0,6,0"
+                                ToolTip="$selected$: the text that was selected in the editor when the snippet was picked." />
+                        <Button Content="Indent" Click="OnInsertIndent" Padding="8,2"
+                                ToolTip="A tab at the start of a line is one indent level, sized by your formatting profile wherever the snippet goes." />
+                    </WrapPanel>
+                    <TextBlock Foreground="{DynamicResource Fg.Faint}" TextWrapping="Wrap"
+                               Text="Markers are highlighted. $$ is a dollar sign. Tab moves between placeholders after inserting; keywords follow your keyword case when that is on." />
                 </StackPanel>
             </Border>
             <TextBlock x:Name="NothingText" Grid.RowSpan="3" Text="No snippet selected." Foreground="{DynamicResource Fg.Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />

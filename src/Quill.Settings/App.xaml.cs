@@ -89,9 +89,9 @@ namespace Quill.Settings
                         var hwnd = p.MainWindowHandle;
                         if (IsIconic(hwnd)) ShowWindow(hwnd, 9);
                         SetForegroundWindow(hwnd);
-                        if (!string.IsNullOrEmpty(opts.SamplePath) || !string.IsNullOrEmpty(opts.Page) || !string.IsNullOrEmpty(opts.ConnectionsPath))
+                        if (!string.IsNullOrEmpty(opts.SamplePath) || !string.IsNullOrEmpty(opts.Page) || !string.IsNullOrEmpty(opts.ConnectionsPath) || !string.IsNullOrEmpty(opts.NewSnippetPath))
                         {
-                            string message = (opts.Page ?? "") + "\n" + (opts.SamplePath ?? "") + "\n" + (opts.ConnectionsPath ?? "");
+                            string message = (opts.Page ?? "") + "\n" + (opts.SamplePath ?? "") + "\n" + (opts.ConnectionsPath ?? "") + "\n" + (opts.NewSnippetPath ?? "");
                             var text = Marshal.StringToHGlobalUni(message);
                             try
                             {

@@ -52,6 +52,7 @@ namespace Quill.Ssms.Interop
         public const uint KeepTabName = 0x020C;
         public const uint AutomaticTabName = 0x020D;
         public const uint SsmsTabName = 0x020E;
+        public const uint NewSnippetFromSelection = 0x020F;
     }
 
     internal static class Std2KCmd

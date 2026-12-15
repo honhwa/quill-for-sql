@@ -9,6 +9,8 @@ namespace Quill.Settings
     ///                        when it is in the temp folder
     ///   --connections PATH   the host's open connections, one "server TAB database" per line, offered in the rule
     ///                        tables' Server and Database cells; deleted after reading when it is in the temp folder
+    ///   --new-snippet PATH   open the snippets page with a new snippet of this body (New Snippet from Selection);
+    ///                        the file is deleted after reading
     ///   --page NAME          open this page: formatting (the default), whenToFormat, completion, snippets, environments,
     ///                        executionWarnings, notifications, history, caption, resultGrid, csvExport, crud, objectExplorer,
     ///                        matchStyle
@@ -26,6 +28,7 @@ namespace Quill.Settings
     {
         public string SamplePath;
         public string ConnectionsPath;
+        public string NewSnippetPath;
         public string Page;
         public string Profile;
         public string Theme = "auto";
@@ -55,6 +58,7 @@ namespace Quill.Settings
                 {
                     case "--sample": o.SamplePath = Next(); break;
                     case "--connections": o.ConnectionsPath = Next(); break;
+                    case "--new-snippet": o.NewSnippetPath = Next(); break;
                     case "--page": o.Page = Next(); break;
                     case "--profile": o.Profile = Next(); break;
                     case "--theme": o.Theme = (Next() ?? "auto").ToLowerInvariant(); break;

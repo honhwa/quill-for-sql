@@ -523,5 +523,38 @@ commit]]></Code></Snippet>
             Assert.Equal("begin\n\tbegin try\n\t\tbegin transaction;\n\n\t\t", e.ApplyTo(text).Substring(0, e.Caret));
             Assert.Null(quill.ExpandSnippet(text, 0, 0, null));
         }
+
+        [Fact]
+        public void BodyFromText_DedentsAndTurnsIndentsIntoTabs()
+        {
+            string sql = "\r\n    select a,\r\n        b   \r\n\r\n    from t\r\n      where x = 1\r\n\r\n";
+            Assert.Equal("select a,\n\tb\n\nfrom t\n  where x = 1", SnippetBody.FromText(sql));
+            Assert.Equal("select\n\tb", SnippetBody.FromText("\tselect\n\t\tb"));
+            Assert.Equal("select\n\t\tb", SnippetBody.FromText("select\n    b", tabSize: 4, indentSize: 2));
+            Assert.Equal("", SnippetBody.FromText(" \r\n "));
+        }
+
+        [Fact]
+        public void BodyFromText_EscapesOnlyWhatWouldBeAMarker()
+        {
+            Assert.Equal("output $action, $5, $$id$", SnippetBody.FromText("output $action, $5, $id$"));
+            Assert.Equal("select '$$$'", SnippetBody.FromText("select '$$'"));
+            // The body expands back to the SQL it came from.
+            foreach (var sql in new[] { "output $action, $5, $id$", "select '$$'", "select '$a:b$'" })
+            {
+                var e = SnippetExpander.Expand(new Snippet("x", "", SnippetBody.FromText(sql)), "x", 0, 1, new FormatProfile());
+                Assert.Equal(sql, e.NewText);
+            }
+        }
+
+        [Theory]
+        [InlineData("select * from t", SnippetContext.Statement)]
+        [InlineData("  with x as (select 1) select * from x", SnippetContext.Statement)]
+        [InlineData("isnull(a, 0)", SnippetContext.Any)]
+        [InlineData("case when a = 1 then 'x' end", SnippetContext.Any)]
+        public void BodyFromText_GuessesWhereToOffer(string body, SnippetContext context)
+        {
+            Assert.Equal(context, SnippetBody.GuessContext(body));
+        }
     }
 }

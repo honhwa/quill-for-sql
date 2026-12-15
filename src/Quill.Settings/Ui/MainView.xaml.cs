@@ -132,6 +132,7 @@ namespace Quill.Settings.Ui
 
             LoadProfileList(opts.Profile ?? _files.ActiveName());
             ShowPage(PageKey(opts.Page), null);
+            AddSnippetFrom(opts.NewSnippetPath);
             if (ReadSample(opts.MatchPath, out var matchSql))
             {
                 MatchPane.SetSample(matchSql);
@@ -259,6 +260,28 @@ namespace Quill.Settings.Ui
             return "Courier New";
         }
 
+        /// <summary>New Snippet from Selection: a new snippet with the body the host wrote to <paramref name="path"/> (a temp file, removed after reading).</summary>
+        private void AddSnippetFrom(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+            string body;
+            try
+            {
+                body = File.ReadAllText(path);
+                string temp = Path.GetFullPath(Path.GetTempPath());
+                if (Path.GetFullPath(path).StartsWith(temp, StringComparison.OrdinalIgnoreCase)) File.Delete(path);
+            }
+            catch (Exception ex)
+            {
+                Status("Could not read the new snippet: " + ex.Message, error: true);
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(body)) return;
+            ShowPage(SnippetsPage, null);
+            SnippetsPane.AddNew(body);
+            if (_brokenSnippets) Status("snippets.json could not be read, so Save leaves it alone: fix the file before adding snippets here.", error: true);
+        }
+
         /// <summary>The SQL the host passed (its temp file is removed after reading), or the placeholder.</summary>
         private static bool ReadSample(string path, out string sql)
         {
@@ -282,11 +305,12 @@ namespace Quill.Settings.Ui
             }
         }
 
-        /// <summary>Another start of Quill Settings handed over its page, SQL and open connections (SSMS, with this window already open).</summary>
-        internal void HandOver(string page, string samplePath, string connectionsPath = null)
+        /// <summary>Another start of Quill Settings handed over its page, SQL, open connections and new snippet (SSMS, with this window already open).</summary>
+        internal void HandOver(string page, string samplePath, string connectionsPath = null, string newSnippetPath = null)
         {
             KnownServers.ReadConnections(connectionsPath);
             if (!string.IsNullOrEmpty(page)) ShowPage(PageKey(page), null);
+            AddSnippetFrom(newSnippetPath);
             if (!ReadSample(samplePath, out var sql)) return;
             _userSql = sql;
             SelectSample(null);

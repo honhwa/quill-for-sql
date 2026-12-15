@@ -82,7 +82,7 @@ namespace Quill.Ssms
                     Log.Error("SettingsStore.EnableWatching", ex);
                 }
                 Volatile.Write(ref _store, store);
-                Log.Write($"Engine ready: profile '{engine.Profile.Name}', formatOnSemicolon={engine.Settings.Formatting.FormatOnSemicolon}, formatOnPaste={engine.Settings.Formatting.FormatOnPaste}");
+                Log.Write($"Engine ready: profile '{engine.Profile.Name}', formatOnSemicolon={engine.Settings.Formatting.FormatOnSemicolon}, formatOnPaste={engine.Settings.Formatting.FormatOnPaste}, {SnippetSource(store, engine, error)}");
                 if (error != null) ReportSettingsError(error);
                 else
                 {
@@ -109,7 +109,7 @@ namespace Quill.Ssms
                     engine = LoadEngine(store, out error);
                     Volatile.Write(ref _engine, engine);
                 }
-                Log.Write($"Settings reloaded ({(manual ? "manual" : "file change")}): profile '{engine.Profile.Name}'" + (error != null ? ", error: " + error : ""));
+                Log.Write($"Settings reloaded ({(manual ? "manual" : "file change")}): profile '{engine.Profile.Name}', {SnippetSource(store, engine, error)}" + (error != null ? ", error: " + error : ""));
                 if (error != null)
                 {
                     ReportSettingsError(error);
@@ -250,6 +250,15 @@ namespace Quill.Ssms
                 Log.Error("QuillEngine.Load", ex);
                 return new QuillEngine(new QuillSettings(), new FormatProfile());
             }
+        }
+
+        /// <summary>For the log: how many snippets the engine has and where they came from.</summary>
+        private static string SnippetSource(SettingsStore store, QuillEngine engine, string error)
+        {
+            string path = store.SnippetsPath;
+            if (!File.Exists(path)) return $"{engine.Snippets.Count} built-in snippets ({path} does not exist)";
+            if (error != null && error.StartsWith(path, StringComparison.OrdinalIgnoreCase)) return $"{engine.Snippets.Count} built-in snippets ({path} could not be read)";
+            return $"{engine.Snippets.Count} snippets from {path}";
         }
 
         private static void ReportSettingsError(string error)

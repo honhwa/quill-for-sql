@@ -111,7 +111,7 @@ One directory shared by all hosts: `%APPDATA%\Quill` (override with `QUILL_HOME`
 ```
 settings.json          QuillSettings: formatting switches, environments, warnings, ...
 profiles/<name>.json   FormatProfile, selected by settings.formatting.activeProfile
-snippets.json          snippets (created from the built-in set by Edit Snippets)
+snippets.json          snippets (written by the Snippets page of Quill Settings; the built-in set while missing)
 history/               execution history, one JSON-lines file per month
 logs/                  ssms.log, setup.log
 ```
@@ -231,7 +231,9 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   hooks implement `IViewCommandHandler` and are chained after
   completion in `SqlCommandFilter` (snippets first, so Tab moves between placeholders).
 - `Features/`:
-  - `Snippets`: placeholder sessions (Tab / Shift+Tab) and Edit Snippets.
+  - `Snippets`: placeholder sessions (Tab / Shift+Tab); Snippets... and New Snippet from Selection open the
+    Snippets page of Quill Settings (the latter with `--new-snippet`, a body made by `SnippetBody.FromText`:
+    shared indent removed, indents as tabs, marker-like `$` doubled).
   - `SignatureHelp`, `Highlight`: the legacy `ISignatureHelpBroker` and a `TextMarkerTag` tagger.
   - `Execution`: Query.Execute is watched through DTE `CommandEvents` (late bound; BeforeExecute can
     cancel), with SSMS's query start/end events reached by reflection for `ExecutionEvents`; a

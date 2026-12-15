@@ -78,6 +78,8 @@ namespace Quill.Ssms
                 if (!IsQuillCommand(prgCmds[i].cmdID)) return HResult.OLECMDERR_E_NOTSUPPORTED;
                 prgCmds[i].cmdf = OleCmdFlags.Supported | OleCmdFlags.Enabled;
                 if (IsTabNameCommand(prgCmds[i].cmdID)) prgCmds[i].cmdf = TabNameStatus(prgCmds[i].cmdID);
+                if (prgCmds[i].cmdID == QuillCmd.NewSnippetFromSelection && !Features.Snippets.SnippetCommands.HasSelection())
+                    prgCmds[i].cmdf = OleCmdFlags.Supported;
             }
             return HResult.S_OK;
         }
@@ -123,6 +125,9 @@ namespace Quill.Ssms
                     case QuillCmd.OpenSnippets:
                         Features.Snippets.SnippetCommands.OpenSnippets();
                         break;
+                    case QuillCmd.NewSnippetFromSelection:
+                        Features.Snippets.SnippetCommands.NewFromSelection();
+                        break;
                     case QuillCmd.CopyResultsAsCsv:
                         Features.ResultGrid.ResultGridCommands.CopyAsCsv();
                         break;
@@ -156,7 +161,7 @@ namespace Quill.Ssms
             id == QuillCmd.OpenSettings || id == QuillCmd.OpenProfile || id == QuillCmd.ReloadSettings ||
             id == QuillCmd.RefreshSuggestions || id == QuillCmd.ExecutionHistory || id == QuillCmd.GenerateCrud ||
             id == QuillCmd.OpenSnippets || id == QuillCmd.CopyResultsAsCsv || id == Features.SettingsWindow.CommandId ||
-            id == QuillCmd.TabList || id == QuillCmd.ReopenClosedTab || IsTabNameCommand(id);
+            id == QuillCmd.TabList || id == QuillCmd.ReopenClosedTab || id == QuillCmd.NewSnippetFromSelection || IsTabNameCommand(id);
 
         private static bool IsTabNameCommand(uint id) =>
             id == QuillCmd.RenameTab || id == QuillCmd.KeepTabName || id == QuillCmd.AutomaticTabName || id == QuillCmd.SsmsTabName;

@@ -22,8 +22,11 @@ namespace Quill.Ssms.Features
 
         private const int MaxSampleChars = 2_000_000;
 
-        /// <summary>Opens Quill Settings on <paramref name="page"/> (a page key: formatting, tabs, environments ...).</summary>
-        public static void Open(string page = "formatting")
+        /// <summary>
+        /// Opens Quill Settings on <paramref name="page"/> (a page key: formatting, tabs, environments ...);
+        /// <paramref name="newSnippetPath"/> is a temp file with the body of a snippet to add (New Snippet from Selection).
+        /// </summary>
+        public static void Open(string page = "formatting", string newSnippetPath = null)
         {
             string dir = Path.GetDirectoryName(typeof(SettingsWindow).Assembly.Location) ?? "";
             string exe = Path.Combine(dir, "QuillSettings.exe");
@@ -34,6 +37,11 @@ namespace Quill.Ssms.Features
             }
 
             var args = new List<string> { "--page", page ?? "formatting", "--host", "SSMS", "--settings-dir", QuillHost.Store.Directory };
+            if (newSnippetPath != null)
+            {
+                args.Add("--new-snippet");
+                args.Add(newSnippetPath);
+            }
             var view = QuillPackage.GetFilter(QuillPackage.GetActiveTextView())?.WpfView;
             if (view != null)
             {

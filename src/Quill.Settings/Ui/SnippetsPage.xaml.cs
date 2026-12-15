@@ -3,8 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Text.RegularExpressions;
 using System.Windows.Input;
+using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
+using ICSharpCode.AvalonEdit.Document;
+using ICSharpCode.AvalonEdit.Rendering;
 using Quill.Core.Completion;
 using Quill.Settings.Model;
 
@@ -27,6 +31,29 @@ namespace Quill.Settings.Ui
         public string Problem => _session.Problem(Snippet);
         public Visibility ProblemVisibility => Problem == null ? Visibility.Collapsed : Visibility.Visible;
         public void Refresh() => RaiseAll();
+    }
+
+    /// <summary>Shows snippet markers ($end$, $name$, $name:text$, $selected$) in the accent color on a soft background; $$ stays plain.</summary>
+    internal sealed class SnippetMarkerColorizer : DocumentColorizingTransformer
+    {
+        private static readonly Regex Marker = new Regex(@"\$\$|\$[A-Za-z_][A-Za-z0-9_]*(?::[^$\r\n]*)?\$", RegexOptions.Compiled);
+
+        protected override void ColorizeLine(DocumentLine line)
+        {
+            string text = CurrentContext.Document.GetText(line);
+            if (text.IndexOf('$') < 0) return;
+            var fore = Theme.Brush("Accent");
+            var back = Theme.Brush("Accent.Soft");
+            foreach (Match m in Marker.Matches(text))
+            {
+                if (m.Length == 2) continue; // $$
+                ChangeLinePart(line.Offset + m.Index, line.Offset + m.Index + m.Length, e =>
+                {
+                    e.TextRunProperties.SetForegroundBrush(fore);
+                    e.BackgroundBrush = back;
+                });
+            }
+        }
     }
 
     /// <summary>The snippets page: the list on the left, the selected snippet's shortcut, description and body on the right.</summary>
@@ -54,6 +81,7 @@ namespace Quill.Settings.Ui
         internal void Init(string font, double size)
         {
             _body = SqlEditor.Create(false, font, size);
+            _body.TextArea.TextView.LineTransformers.Add(new SnippetMarkerColorizer());
             _body.TextChanged += OnBody;
             BodyHost.Children.Add(_body);
         }
@@ -162,6 +190,47 @@ namespace Quill.Settings.Ui
         }
 
         private int InsertIndex => Current == null ? _session.Snippets.Count : _session.Snippets.IndexOf(Current) + 1;
+
+        /// <summary>New Snippet from Selection: a new snippet at the end of the list with this body, ready for its shortcut.</summary>
+        internal void AddNew(string body)
+        {
+            if (_session == null) return;
+            FilterBox.Clear();
+            body = body.Replace("\r\n", "\n");
+            var s = _session.Add(_session.Snippets.Count, new Snippet("", "", body, SnippetBody.GuessContext(body)));
+            Rebuild(s);
+            // After the window shows (or comes forward): the list can scroll once laid out, and the focus stays in the box.
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (List.SelectedItem != null) List.ScrollIntoView(List.SelectedItem);
+                ShortcutBox.Focus();
+            }), DispatcherPriority.ApplicationIdle);
+        }
+
+        // ---------------------------------------------------------------- marker buttons
+
+        private void OnInsertEnd(object sender, RoutedEventArgs e) => InsertMarker("$end$", 0, 0);
+        private void OnInsertField(object sender, RoutedEventArgs e) => InsertMarker("$name$", 1, 4);
+        private void OnInsertSelected(object sender, RoutedEventArgs e) => InsertMarker("$selected$", 0, 0);
+
+        private void OnInsertIndent(object sender, RoutedEventArgs e)
+        {
+            if (_body == null || Current == null) return;
+            var line = _body.Document.GetLineByOffset(_body.CaretOffset);
+            _body.Document.Insert(line.Offset, "\t");
+            _body.Focus();
+        }
+
+        /// <summary>Puts a marker over the body's selection (or at the caret) and selects <paramref name="selectLength"/> characters from <paramref name="selectFrom"/> in it.</summary>
+        private void InsertMarker(string marker, int selectFrom, int selectLength)
+        {
+            if (_body == null || Current == null) return;
+            int start = _body.SelectionLength > 0 ? _body.SelectionStart : _body.CaretOffset;
+            _body.Document.Replace(start, _body.SelectionLength, marker);
+            if (selectLength > 0) _body.Select(start + selectFrom, selectLength);
+            else _body.CaretOffset = start + marker.Length;
+            _body.Focus();
+        }
 
         private void OnNew(object sender, RoutedEventArgs e)
         {
