@@ -104,10 +104,10 @@
 
         <DataTemplate x:Key="LinkTemplate" DataType="{x:Type ui:LinkRow}">
             <Border Margin="10,6,10,1" Padding="12,8" CornerRadius="6" Background="{DynamicResource Bg.Hover}" Visibility="{Binding Visibility}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{Binding Text}" VerticalAlignment="Center" />
-                    <Button Style="{StaticResource LinkButton}" Content="{Binding Action}" Margin="12,0,0,0" Click="OnLinkRow" VerticalAlignment="Center" />
-                </StackPanel>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{Binding Action}" Margin="12,0,0,0" Click="OnLinkRow" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                </DockPanel>
             </Border>
         </DataTemplate>
 
@@ -272,62 +272,69 @@
                     <ColumnDefinition x:Name="PreviewSplitColumn" Width="5" />
                     <ColumnDefinition x:Name="PreviewColumn" Width="*" />
                 </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- The formatting profile open here, and whether SSMS and VS Code use it: on every Formatting page, Match my style too. -->
+                <Border x:Name="ProfileBar" Grid.ColumnSpan="3" BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,0,0,1" Background="{DynamicResource Bg.Toolbar}">
+                    <DockPanel Margin="20,9,14,9" LastChildFill="False">
+                        <TextBlock DockPanel.Dock="Left" Text="Formatting profile" VerticalAlignment="Center" Foreground="{DynamicResource Fg.Muted}" Margin="0,0,10,0" />
+                        <ComboBox x:Name="ProfileBox" DockPanel.Dock="Left" Width="190" VerticalAlignment="Center" SelectionChanged="OnProfilePicked"
+                                  ToolTip="The profile whose settings this page shows and changes">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding Name}" />
+                                        <TextBlock Text="  in use" Foreground="{DynamicResource Fg.Good}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="{Binding ActiveVisibility}" />
+                                                    <Style.Triggers>
+                                                        <!-- Only in the list: the bar says it for the chosen one. -->
+                                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ComboBoxItem}}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button x:Name="MoreButton" DockPanel.Dock="Left" Margin="6,0,0,0" VerticalAlignment="Center" Style="{StaticResource GhostButton}" Click="OnMore"
+                                ToolTip="New, copy, rename, open the file">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="More" />
+                                <Path Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource Fg.Muted}" StrokeThickness="1.4" VerticalAlignment="Center" Margin="7,2,0,0" />
+                            </StackPanel>
+                        </Button>
+                        <Border DockPanel.Dock="Left" Width="1" Height="20" Margin="14,0,16,0" VerticalAlignment="Center" Background="{DynamicResource Border.Default}" />
+                        <StackPanel x:Name="ActiveBadge" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource Fg.Good}" VerticalAlignment="Center" />
+                            <TextBlock Text="SSMS and VS Code format with this profile" Foreground="{DynamicResource Fg.Muted}" Margin="7,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel x:Name="InactivePanel" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="InactiveText" Foreground="{DynamicResource Marker.Dirty}" VerticalAlignment="Center" />
+                            <Button x:Name="UseButton" Style="{StaticResource AccentButton}" Margin="12,0,0,0" Padding="12,4" VerticalAlignment="Center" Click="OnMakeActive"
+                                    ToolTip="Make SSMS and VS Code format with this profile" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
 
                 <!-- Options -->
-                <Grid x:Name="OptionsPane" Background="{DynamicResource Bg.Panel}">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-                    <Border x:Name="ProfileBar" BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,0,0,1" Background="{DynamicResource Bg.Toolbar}">
-                        <DockPanel Margin="20,9,14,9" LastChildFill="False">
-                            <TextBlock DockPanel.Dock="Left" Text="Profile" VerticalAlignment="Center" Foreground="{DynamicResource Fg.Muted}" Margin="0,0,8,0" />
-                            <ComboBox x:Name="ProfileBox" DockPanel.Dock="Left" Width="190" VerticalAlignment="Center" SelectionChanged="OnProfilePicked">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding Name}" />
-                                            <TextBlock Text="  active" Foreground="{DynamicResource Accent}">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Visibility" Value="{Binding ActiveVisibility}" />
-                                                        <Style.Triggers>
-                                                            <!-- Only in the list: the badge next to the box says it for the chosen one. -->
-                                                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ComboBoxItem}}" Value="{x:Null}">
-                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                            <Border x:Name="ActiveBadge" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="10,0,0,0" Padding="9,3" CornerRadius="10"
-                                    Background="{DynamicResource Accent.Soft}" ToolTip="SSMS and VS Code format with this profile.">
-                                <TextBlock Text="Active" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" FontSize="11.5" />
-                            </Border>
-                            <Button x:Name="UseButton" DockPanel.Dock="Left" Margin="10,0,0,0" VerticalAlignment="Center" Click="OnMakeActive"
-                                    Content="Use this profile" ToolTip="Make SSMS and VS Code format with this profile." />
-                            <Button x:Name="MoreButton" DockPanel.Dock="Left" Margin="6,0,0,0" VerticalAlignment="Center" Style="{StaticResource GhostButton}" Click="OnMore"
-                                    ToolTip="New, copy, rename, open the file">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="More" />
-                                    <Path Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource Fg.Muted}" StrokeThickness="1.4" VerticalAlignment="Center" Margin="7,2,0,0" />
-                                </StackPanel>
-                            </Button>
-                        </DockPanel>
-                    </Border>
-                    <ScrollViewer x:Name="OptionsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnOptionsScrolled">
+                <Grid x:Name="OptionsPane" Grid.Row="1" Background="{DynamicResource Bg.Panel}">
+                    <ScrollViewer x:Name="OptionsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnOptionsScrolled">
                         <ItemsControl x:Name="OptionsList" ItemTemplateSelector="{StaticResource RowSelector}" Margin="0,0,0,28" Focusable="False" />
                     </ScrollViewer>
-                    <TextBlock x:Name="NoMatches" Grid.Row="1" Text="Nothing matches." Foreground="{DynamicResource Fg.Muted}" Margin="22,18,0,0" Visibility="Collapsed" />
+                    <TextBlock x:Name="NoMatches" Text="Nothing matches." Foreground="{DynamicResource Fg.Muted}" Margin="22,18,0,0" Visibility="Collapsed" />
                 </Grid>
-                <GridSplitter x:Name="PreviewSplitter" Grid.Column="1" ResizeBehavior="PreviousAndNext" Background="{DynamicResource Bg.Panel}" />
+                <GridSplitter x:Name="PreviewSplitter" Grid.Row="1" Grid.Column="1" ResizeBehavior="PreviousAndNext" Background="{DynamicResource Bg.Panel}" />
 
                 <!-- Preview -->
-                <Grid x:Name="PreviewPane" Grid.Column="2" Background="{DynamicResource Bg.Editor}">
+                <Grid x:Name="PreviewPane" Grid.Row="1" Grid.Column="2" Background="{DynamicResource Bg.Editor}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -369,9 +376,9 @@
                 </Grid>
 
                 <!-- Snippets has a page of its own -->
-                <ui:SnippetsPage x:Name="SnippetsPane" Grid.ColumnSpan="3" Visibility="Collapsed" />
+                <ui:SnippetsPage x:Name="SnippetsPane" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed" />
                 <!-- So has Match my style -->
-                <ui:MatchStylePage x:Name="MatchPane" Grid.ColumnSpan="3" Visibility="Collapsed" />
+                <ui:MatchStylePage x:Name="MatchPane" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed" />
             </Grid>
         </Grid>
 

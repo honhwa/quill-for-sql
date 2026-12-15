@@ -48,6 +48,7 @@ namespace Quill.Settings.Ui
         private readonly DispatcherTimer _filesTimer;
         private HeaderRow _formatterTitle;
         private LinkRow _snippetLink;
+        private LinkRow _matchLink;
         private SettingsSession _settings;
         private ProfileSession _session;
         private SnippetSession _snippets;
@@ -171,7 +172,9 @@ namespace Quill.Settings.Ui
 
         private void BuildRows()
         {
-            // Formatting first: its title row shows only while searching (the profile bar says it otherwise).
+            // Formatting first, under a pointer to Match my style: its title row shows only while searching (the profile bar says it otherwise).
+            _matchLink = new LinkRow(MatchPage, "Match my style") { Text = "Have SQL laid out your way? Quill can find the settings for it." };
+            _rows.Add(_matchLink);
             _formatterTitle = new HeaderRow("Formatting", FormatterPage);
             _rows.Add(_formatterTitle);
             var formatterNav = new SectionItem(FormatterPage, "Formatting", null, false) { HasChildren = true, Expanded = !NavState.FormattingCollapsed };
@@ -427,6 +430,7 @@ namespace Quill.Settings.Ui
             UpdateSectionCounts();
             ApplyFilter();
             SchedulePreview(false);
+            if (_page == MatchPage) MatchPane.Refresh();
         }
 
         private void OnProfilePicked(object sender, SelectionChangedEventArgs e)
@@ -467,9 +471,12 @@ namespace Quill.Settings.Ui
         private void UpdateChrome()
         {
             if (_session == null || _settings == null) return;
-            bool active = Same(_files.ActiveName(), _profileName);
+            string activeName = _files.ActiveName();
+            bool active = Same(activeName, _profileName);
             ActiveBadge.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-            UseButton.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+            InactivePanel.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+            InactiveText.Text = $"Not in use: SSMS and VS Code format with {activeName}.";
+            UseButton.Content = (_profileName ?? "").Length <= 24 ? "Use " + _profileName : "Use this profile";
             int dirty = DirtyCount;
             DirtyText.Text = dirty == 0 ? "" : dirty == 1 ? "1 unsaved change" : dirty + " unsaved changes";
             SaveButton.IsEnabled = dirty > 0;
@@ -661,7 +668,7 @@ namespace Quill.Settings.Ui
                 item.Click += (s, a) => NewFromTemplate(t);
                 menu.Items.Add(item);
             }
-            var match = new MenuItem { Header = "New profile: match my SQL...", ToolTip = "Paste SQL laid out your way, and Quill finds the settings that lay it out the same." };
+            var match = new MenuItem { Header = "New profile: match my style...", ToolTip = "Paste SQL laid out your way, and Quill finds the settings that lay it out the same." };
             match.Click += (s, a) => ShowPage(MatchPage, null);
             menu.Items.Add(match);
             menu.Items.Add(new Separator());
@@ -778,15 +785,23 @@ namespace Quill.Settings.Ui
         void IMatchHost.SaveAsNewProfile(FormatProfile learned, string sql)
         {
             if (!ConfirmLeaveProfile()) return;
-            var name = AskName("New profile from your SQL", UniqueName("My style"));
+            bool use = true;
+            var name = InputDialog.Ask(Window.GetWindow(this), "New profile from your SQL", "Name", UniqueName("My style"), n => _files.ValidateNewName(n),
+                "Format with it in SSMS and VS Code", ref use);
             if (name == null) return;
             try
             {
                 _files.Create(name, learned);
+                if (use)
+                {
+                    string text = _files.SetActive(name);
+                    if (!_brokenSettings) _settings.FileWritten(text);
+                }
                 _profileName = null;
                 LoadProfileList(name);
                 ShowMatchedSql(sql);
-                Status($"Created {name} from your SQL. Use this profile to format with it in SSMS and VS Code.");
+                Status(use ? $"Created {name} from your SQL. SSMS and VS Code format with it now."
+                    : $"Created {name} from your SQL. To format with it, click Use {name} at the top.");
             }
             catch (Exception ex)
             {
@@ -999,7 +1014,7 @@ namespace Quill.Settings.Ui
             MatchPane.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
             OptionsPane.Visibility = snippets || match ? Visibility.Collapsed : Visibility.Visible;
             bool formatter = !snippets && !match && formatterVisible;
-            ProfileBar.Visibility = formatter ? Visibility.Visible : Visibility.Collapsed;
+            ProfileBar.Visibility = formatter || match ? Visibility.Visible : Visibility.Collapsed;
             if (formatter == _formatterShown && PreviewPane.Visibility == (formatter ? Visibility.Visible : Visibility.Collapsed)) return;
             if (!formatter && _formatterShown) _optionsWidth = OptionsColumn.Width;
             _formatterShown = formatter;
@@ -1124,6 +1139,7 @@ namespace Quill.Settings.Ui
                 ? _snippets.Snippets.Count(s => terms.All(t => (s.Shortcut + " " + s.Description + " " + s.Body).ToLowerInvariant().Contains(t)))
                 : 0;
             _snippetLink.IsVisible = snippetMatches > 0;
+            _matchLink.IsVisible = !_searching && !changedOnly && _page == FormatterPage;
             _snippetLink.Text = snippetMatches == 1 ? "1 snippet matches." : snippetMatches + " snippets match.";
             if (snippetMatches > 0) shown++;
 

@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
 using Quill.Core.Formatting;
 using Quill.Core.Settings;
@@ -43,12 +44,18 @@ namespace Quill.Settings.Ui
         private string _outcomeStart;
         private string _outcomeSql;
         private string _start;
-        private bool _startPicked;
-        private bool _loadingStart;
+        private bool _pasted;
+        private DispatcherTimer _findSoon;
+        private readonly Border[] _dots;
+        private readonly TextBlock[] _nums;
+        private readonly TextBlock[] _titles;
 
         public MatchStylePage()
         {
             InitializeComponent();
+            _dots = new[] { Dot1, Dot2, Dot3 };
+            _nums = new[] { Num1, Num2, Num3 };
+            _titles = new[] { Title1, Title2, Title3 };
         }
 
         internal IMatchHost Host { get; set; }
@@ -65,20 +72,18 @@ namespace Quill.Settings.Ui
             EditorHost.Children.Insert(1, _layout);
             _sample.TextChanged += OnSampleEdited;
             _sample.PreviewKeyDown += OnEditorKey;
+            DataObject.AddPastingHandler(_sample.TextArea, (s, e) => _pasted = true);
             ShowOutcome();
         }
 
-        /// <summary>The page opens: the profiles may have changed, and the start follows the open profile until one is picked.</summary>
+        /// <summary>
+        /// The page opens, or another profile opens in the bar above it: Quill starts from that one. Settings found from
+        /// another profile are found again from this one.
+        /// </summary>
         public void Refresh()
         {
-            var names = Host.ProfileNames().ToList();
-            string pick = (_startPicked ? names.FirstOrDefault(n => Same(n, _start)) : null)
-                ?? names.FirstOrDefault(n => Same(n, Host.OpenProfileName)) ?? names.FirstOrDefault();
-            _loadingStart = true;
-            StartBox.ItemsSource = names;
-            StartBox.SelectedItem = pick;
-            _loadingStart = false;
-            _start = pick;
+            _start = Host.OpenProfileName;
+            if (_outcome != null && !Same(_start, _outcomeStart) && _sample.Text == _outcomeSql) FindSoon();
             ShowOutcome();
         }
 
@@ -137,15 +142,42 @@ namespace Quill.Settings.Ui
 
         private void OnCancel(object sender, RoutedEventArgs e) => _cancel?.Cancel();
 
+        /// <summary>Finds the settings shortly: after a paste, or when Quill is to start from another profile. A search already running stops first.</summary>
+        private void FindSoon()
+        {
+            if (_findSoon == null)
+            {
+                _findSoon = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(350) };
+                _findSoon.Tick += (s, e) =>
+                {
+                    if (!IsVisible)
+                    {
+                        // Another page opened meanwhile (saving a new profile does): this page looks again when it is back.
+                        _findSoon.Stop();
+                        return;
+                    }
+                    if (_cancel != null)
+                    {
+                        _cancel.Cancel(); // and look again on a later tick, once it has stopped
+                        return;
+                    }
+                    _findSoon.Stop();
+                    Find();
+                };
+            }
+            _findSoon.Stop();
+            _findSoon.Start();
+        }
+
         private void SetRunning(bool running)
         {
             FindButton.IsEnabled = !running;
-            StartBox.IsEnabled = !running;
             CancelButton.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
             Progress.Value = 0;
-            Progress.Visibility = running ? Visibility.Visible : Visibility.Hidden;
+            Progress.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
             SaveNewButton.IsEnabled = !running;
             UpdateButton.IsEnabled = !running;
+            UpdateSteps();
         }
 
         private void OnEditorKey(object sender, KeyEventArgs e)
@@ -167,11 +199,12 @@ namespace Quill.Settings.Ui
             Results.Children.Clear();
             var o = _outcome;
             bool stale = o != null && (_sample.Text != _outcomeSql || !Same(_start, _outcomeStart));
-            UpdateButton.Content = "Update " + (_outcomeStart ?? _start ?? "the profile");
-            UpdateButton.ToolTip = $"Change these settings in {_outcomeStart}. They show as unsaved changes on the Formatting page until you save.";
+            UpdateButton.Content = "Apply to " + (_outcomeStart ?? _start ?? "the profile");
+            UpdateButton.ToolTip = $"Change these settings in {_outcomeStart ?? _start}. They show as unsaved changes on the Formatting page until you save.";
             bool canSave = o != null && o.Settings.Count > 0;
-            SaveBar.Visibility = canSave ? Visibility.Visible : Visibility.Collapsed;
+            SaveButtons.Visibility = canSave ? Visibility.Visible : Visibility.Collapsed;
             ShowLayout.IsEnabled = o != null;
+            UpdateSteps();
             if (o == null)
             {
                 ShowLayout.IsChecked = false;
@@ -235,13 +268,13 @@ namespace Quill.Settings.Ui
 
         private void ShowHowItWorks()
         {
-            Add(Heading("How it works", 0));
+            Add(Heading("Good to know", 0));
             foreach (var line in new[]
             {
-                "Paste SQL you wrote, or laid out by hand the way you like it.",
-                "Find my settings tries Quill's formatting settings until its layout matches yours. Nothing changes until you save.",
-                "The more kinds of statement you paste, the more settings it can match. Settings your SQL doesn't show keep the starting profile's values.",
+                "Use SQL you wrote, or laid out by hand the way you like it.",
+                $"The more kinds of statement you paste, the more settings Quill can match. Settings your SQL doesn't show keep their values from {_start ?? "the profile"}.",
                 "If your SQL isn't consistent, the way it is written most wins, and the setting is marked as mixed.",
+                "Nothing changes until you save.",
             })
             {
                 var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
@@ -288,6 +321,51 @@ namespace Quill.Settings.Ui
             item.SetResourceReference(Border.BorderBrushProperty, "Border.Default");
             if (!string.IsNullOrEmpty(s.Def.Description)) item.ToolTip = new TextBlock { Text = s.Def.Description, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 };
             return item;
+        }
+
+        private enum StepState { Later, Now, Done }
+
+        /// <summary>Paste, find, save: which step is done, which is next, and what each says now.</summary>
+        private void UpdateSteps()
+        {
+            if (_sample == null) return;
+            bool hasSql = !string.IsNullOrWhiteSpace(_sample.Text);
+            var o = _outcome;
+            bool running = _cancel != null;
+            bool edited = o != null && _sample.Text != _outcomeSql;
+            bool found = o != null && !running && !edited && Same(_start, _outcomeStart) && o.Result.Statements > 0;
+            int n = o?.Settings.Count ?? 0;
+            string start = _start ?? "the profile";
+
+            Step(0, hasSql ? StepState.Done : StepState.Now);
+            Detail1.Text = hasSql
+                ? "Add more if you like: different kinds of statement match more settings."
+                : "Into the box on the right. A few statements of different kinds work best: a SELECT with joins, an UPDATE, a CASE.";
+
+            var find = !hasSql ? StepState.Later : found ? StepState.Done : StepState.Now;
+            Step(1, find);
+            Detail2.Text = running ? "Trying Quill's settings against your SQL..."
+                : edited ? "Your SQL changed. Find them again to include the change."
+                : found && n > 0 ? (n == 1 ? "Found 1 setting to change. It's listed below." : $"Found {n} settings to change. They're listed below.")
+                : $"Quill starts from the {start} profile and changes what your SQL lays out differently. It starts by itself when you paste.";
+            FindButton.Content = found ? "Find again" : "Find my settings";
+            if (find == StepState.Now && !running) FindButton.SetResourceReference(StyleProperty, "AccentButton");
+            else FindButton.ClearValue(StyleProperty);
+
+            Step(2, found && n > 0 ? StepState.Now : found ? StepState.Done : StepState.Later);
+            Detail3.Text = found && n == 0 ? $"Nothing to save: {start} lays out your SQL this way already."
+                : o != null && n > 0 ? $"Look them over, then save them as a new profile to format with, or apply them to {_outcomeStart ?? start}."
+                : $"A new profile to format with, or changes to {start}.";
+        }
+
+        private void Step(int i, StepState state)
+        {
+            _nums[i].Text = state == StepState.Done ? "\uE73E" : (i + 1).ToString();
+            if (state == StepState.Done) _nums[i].FontFamily = new FontFamily("Segoe MDL2 Assets");
+            else _nums[i].ClearValue(TextBlock.FontFamilyProperty);
+            _dots[i].SetResourceReference(Border.BackgroundProperty, state == StepState.Now ? "Accent" : state == StepState.Done ? "Accent.Soft" : "Bg.Input");
+            _nums[i].SetResourceReference(TextBlock.ForegroundProperty, state == StepState.Now ? "Fg.OnAccent" : state == StepState.Done ? "Accent" : "Fg.Muted");
+            _titles[i].SetResourceReference(TextBlock.ForegroundProperty, state == StepState.Later ? "Fg.Muted" : "Fg.Strong");
         }
 
         private void Add(UIElement e) => Results.Children.Add(e);
@@ -343,17 +421,15 @@ namespace Quill.Settings.Ui
 
         // ---------------------------------------------------------------- the SQL box
 
-        private void OnStartPicked(object sender, SelectionChangedEventArgs e)
-        {
-            if (_loadingStart || !(StartBox.SelectedItem is string name)) return;
-            _start = name;
-            _startPicked = true;
-            ShowOutcome();
-        }
-
         private void OnSampleEdited(object sender, EventArgs e)
         {
             Placeholder.Visibility = _sample.Document.TextLength == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (_pasted)
+            {
+                _pasted = false;
+                FindSoon();
+            }
+            UpdateSteps();
             if (_outcome == null) return;
             // Line numbers moved: the marks would be on the wrong lines. Redraw once when it goes stale.
             if (_sample.Text != _outcomeSql && SqlEditor.Highlights(_sample).ImpactCount > 0) ShowOutcome();
@@ -392,10 +468,12 @@ namespace Quill.Settings.Ui
             doc.Insert(doc.TextLength, sep + text);
             _sample.ScrollToEnd();
             _sample.Focus();
+            FindSoon();
         }
 
         private void OnClear(object sender, RoutedEventArgs e)
         {
+            _findSoon?.Stop();
             _cancel?.Cancel();
             _outcome = null;
             _outcomeSql = null;

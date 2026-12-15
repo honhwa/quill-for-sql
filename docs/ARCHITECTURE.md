@@ -180,15 +180,19 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   stream: the lines the last edit changed are marked, and the lines the selected option affects (the text
   formatted with that option's other values, diffed). Built-in samples use an invented plant-nursery schema;
   "Follow selection" picks the sample the selected option changes.
-- Match my style (`Ui/MatchStylePage.xaml`, `Model/StyleMatch.cs`), first under Formatting: the user pastes
-  SQL laid out their way and `Quill.Core.Formatting.StyleLearner` finds the profile that lays it out the same.
+- The profile bar (which profile is open, whether the hosts use it, and a button to make them) sits above
+  every Formatting page, Match my style included.
+- Match my style (`Ui/MatchStylePage.xaml`, `Model/StyleMatch.cs`), first under Formatting and linked from the
+  top of the formatter page, walks through three steps (paste, find, save): the user pastes SQL laid out their
+  way and `Quill.Core.Formatting.StyleLearner` finds the profile that lays it out the same, starting from the
+  profile open in the bar. A paste starts the search; opening another profile searches again from it.
   The formatter changes only white space and case, so the sample and any layout of it have the same tokens;
   comparing them gap by gap (line break, blank line, indent, spaces) and word by word (case) scores a profile.
   Tabs and the indent size are read from the lines; the other settings are searched (coordinate descent,
   then pairs within a clause, then the "same as SELECT" switches), with ties keeping the starting profile's
   value so nothing changes without evidence. The page lists each change with the statements for and against
   it (mixed samples), marks the lines no setting reproduces, names the kinds of statement the sample lacks,
-  and saves the result as a new profile or into the starting one. A run in the background, cancellable;
+  and saves the result as a new profile (made the one in use unless unticked) or into the starting one. A run in the background, cancellable;
   about 0.5 s for 70 lines, 2.6 s for 1,000.
 - `--screenshot file.png` renders the window offscreen (no window shown) for checking the layout
   (`--match sample.sql` fills and runs Match my style, `--match-view layout` shows the result).

@@ -22,6 +22,8 @@ Studio 17 through 22, and in VS Code and Azure Data Studio.
 - Keywords take your preferred case as you type.
 - Your style is a profile, with options for every kind of statement. Quill Settings shows each change on
   your own query as you make it.
+- Already have SQL laid out the way you like? Paste it into **Match my style** in Quill Settings, and
+  Quill finds the settings that lay it out the same way, ready to save as a profile.
 - Quill checks every result against your original SQL. If anything changed besides spacing, line
   breaks and letter case, it leaves that batch alone.
 - Anything between `-- noformat` and `-- endnoformat` stays exactly as you wrote it.

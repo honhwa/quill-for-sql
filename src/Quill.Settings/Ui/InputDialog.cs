@@ -11,9 +11,10 @@ namespace Quill.Settings.Ui
         private readonly TextBox _box;
         private readonly TextBlock _error;
         private readonly Button _ok;
+        private readonly CheckBox _check;
         private readonly Func<string, string> _validate;
 
-        private InputDialog(string title, string label, string initial, Func<string, string> validate)
+        private InputDialog(string title, string label, string initial, Func<string, string> validate, string checkLabel = null, bool isChecked = false)
         {
             _validate = validate;
             Title = title;
@@ -35,6 +36,11 @@ namespace Quill.Settings.Ui
             _error = new TextBlock { Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap, MinHeight = 18 };
             _error.SetResourceReference(TextBlock.ForegroundProperty, "Fg.Error");
             panel.Children.Add(_error);
+            if (checkLabel != null)
+            {
+                _check = new CheckBox { Content = checkLabel, IsChecked = isChecked, Margin = new Thickness(0, 4, 0, 0) };
+                panel.Children.Add(_check);
+            }
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
             _ok = new Button { Content = "OK", Width = 86, IsDefault = true };
@@ -77,6 +83,15 @@ namespace Quill.Settings.Ui
         {
             var d = new InputDialog(title, label, initial, validate) { Owner = owner };
             return d.ShowDialog() == true ? d.Value : null;
+        }
+
+        /// <summary>The name entered, or null when cancelled, with a check box under it (its state comes back in isChecked).</summary>
+        public static string Ask(Window owner, string title, string label, string initial, Func<string, string> validate, string checkLabel, ref bool isChecked)
+        {
+            var d = new InputDialog(title, label, initial, validate, checkLabel, isChecked) { Owner = owner };
+            if (d.ShowDialog() != true) return null;
+            isChecked = d._check.IsChecked == true;
+            return d.Value;
         }
     }
 }
