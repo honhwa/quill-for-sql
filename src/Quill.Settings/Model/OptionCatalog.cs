@@ -274,8 +274,9 @@ namespace Quill.Settings.Model
         /// <summary>
         /// Everything in settings.json but the active profile (the formatter page picks that), one section per page
         /// of <see cref="SettingsText.Pages"/>. A section Quill.Core adds later gets a page of its own at the end.
+        /// The pages in <paramref name="hidePages"/> (by key) are left out, with their options.
         /// </summary>
-        public static OptionCatalog BuildSettings(IDocSource docs = null)
+        public static OptionCatalog BuildSettings(IDocSource docs = null, params string[] hidePages)
         {
             docs = docs ?? DocSource.Empty;
             var root = new OptionGroup(null, null, "");
@@ -286,6 +287,7 @@ namespace Quill.Settings.Model
             foreach (var p in props)
                 if (!pages.Any(pg => pg.Properties.Contains(p.Name)))
                     pages.Add(new SettingsText.Page(JsonBinder.CamelCase(p.Name), SettingsText.Humanize(p.Name), null, p.Name));
+            pages.RemoveAll(pg => hidePages.Contains(pg.Key));
 
             // Nested groups with a page of their own ("Completion.Aliases") are left out of their parent's page.
             var ownPage = new HashSet<string>(pages.SelectMany(pg => pg.Properties).Where(n => n.Contains('.')));

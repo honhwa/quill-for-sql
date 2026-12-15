@@ -196,6 +196,9 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   about 0.5 s for 70 lines, 2.6 s for 1,000.
 - `--screenshot file.png` renders the window offscreen (no window shown) for checking the layout
   (`--match sample.sql` fills and runs Match my style, `--match-view layout` shows the result).
+- The Vim page is only listed when VsVim is installed in an SSMS 21 or later for this account
+  (`Model/VsVim`), and never in a screenshot, so the docs show what someone new sees. Setup likewise offers
+  Vim keys only when it carries VsVim or finds it installed.
 - `Model/` is WPF-free and compiled into `tests/Quill.Core.Tests` too (`SettingsWindowTests`).
 
 ## Hosts

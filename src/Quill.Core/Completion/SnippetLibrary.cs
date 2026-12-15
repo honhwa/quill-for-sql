@@ -19,7 +19,11 @@ namespace Quill.Core.Completion
             return new List<Snippet>
             {
                 // ---------------------------------------------------------------- queries and DML
-                new Snippet("ssf", "SELECT * FROM", "select * from $end$"),
+                new Snippet("ssf", "SELECT * FROM", Lines(
+                    "select",
+                    "\t*",
+                    "from",
+                    "\t$end$")),
                 new Snippet("sf", "SELECT ... FROM: the table first, then the columns", "select $end$ from $table$"),
                 new Snippet("selt", "SELECT TOP n * FROM", "select top $count:1000$ * from $end$"),
                 new Snippet("SelCount", "SELECT COUNT(*) FROM", "select count(*) from $end$"),

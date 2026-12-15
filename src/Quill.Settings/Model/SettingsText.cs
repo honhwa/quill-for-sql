@@ -217,7 +217,7 @@ namespace Quill.Settings.Model
             ["FormattingSettings.FormatOnPaste"] = "Format the SQL you paste into a query window.",
             ["FormattingSettings.ReportSyntaxErrors"] = "Say which batch could not be formatted, and where its error is.",
             ["FormattingSettings.SqlVersion"] = "The SQL Server grammar Quill reads your SQL with.",
-            ["FormattingSettings.RangeMode"] = "What Format Selection (and vim's = operator) formats: just the selected part or lines, or the whole statements they touch.",
+            ["FormattingSettings.RangeMode"] = "What Format Selection formats: just the selected part or lines, or the whole statements they touch.",
 
             ["CompletionSettings.Enabled"] = "Quill's completion list, parameter info and occurrence highlighting.",
             ["CompletionSettings.AutoListMembers"] = "Off: the list shows only when you ask for it (Ctrl+Space).",

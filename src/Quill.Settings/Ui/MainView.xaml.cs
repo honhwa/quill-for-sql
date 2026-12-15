@@ -88,7 +88,10 @@ namespace Quill.Settings.Ui
             _files = new ProfileFiles(_store);
             var docs = LoadDocs();
             _formatCatalog = OptionCatalog.Build(docs);
-            _settingsCatalog = OptionCatalog.BuildSettings(docs);
+            // The Vim page only for VsVim users: its options do nothing without it. Never in screenshots, which
+            // are for the docs and show what someone new to Quill sees.
+            bool vim = opts.Screenshot == null && VsVim.Installed();
+            _settingsCatalog = vim ? OptionCatalog.BuildSettings(docs) : OptionCatalog.BuildSettings(docs, "vim");
             Logo.Source = LoadLogo();
 
             LoadSettingsFile();

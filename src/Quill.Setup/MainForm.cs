@@ -71,7 +71,10 @@ namespace Quill.Setup
         private bool _advancedOpen;
         // What is offered, kept apart from Control.Visible, which also reads false while Advanced is folded.
         private bool _offerSqlComplete;
-        private bool OfferExtras => !_uninstallMode && !_updateMode && _extras.Count > 0;
+        // Vim keys only mean something with VsVim: this Setup brings it, or an SSMS 21 or later has it.
+        private bool _offerVimKeys;
+        private bool OfferExtras => !_uninstallMode && !_updateMode && _extras.Any(Offered);
+        private bool Offered(ExtraRow x) => x.Kind != Extra.Shortcuts || _offerVimKeys;
         private const int CollapsedHeight = 600;
 
         private sealed class Row
@@ -413,6 +416,12 @@ namespace Quill.Setup
             bool anyTicked = _rows.Any(r => r.Ssms != null && r.Ssms.NewShell && r.Check.Checked);
             foreach (var x in _extras)
             {
+                x.Check.Visible = x.Note.Visible = Offered(x);
+                if (!Offered(x))
+                {
+                    x.Check.Checked = false;
+                    continue;
+                }
                 string note;
                 bool byDefault = true;
                 switch (x.Kind)
@@ -691,6 +700,7 @@ namespace Quill.Setup
             _offerSqlComplete = anySqlComplete && !_uninstallMode && !_updateMode;
             _sqlComplete.Visible = _offerSqlComplete;
             _sqlCompleteNote.Visible = _offerSqlComplete;
+            _offerVimKeys = Personal.VsVimFile != null || _rows.Any(r => r.Ssms != null && r.Ssms.NewShell && r.Ssms.VsVimVersion != null);
             UpdateStatuses();
             UpdateExtras(firstTime);
             UpdateButtons();
