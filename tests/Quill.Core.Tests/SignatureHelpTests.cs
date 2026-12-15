@@ -7,7 +7,7 @@ namespace Quill.Core.Tests
 {
     public class SignatureHelpTests
     {
-        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
+        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), TestProfiles.LowerCaseLeadingCommas());
 
         internal static StaticMetadata Shop()
         {

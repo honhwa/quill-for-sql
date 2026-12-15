@@ -58,7 +58,7 @@ namespace Quill.Core.Tests
         {
             var settings = new QuillSettings();
             configure?.Invoke(settings.Crud);
-            return new QuillEngine(settings, profile ?? TestProfiles.Ian());
+            return new QuillEngine(settings, profile ?? TestProfiles.LowerCaseLeadingCommas());
         }
 
         /// <summary>The unformatted script, whitespace collapsed and lower-cased, for fragment checks.</summary>
@@ -372,10 +372,9 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
-        public void FormatsWithIansProfile()
+        public void FormatsWithBuiltInDefaults()
         {
-            var ian = JsonBinder.Read<FormatProfile>(File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "profiles", "Ian.json")));
-            var engine = Engine(profile: ian);
+            var engine = Engine(profile: new FormatProfile());
             foreach (var t in new[] { Customer, OrderLine, AuditLog, Reserved, Counter })
             {
                 var result = engine.GenerateCrud(t, "Shop");

@@ -217,6 +217,17 @@ namespace Quill.Setup
             };
             BuildExtras();
             BuildAdvanced();
+            // Shown at install, as SignPath's terms ask of software that sends anything on its own.
+            var updateNote = new Label
+            {
+                Text = "Quill for SSMS checks GitHub for new versions when SSMS starts and once a day. "
+                    + "You can turn this off in Quill Settings > Updates.",
+                ForeColor = Muted,
+                AutoSize = true,
+                MaximumSize = new Size(590, 0),
+                Margin = new Padding(0, 6, 0, 2),
+                Visible = !_uninstallMode,
+            };
             _warning = new Label { ForeColor = Warn, AutoSize = true, MaximumSize = new Size(590, 0), Margin = new Padding(0, 2, 0, 4), Visible = false };
             _progress = new ProgressBar { Style = ProgressBarStyle.Marquee, Height = 6, Dock = DockStyle.Top, Margin = new Padding(0, 4, 0, 4), Visible = false };
             _result = new Label { AutoSize = true, MaximumSize = new Size(590, 0), Margin = new Padding(0, 2, 0, 2), Visible = false };
@@ -235,19 +246,20 @@ namespace Quill.Setup
                 WordWrap = false,
             };
 
-            body.RowCount = 9;
+            body.RowCount = 10;
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            for (int i = 0; i < 7; i++) body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            for (int i = 0; i < 8; i++) body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.Controls.Add(intro, 0, 0);
             body.Controls.Add(_list, 0, 1);
             body.Controls.Add(_advancedRow, 0, 2);
             body.Controls.Add(_advancedPanel, 0, 3);
-            body.Controls.Add(_warning, 0, 4);
-            body.Controls.Add(_progress, 0, 5);
-            body.Controls.Add(_result, 0, 6);
-            body.Controls.Add(_toggleDetails, 0, 7);
-            body.Controls.Add(_details, 0, 8);
+            body.Controls.Add(updateNote, 0, 4);
+            body.Controls.Add(_warning, 0, 5);
+            body.Controls.Add(_progress, 0, 6);
+            body.Controls.Add(_result, 0, 7);
+            body.Controls.Add(_toggleDetails, 0, 8);
+            body.Controls.Add(_details, 0, 9);
             return body;
         }
 
@@ -379,7 +391,7 @@ namespace Quill.Setup
             if (Personal.SnippetsFile != null) Add(Extra.Snippets, $"Your snippets ({Personal.SnippetCount})", false);
         }
 
-        /// <summary>"Your Ian formatting profile" / "your formatting profiles (Ian, Wide)".</summary>
+        /// <summary>"Your Work formatting profile" / "your formatting profiles (Work, Wide)".</summary>
         private static string ProfilesTitle(bool lower)
         {
             var names = Personal.ProfileNames;

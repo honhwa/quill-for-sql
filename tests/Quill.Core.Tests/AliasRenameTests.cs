@@ -10,7 +10,7 @@ namespace Quill.Core.Tests
     /// <summary>Renaming a table alias: which references follow it, and which names are refused.</summary>
     public class AliasRenameTests
     {
-        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
+        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), TestProfiles.LowerCaseLeadingCommas());
 
         private static (string text, int caret) Split(string textWithCaret)
         {

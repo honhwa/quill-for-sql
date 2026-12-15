@@ -7,7 +7,7 @@ namespace Quill.Core.Settings
     // that an imported profile (see DevartProfileImporter) maps one to one, but names and JSON shape
     // are Quill's own. Defaults are the common T-SQL style: upper-case keywords, functions and types,
     // trailing commas, spaces, clause keywords flush left with their contents indented one level.
-    // LowerCaseLeadingCommas() is the earlier default (profiles/Ian.json).
+    // LowerCaseLeadingCommas() is the earlier default: lower case, leading commas, tabs.
 
     public sealed class FormatProfile
     {
@@ -198,7 +198,7 @@ namespace Quill.Core.Settings
 
         public static QueryOptions TopLevelDefaults() => new QueryOptions();
 
-        /// <summary>Ian's subquery copy: keywords break, contents stay on the keyword line.</summary>
+        /// <summary>The subquery copy: keywords break, contents stay on the keyword line.</summary>
         public static QueryOptions SubqueryDefaults()
         {
             var q = new QueryOptions();
@@ -355,7 +355,7 @@ namespace Quill.Core.Settings
         /// <summary>Used when UseSameAsSelect is off.</summary>
         public FromOptions From { get; set; } = Compact();
 
-        /// <summary>Ian's DML FROM: keyword on its own line, list on the same line, ON on its own line.</summary>
+        /// <summary>DML FROM: keyword on its own line, list on the same line, ON on its own line.</summary>
         public static FromOptions Compact(bool indentKeyword = false)
         {
             var f = new FromOptions { BreakAfter = false, IndentBody = Indent.Off, Stack = StackMode.None, IndentKeyword = new Indent(indentKeyword) };

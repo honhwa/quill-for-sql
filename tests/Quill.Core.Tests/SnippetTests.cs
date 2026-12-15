@@ -14,7 +14,7 @@ namespace Quill.Core.Tests
     {
         private static readonly CompletionSettings Settings = new CompletionSettings();
         private static readonly CompletionEngine Engine =
-            new CompletionEngine(Settings, TestProfiles.Ian(), 170, null, SnippetLibrary.CreateDefaults());
+            new CompletionEngine(Settings, TestProfiles.LowerCaseLeadingCommas(), 170, null, SnippetLibrary.CreateDefaults());
 
         private static CompletionList At(string textWithCaret)
         {
@@ -28,7 +28,7 @@ namespace Quill.Core.Tests
         private static List<string> SnippetLabels(string textWithCaret) => Snippets(At(textWithCaret)).Select(i => i.Label).ToList();
 
         private static SnippetExpansion Expand(string body, string text = "", int start = 0, int length = 0, FormatProfile profile = null, string selected = null, bool recase = false) =>
-            SnippetExpander.Expand(new Snippet("x", "", body), text, start, length, profile ?? TestProfiles.Ian(), selected, recase);
+            SnippetExpander.Expand(new Snippet("x", "", body), text, start, length, profile ?? TestProfiles.LowerCaseLeadingCommas(), selected, recase);
 
         // ---------------------------------------------------------------- built-in set
 
@@ -43,7 +43,7 @@ namespace Quill.Core.Tests
                 Assert.False(string.IsNullOrWhiteSpace(s.Shortcut));
                 Assert.False(string.IsNullOrWhiteSpace(s.Description), s.Shortcut);
                 Assert.False(string.IsNullOrWhiteSpace(s.Body), s.Shortcut);
-                Assert.NotNull(SnippetExpander.Expand(s, "", 0, 0, TestProfiles.Ian()));
+                Assert.NotNull(SnippetExpander.Expand(s, "", 0, 0, TestProfiles.LowerCaseLeadingCommas()));
             }
             // SQL Complete's default shortcut names.
             foreach (var name in new[] { "ssf", "selt", "SelCount", "bt", "rt", "Begin", "Tran", "Cursor", "If", "While", "CreateProcedure", "CreateTable", "DropTable", "InsertInto", "DeleteFrom" })
@@ -243,7 +243,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void Expand_FollowsLineIndentAndProfileIndentUnit()
         {
-            var spaces = TestProfiles.Ian();
+            var spaces = TestProfiles.LowerCaseLeadingCommas();
             spaces.Text.UseTabs = false;
             spaces.Text.IndentSize = 4;
             string text = "begin\n\t\tTran";
@@ -384,7 +384,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void List_AnyContextSnippet()
         {
-            var engine = new CompletionEngine(Settings, TestProfiles.Ian(), 170, null, new[] { new Snippet("nz", "isnull", "isnull($v$, 0)", SnippetContext.Any) });
+            var engine = new CompletionEngine(Settings, TestProfiles.LowerCaseLeadingCommas(), 170, null, new[] { new Snippet("nz", "isnull", "isnull($v$, 0)", SnippetContext.Any) });
             Assert.Contains(engine.Complete("nz", 2, null).Items, i => i.Label == "nz");
             Assert.Contains(engine.Complete("select nz", 9, null).Items, i => i.Label == "nz");
         }
@@ -401,12 +401,12 @@ namespace Quill.Core.Tests
         [Fact]
         public void List_NoSnippetsWhenNoneGiven()
         {
-            var engine = new CompletionEngine(Settings, TestProfiles.Ian(), 170);
+            var engine = new CompletionEngine(Settings, TestProfiles.LowerCaseLeadingCommas(), 170);
             Assert.DoesNotContain(engine.Complete("ss", 2, null).Items, i => i.Kind == CompletionKind.Snippet);
             // QuillEngine without a snippet list uses the built-in set.
-            var quill = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
+            var quill = new QuillEngine(new QuillSettings(), TestProfiles.LowerCaseLeadingCommas());
             Assert.Contains(quill.Complete("ss", 2, null).Items, i => i.Kind == CompletionKind.Snippet && i.Label == "ssf");
-            var none = new QuillEngine(new QuillSettings(), TestProfiles.Ian(), new List<Snippet>());
+            var none = new QuillEngine(new QuillSettings(), TestProfiles.LowerCaseLeadingCommas(), new List<Snippet>());
             Assert.DoesNotContain(none.Complete("ss", 2, null).Items, i => i.Kind == CompletionKind.Snippet);
         }
 
@@ -415,7 +415,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void AtCaret_ExpandsCompleteShortcuts()
         {
-            var quill = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
+            var quill = new QuillEngine(new QuillSettings(), TestProfiles.LowerCaseLeadingCommas());
             var e = quill.ExpandSnippetAtCaret("ssf", 3);
             Assert.NotNull(e);
             Assert.Equal("select * from ", e.ApplyTo("ssf"));
@@ -440,7 +440,7 @@ namespace Quill.Core.Tests
         [InlineData("", 0)]
         public void AtCaret_NothingElse(string text, int caret)
         {
-            var quill = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
+            var quill = new QuillEngine(new QuillSettings(), TestProfiles.LowerCaseLeadingCommas());
             Assert.Null(quill.ExpandSnippetAtCaret(text, caret));
         }
 
@@ -475,7 +475,7 @@ $CARET$
             Assert.Equal("obc", s.Shortcut);
             Assert.Equal("Orders of one customer", s.Description);
             Assert.Equal("SELECT *\nFROM $schema:Sales$.SalesOrderHeader\nWHERE CustomerID = $customer_id$\n\tAND $schema$ = $$x\n$end$", s.Body);
-            var e = SnippetExpander.Expand(s, "", 0, 0, TestProfiles.Ian());
+            var e = SnippetExpander.Expand(s, "", 0, 0, TestProfiles.LowerCaseLeadingCommas());
             Assert.Equal("SELECT *\r\nFROM Sales.SalesOrderHeader\r\nWHERE CustomerID = customer_id\r\n\tAND Sales = $x\r\n", e.NewText);
         }
 
@@ -516,7 +516,7 @@ commit]]></Code></Snippet>
         [Fact]
         public void Engine_ExpandSnippetForACommittedItem()
         {
-            var quill = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
+            var quill = new QuillEngine(new QuillSettings(), TestProfiles.LowerCaseLeadingCommas());
             string text = "begin\n\tTr";
             var item = quill.Complete(text, text.Length, null).Items.First(i => i.Label == "Tran");
             var e = quill.ExpandSnippet(text, 7, 2, item.Snippet);

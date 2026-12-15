@@ -11,7 +11,7 @@ namespace Quill.Core.Tests
 
         private static QuillEngine Engine(CaseStyle keyword, CaseStyle function, CaseStyle type, bool enabled = true)
         {
-            var p = TestProfiles.Ian();
+            var p = TestProfiles.LowerCaseLeadingCommas();
             p.TextCase.Keyword = keyword;
             p.TextCase.BuiltinFunction = function;
             p.TextCase.DataType = type;
@@ -197,13 +197,13 @@ namespace Quill.Core.Tests
             Assert.False(Upper.MayRecaseWord("CustomerName"));
             Assert.False(Upper.MayRecaseWord("@select"));
             Assert.False(Upper.MayRecaseWord(""));
-            Assert.False(new QuillEngine(new QuillSettings(), TestProfiles.Ian()).MayRecaseWord("select"));
+            Assert.False(new QuillEngine(new QuillSettings(), TestProfiles.LowerCaseLeadingCommas()).MayRecaseWord("select"));
         }
 
         [Fact]
         public void LowerCaseProfileLowersKeywords()
         {
-            var e = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
+            var e = new QuillEngine(new QuillSettings(), TestProfiles.LowerCaseLeadingCommas());
             Assert.Equal("select a from t where ", ApplyAll("SELECT a from t WHERE ", e));
         }
 

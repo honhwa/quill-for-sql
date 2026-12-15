@@ -8,7 +8,7 @@ namespace Quill.Core.Tests
 {
     public class OccurrencesTests
     {
-        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
+        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), TestProfiles.LowerCaseLeadingCommas());
         private static readonly StaticMetadata Md = SignatureHelpTests.Shop();
 
         /// <summary>The text (without the '|' caret marker) with every highlighted span wrapped in braces.</summary>

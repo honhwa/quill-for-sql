@@ -52,7 +52,7 @@ namespace Quill.Setup
 
         // ---------------------------------------------------------------- Quill formatting profiles
 
-        /// <summary>Profiles from %APPDATA%\Quill\profiles ("quill/profiles/Ian.json"), the built-in Default excluded.</summary>
+        /// <summary>Profiles from %APPDATA%\Quill\profiles ("quill/profiles/Work.json"), the built-in Default excluded.</summary>
         public static List<string> ProfileFiles => Payload.PersonalFiles
             .Where(f => f.StartsWith("quill/profiles/", StringComparison.OrdinalIgnoreCase) && f.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -123,7 +123,7 @@ namespace Quill.Setup
             }
         }
 
-        /// <summary>"activeProfile": "Ian" in Quill's settings.json (the only key by that name).</summary>
+        /// <summary>"activeProfile": "Work" in Quill's settings.json (the only key by that name).</summary>
         public static readonly Regex ActiveProfileKey = new Regex(@"(""activeProfile""\s*:\s*"")((?:[^""\\]|\\.)*)("")");
 
         public static string SsmsSettingsText => Payload.ReadPersonalText("ssms/settings.json");

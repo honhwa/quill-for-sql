@@ -9,7 +9,7 @@ namespace Quill.Core.Tests
 {
     public class FormatterTests
     {
-        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), TestProfiles.Ian());
+        private static readonly QuillEngine Engine = new QuillEngine(new QuillSettings(), TestProfiles.LowerCaseLeadingCommas());
         private const string ExpectedMarker = "-- @expected";
 
         // ---------------------------------------------------------------- golden cases
@@ -171,13 +171,10 @@ namespace Quill.Core.Tests
         // ---------------------------------------------------------------- profiles
 
         [Fact]
-        public void ShippedIanProfileIsLowerCaseLeadingCommas()
+        public void LowerCaseLeadingCommasSurvivesJson()
         {
-            var ian = Json.JsonBinder.Read<FormatProfile>(File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "profiles", "Ian.json")));
-            Assert.Equal("Ian", ian.Name);
-            ian.Name = "Default";
-            ian.Description = "";
-            Assert.Equal(Json.JsonBinder.Write(FormatProfile.LowerCaseLeadingCommas()), Json.JsonBinder.Write(ian));
+            var json = Json.JsonBinder.Write(FormatProfile.LowerCaseLeadingCommas());
+            Assert.Equal(json, Json.JsonBinder.Write(Json.JsonBinder.Read<FormatProfile>(json)));
         }
 
         [Fact]
@@ -193,7 +190,7 @@ namespace Quill.Core.Tests
         [Fact]
         public void UpperCaseProfileChangesKeywordCase()
         {
-            var p = TestProfiles.Ian();
+            var p = TestProfiles.LowerCaseLeadingCommas();
             p.TextCase.Keyword = CaseStyle.Upper;
             p.TextCase.BuiltinFunction = CaseStyle.Upper;
             var e = new QuillEngine(new QuillSettings(), p);

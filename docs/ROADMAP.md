@@ -12,13 +12,13 @@ started" means only the settings model exists.
 | Format Current Statement (Ctrl+K, Ctrl+J; vim `==`) | Done | Innermost statement at the caret, spliced into place; if the batch does not parse, the blank-line paragraph around the caret is tried on its own |
 | Format on `;` | Done in Core and VS Code; SSMS hook in place | Quiet: does nothing until the statement parses |
 | Format on paste | SSMS only | |
-| Profile options (SELECT, subqueries, DML, MERGE, CASE, DECLARE, EXEC, routines, triggers, views, CREATE TABLE, control flow, spacing, lists, text case) | Done | Built-in defaults equal Ian's profile; `quill import-devart` converts any SQL Complete profile |
+| Profile options (SELECT, subqueries, DML, MERGE, CASE, DECLARE, EXEC, routines, triggers, views, CREATE TABLE, control flow, spacing, lists, text case) | Done | Built-in defaults are the common T-SQL style (upper case, trailing commas); `FormatProfile.LowerCaseLeadingCommas()` is the other built-in style; `quill import-devart` converts a dbForge profile |
 | `noformat` / `endnoformat` regions | Done | |
 | Self-check | Done | Output is re-lexed and compared with the input; a mismatch leaves the batch unchanged and reports it |
 | Line-level `==` (format one line of a statement) | Done | Format Selection over lines that are not whole statements formats just those lines (`FormatLines`) |
 | Text case "Identifier: as in database" | Done in Core (tests); SSMS passes the names completion has already loaded | Unknown, ambiguous or temp/CTE/derived names keep their case; formatting never waits for metadata |
 | Keyword case while typing | Done in Core (tests); SSMS written, not yet run there; VS Code through on-type formatting (`editor.formatOnType`) | Reserved words always; non-reserved words only where they cannot be a name; its own undo step in SSMS |
-| COMPUTE clause, Labels indent style, CREATE TABLE storage-option stacking, trigger event stacking, MERGE TOP/WITH hints | Done (tests, imported from SQL Complete profiles) | Labels now sit one indent left of the code around them, as Ian's profile asks |
+| COMPUTE clause, Labels indent style, CREATE TABLE storage-option stacking, trigger event stacking, MERGE TOP/WITH hints | Done (tests, imported from SQL Complete profiles) | Labels now sit one indent left of the code around them, as the lower-case profile asks |
 
 Known differences from SQL Complete are tracked by the fixed-point test: SQL Complete output saved
 in `tests/golden/private/` (git-ignored) must come back unchanged from Quill.

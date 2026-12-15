@@ -96,9 +96,9 @@ create procedure dbo.Touch @id int, @name nvarchar(50) as begin set nocount on; 
         {
             switch (name)
             {
-                case "default from ian": return (new FormatProfile(), TestProfiles.Ian());
-                case "ian from default": return (TestProfiles.Ian(), new FormatProfile());
-                case "compact from ian": return (Compact(), TestProfiles.Ian());
+                case "default from ian": return (new FormatProfile(), TestProfiles.LowerCaseLeadingCommas());
+                case "ian from default": return (TestProfiles.LowerCaseLeadingCommas(), new FormatProfile());
+                case "compact from ian": return (Compact(), TestProfiles.LowerCaseLeadingCommas());
                 default:
                     var p = new FormatProfile();
                     p.Text.IndentSize = 2;
@@ -174,14 +174,14 @@ create procedure dbo.Touch @id int, @name nvarchar(50) as begin set nocount on; 
         [Fact]
         public void AlreadyMatching_NothingChanges()
         {
-            var r = Learn(TestProfiles.Ian(), Format(Script, TestProfiles.Ian()));
+            var r = Learn(TestProfiles.LowerCaseLeadingCommas(), Format(Script, TestProfiles.LowerCaseLeadingCommas()));
             Assert.Empty(r.Changes);
         }
 
         [Fact]
         public void OneLineStatement_GentlestRuleThatFits()
         {
-            var r = Learn(TestProfiles.Ian(), "select 1;\n\nselect\n\ta\n\t,b\n\t,c\n\t,d\n\t,e\n\t,f\n\t,g\nfrom\n\tdbo.SomeTable;");
+            var r = Learn(TestProfiles.LowerCaseLeadingCommas(), "select 1;\n\nselect\n\ta\n\t,b\n\t,c\n\t,d\n\t,e\n\t,f\n\t,g\nfrom\n\tdbo.SomeTable;");
             Assert.False(r.Profile.Select.SingleLine.Always);
             Assert.Empty(r.Differences);
         }

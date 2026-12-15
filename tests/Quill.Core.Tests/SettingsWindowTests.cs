@@ -277,7 +277,7 @@ namespace Quill.Core.Tests
         {
             foreach (var s in Samples.All)
             {
-                var r = Preview.Format(TestProfiles.Ian(), new QuillSettings(), s.Sql);
+                var r = Preview.Format(TestProfiles.LowerCaseLeadingCommas(), new QuillSettings(), s.Sql);
                 Assert.True(r.Success, s.Id + ": " + r.Message);
             }
         }
@@ -286,9 +286,9 @@ namespace Quill.Core.Tests
         public void TheSelectedOptionsLinesAreFound()
         {
             var def = Formatter.Find("select.from.joins.breakBeforeOn");
-            var sample = Preview.SampleFor(def, TestProfiles.Ian(), new QuillSettings());
-            var formatted = Preview.Format(TestProfiles.Ian(), new QuillSettings(), sample.Sql).Text;
-            Assert.NotEmpty(Preview.AffectedLines(def, TestProfiles.Ian(), new QuillSettings(), sample.Sql, formatted));
+            var sample = Preview.SampleFor(def, TestProfiles.LowerCaseLeadingCommas(), new QuillSettings());
+            var formatted = Preview.Format(TestProfiles.LowerCaseLeadingCommas(), new QuillSettings(), sample.Sql).Text;
+            Assert.NotEmpty(Preview.AffectedLines(def, TestProfiles.LowerCaseLeadingCommas(), new QuillSettings(), sample.Sql, formatted));
         }
     }
 }

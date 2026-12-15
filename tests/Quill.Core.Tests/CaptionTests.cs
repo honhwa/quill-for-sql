@@ -147,7 +147,7 @@ namespace Quill.Core.Tests
         public void Engine_RespectsSwitches()
         {
             var settings = new QuillSettings();
-            var engine = new QuillEngine(settings, TestProfiles.Ian());
+            var engine = new QuillEngine(settings, TestProfiles.LowerCaseLeadingCommas());
             Assert.Equal("SQLQuery1.sql - PROD-SQL-01.Shop (app_user)", engine.TabCaption(Connected()));
             Assert.Equal("SQLQuery1.sql - PROD-SQL-01.Shop (app_user)", engine.MainWindowCaption(Connected()));
 
