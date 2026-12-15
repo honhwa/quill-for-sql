@@ -7,7 +7,7 @@ using Quill.Core.Results;
 namespace Quill.Ssms.Features.ResultGrid
 {
     /// <summary>
-    /// Copy Results as CSV (the Quill menu, and the results grid context menu): the selected cells of the active
+    /// Copy Results as CSV (Tools > Quill, and the results grid context menu): the selected cells of the active
     /// results grid go to the clipboard as CSV, with the options of settings.csvExport (header row, quote
     /// character, force quote, separator). Several selected blocks with the same columns share one header;
     /// blocks of different shapes are written one after the other, separated by an empty line.

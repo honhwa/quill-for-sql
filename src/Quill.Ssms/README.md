@@ -57,13 +57,13 @@ T-SQL formatting inside SQL Server Management Studio, driven by `Quill.Core`. On
 
 | Command | Where | Default key (Text Editor scope) |
 |---|---|---|
-| Format Document (`Edit.FormatDocument`) | Quill menu, SQL editor context menu > Quill | Ctrl+K, Ctrl+D |
-| Format Selection (`Edit.FormatSelection`) | Quill menu, SQL editor context menu > Quill | Ctrl+K, Ctrl+F |
-| Format Current Statement (`Quill.FormatCurrentStatement`) | Quill menu, context menu | Ctrl+K, Ctrl+J |
-| Settings... (`Quill.Settings`) - Quill Settings, a window for every setting, with a live preview of the formatter on the selection or the query | Quill menu | - |
-| Open Settings File (`Quill.OpenSettings`) - `settings.json` in the editor | Quill menu | - |
-| Open Active Profile (`Quill.OpenActiveProfile`) - creates `profiles\<active>.json` from the built-in profile if it does not exist | Quill menu | - |
-| Reload Settings (`Quill.ReloadSettings`) | Quill menu | - |
+| Format Document (`Edit.FormatDocument`) | Tools > Quill, SQL editor context menu > Quill | Ctrl+K, Ctrl+D |
+| Format Selection (`Edit.FormatSelection`) | Tools > Quill, SQL editor context menu > Quill | Ctrl+K, Ctrl+F |
+| Format Current Statement (`Quill.FormatCurrentStatement`) | Tools > Quill, context menu | Ctrl+K, Ctrl+J |
+| Settings... (`Quill.Settings`) - Quill Settings, a window for every setting, with a live preview of the formatter on the selection or the query | Tools > Quill | - |
+| Open Settings File (`Quill.OpenSettings`) - `settings.json` in the editor | Tools > Quill | - |
+| Open Active Profile (`Quill.OpenActiveProfile`) - creates `profiles\<active>.json` from the built-in profile if it does not exist | Tools > Quill | - |
+| Reload Settings (`Quill.ReloadSettings`) | Tools > Quill | - |
 
 The context-menu placement uses the SQL query editor's context menu id as reported by the SSMS
 extension community (`{33F13AC3-80BB-4ECB-85BC-225435603A5E}:0x50`); if it does not show there, Tools >
@@ -157,7 +157,7 @@ that runs the elevated prompt, so run it from your own account (UAC), not a sepa
 
 **Does SSMS 17 need `Ssms.exe /setup`?** It should not: like later versions it scans the `Extensions`
 folder for pkgdefs at startup (`PkgDefSearchPath` in `ssms.pkgdef` includes it), and the touched
-`extensions.configurationchanged` forces the rebuild. If the Quill menu is still missing after a restart,
+`extensions.configurationchanged` forces the rebuild. If Tools > Quill is still missing after a restart,
 run the script again with `-RunSetup`, which runs `Ssms.exe /setup` for each target (waits up to two
 minutes) to force the menu merge.
 
@@ -185,6 +185,6 @@ are on Ctrl+K, Ctrl+D / Ctrl+K, Ctrl+F in the Text Editor scope and that no SQL 
   (`<version>` is `14.0` for SSMS 17, `19.0_IsoShell` for SSMS 19), and the ActivityLog: start
   `Ssms.exe /log`, then read `%APPDATA%\Microsoft\SQL Server Management Studio\<version>\ActivityLog.xml`
   and search for `Quill`.
-- **No Quill menu:** reinstall with `-RunSetup`. The package itself only loads when a Quill
+- **No Tools > Quill menu:** reinstall with `-RunSetup`. The package itself only loads when a Quill
   command runs, so `QuillPackage loaded` appears in the log only after first use.
 - **Stale behaviour after an upgrade:** close SSMS and run `install.ps1` again (it clears the MEF cache).

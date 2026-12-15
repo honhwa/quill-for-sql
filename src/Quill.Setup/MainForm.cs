@@ -902,7 +902,7 @@ namespace Quill.Setup
                 lines.Add(done.Count > 0 ? $"Done. Quill is installed in {Join(done)}." : "Done.");
                 var ssms = done.Where(d => d.StartsWith("SSMS ", StringComparison.Ordinal)).ToList();
                 if (ssms.Count > 0)
-                    lines.Add($"Start {Join(ssms)} and look for the Quill menu next to Tools. The first start takes a little longer while SSMS rebuilds its caches.");
+                    lines.Add($"Start {Join(ssms)} and look for Quill in the Tools menu. The first start takes a little longer while SSMS rebuilds its caches.");
                 if (done.Any(d => !d.StartsWith("SSMS ", StringComparison.Ordinal)))
                     lines.Add("Reload any open VS Code or Azure Data Studio windows to start Quill there.");
                 lines.AddRange(extrasDone);
