@@ -15,7 +15,8 @@ namespace Quill.Ssms.CodeCompletion
 {
     /// <summary>
     /// "Press Tab to expand columns" next to the caret when it rests right after a "*" that Tab would expand
-    /// (as SQL Complete shows it). Drawn in the view's own adornment layer, so it never takes focus.
+    /// (as SQL Complete shows it); "to bring in the definition" after an ALTER target and "to insert the
+    /// parameters" after an EXEC procedure name. Drawn in the view's own adornment layer, so it never takes focus.
     /// </summary>
     internal sealed class StarExpansionHint
     {
@@ -37,9 +38,14 @@ namespace Quill.Ssms.CodeCompletion
         private int _checkedCaret = -1;
         private ExpansionKind _checkedResult;
 
-        // "alter view|proc|procedure|function|trigger" before the caret on its line: the only place a name expands.
+        // "alter view|proc|procedure|function|trigger name" or "exec [@rc =] name" before the caret on its line:
+        // the only places a name expands.
         private static readonly System.Text.RegularExpressions.Regex AlterLine = new System.Text.RegularExpressions.Regex(
             @"\balter\s+(proc|procedure|function|view|trigger)\s+\S+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        private static readonly System.Text.RegularExpressions.Regex ExecLine = new System.Text.RegularExpressions.Regex(
+            @"\bexec(ute)?\s+(@\w+\s*=\s*)?(\[[^\]]*\]|[\w@#$]+)(\s*\.\s*(\[[^\]]*\]|[\w@#$]+)){0,2}$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
         public StarExpansionHint(IWpfTextView view, Func<bool> listOpen, Func<string, int, ExpansionKind> canExpand)
         {
@@ -87,7 +93,7 @@ namespace Quill.Ssms.CodeCompletion
 
         private void OnLostFocus(object sender, EventArgs e) => Hide();
 
-        /// <summary>A "*", or the end of a name after ALTER VIEW (PROC, FUNCTION, TRIGGER) on the same line.</summary>
+        /// <summary>A "*", or the end of a name after ALTER VIEW (PROC, FUNCTION, TRIGGER) or EXEC on the same line.</summary>
         private bool MayExpand()
         {
             if (_view.IsClosed || !_view.Selection.IsEmpty) return false;
@@ -98,7 +104,8 @@ namespace Quill.Ssms.CodeCompletion
             if (!(char.IsLetterOrDigit(before) || before == '_' || before == ']' || before == '$' || before == '#' || before == '@')) return false;
             if (caret.Position < caret.Snapshot.Length && (char.IsLetterOrDigit(caret.Snapshot[caret.Position]) || caret.Snapshot[caret.Position] == '_')) return false;
             var line = caret.GetContainingLine();
-            return AlterLine.IsMatch(caret.Snapshot.GetText(line.Start.Position, caret.Position - line.Start.Position));
+            string lineText = caret.Snapshot.GetText(line.Start.Position, caret.Position - line.Start.Position);
+            return AlterLine.IsMatch(lineText) || ExecLine.IsMatch(lineText);
         }
 
         private void OnTimer(object sender, EventArgs e)
@@ -147,7 +154,9 @@ namespace Quill.Ssms.CodeCompletion
             };
             text.Inlines.Add(new Run("Press "));
             text.Inlines.Add(new Run("Tab") { FontWeight = FontWeights.Bold });
-            text.Inlines.Add(new Run(kind == ExpansionKind.Definition ? " to bring in the definition" : " to expand columns"));
+            text.Inlines.Add(new Run(kind == ExpansionKind.Definition ? " to bring in the definition"
+                : kind == ExpansionKind.Parameters ? " to insert the parameters"
+                : " to expand columns"));
             box.Child = text;
 
             Canvas.SetLeft(box, bounds.Right + 4);

@@ -14,7 +14,7 @@ namespace Quill.Core.Completion
     public static class MetadataLoader
     {
         // Result sets, in order: default schema, schemas, objects, columns, parameters, index columns,
-        // foreign keys, synonyms, table types, table row counts.
+        // foreign keys, synonyms, table types, table row counts, principals.
         private const string LoadSql = @"
 set nocount on;
 select schema_name();
@@ -60,7 +60,12 @@ select p.object_id, sum(p.rows)
 from sys.partitions p
 join sys.objects o on o.object_id = p.object_id
 where p.index_id in (0, 1) and o.type = 'U' and o.is_ms_shipped = 0
-group by p.object_id;";
+group by p.object_id;
+select p.name, p.type, p.is_fixed_role, p.principal_id
+from sys.database_principals p
+where p.type in ('S', 'U', 'G', 'E', 'X', 'C', 'K', 'R', 'A')
+    and p.name not in ('sys', 'INFORMATION_SCHEMA', 'guest') and p.name not like '##%'
+order by p.name;";
 
         /// <summary>Cheap "did anything change" probe for the refresh timer.</summary>
         public const string ChangeProbeSql =
@@ -179,6 +184,16 @@ group by p.object_id;";
                     {
                         if (byId.TryGetValue(r.GetInt32(0), out var o) && !r.IsDBNull(1)) o.RowCount = Convert.ToInt64(r.GetValue(1));
                     }
+
+                    r.NextResult();
+                    while (r.Read())
+                    {
+                        var kind = PrincipalKindOf(r.GetString(1).Trim());
+                        if (kind == null) continue;
+                        // public is principal 0; the fixed db_* roles have is_fixed_role set.
+                        bool builtIn = kind == DbPrincipalKind.Role && (r.GetBoolean(2) || ToInt(r.GetValue(3)) == 0);
+                        model.Principals.Add(new DbPrincipal { Name = r.GetString(0), Kind = kind.Value, IsBuiltIn = builtIn });
+                    }
                 }
             }
             model.LoadedUtc = DateTime.UtcNow;
@@ -255,6 +270,23 @@ group by p.object_id;";
                 case "SN": return DbObjectKind.Synonym;
                 case "TR":
                 case "TA": return DbObjectKind.Trigger;
+                default: return null;
+            }
+        }
+
+        private static DbPrincipalKind? PrincipalKindOf(string type)
+        {
+            switch (type)
+            {
+                case "S":
+                case "U":
+                case "E":
+                case "C":
+                case "K": return DbPrincipalKind.User;
+                case "G":
+                case "X": return DbPrincipalKind.Group;
+                case "R": return DbPrincipalKind.Role;
+                case "A": return DbPrincipalKind.ApplicationRole;
                 default: return null;
             }
         }

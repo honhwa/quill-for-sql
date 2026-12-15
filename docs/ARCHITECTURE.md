@@ -56,14 +56,28 @@ transactions).
 ### Completion (`Quill.Core.Completion`)
 
 - `MetadataLoader` reads a database in one round trip through any `DbConnection` (objects, columns,
-  parameters, keys, foreign keys, synonyms, table types) into a `DatabaseModel`. Hosts implement
-  `ICompletionMetadata` (current database, other databases on demand, definitions) and own caching.
+  parameters, keys, foreign keys, synonyms, table types, users and roles) into a `DatabaseModel`. Hosts
+  implement `ICompletionMetadata` (current database, other databases on demand, definitions) and own caching.
 - `SqlContext` analyses the text around the caret from lexer tokens only, so half-typed SQL works:
   batch, enclosing subquery, statement (with continuation rules such as `insert ... select`), the
   query specification between UNION/EXCEPT, its row sources and aliases, CTEs, derived tables,
   `@table` variables, `#temp` tables (CREATE TABLE and SELECT INTO), and the clause at the caret.
+  Besides queries and DML it knows the statements that name existing things: GRANT / DENY / REVOKE
+  (permission names, the securable, users and roles), DROP, ALTER TABLE / INDEX / SCHEMA / ROLE / USER /
+  AUTHORIZATION, CREATE INDEX / TRIGGER / SYNONYM / SCHEMA, ENABLE / DISABLE TRIGGER, UPDATE STATISTICS
+  and BACKUP / RESTORE. Inside a string literal it lists names only where the string is an argument
+  that names an object or principal (OBJECT_ID, COL_LENGTH, sp_help and similar, sp_rename, DBCC
+  CHECKIDENT, EXECUTE AS USER, sp_addrolemember); every other string stays silent. A caret in the
+  whitespace after a word a statement cannot end with (`from`, `on`, `to`, `exec`, ...) stays in that
+  statement, even with the next statement right below.
 - `CompletionEngine` turns that into items; `CompletionMatcher` filters and ranks them as the user
   types (exact, prefix, camel humps such as `soh`, word start, contains).
+- Tab expansions (`CompletionEngine.TryExpand`, `ExpansionAt` for hints without fetching anything): `*`
+  to the column list, `alter procedure name` to the stored definition, and `exec proc` to its
+  parameters. Parameter defaults are not in sys.parameters for T-SQL procedures, so `ProcedureDefaults`
+  parses the header of the stored definition (up to the body's AS) with ScriptDom. Column and parameter
+  lists are laid out by formatting the statement with the profile, or stacked by hand when it does not
+  parse yet.
 - `quill complete file.sql --server . --database Db` prints the list at a `|` marker, for testing.
 
 `FormatResult`: `Success`, `Edit` (one minimal `TextEdit {Start, Length, NewText}` or null when the
@@ -207,7 +221,9 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   commits a single match). Tables, views and modules get a WPF tooltip (`ObjectToolTip`, an
   `IUIElementProvider<Completion, ICompletionSession>`) with every column, key and index marks and the
   estimated row count; VS Code gets the same as a Markdown table. `StarExpansionHint` shows "Press Tab
-  to expand columns" in its own adornment layer when the caret rests after an expandable `*`.
+  to expand columns" in its own adornment layer when the caret rests after an expandable `*` ("to bring
+  in the definition" after an ALTER target, "to insert the parameters" after an EXEC procedure name).
+  Committing a procedure from the list after EXEC inserts only its name; Tab again expands.
   `Features/Refactor/AliasRenameHint` watches edits: when the first change of a burst is inside an alias
   declaration (`engine.AliasDeclarationAt` on the snapshot before it) and, after a pause, the text is still
   that snapshot with only the declaration changed, it asks `AliasRename.RenameTo` and shows "Tab: rename c

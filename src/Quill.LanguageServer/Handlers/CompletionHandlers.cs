@@ -116,9 +116,11 @@ namespace Quill.LanguageServer.Handlers
             var list = engine.Complete(text, caret, md);
             if (afterKeyword && !CompletionTriggers.IsKeywordClause(list.Clause)) return EmptyList;
 
-            // Tab expansions are offered as the first item; only "*" before the caret or an ALTER target can expand.
+            // Tab expansions are offered as the first item; only "*" before the caret, an ALTER target or an EXEC
+            // procedure name can expand.
             ExpansionEdit expansion = null;
-            if (!byCharacter && ((caret > 0 && text[caret - 1] == '*') || list.Clause == "AlterTarget"))
+            if (!byCharacter && ((caret > 0 && text[caret - 1] == '*') || list.Clause == "AlterTarget"
+                || (list.Clause == "ExecTarget" && engine.ExpansionAt(text, caret, md) == ExpansionKind.Parameters)))
                 expansion = engine.ExpandAtCaret(text, caret, md);
 
             bool incomplete = md?.Pending ?? false;

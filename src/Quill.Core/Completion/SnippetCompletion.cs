@@ -34,7 +34,7 @@ namespace Quill.Core.Completion
         /// <summary>Statement or Expression when snippets of that kind fit at the caret, else null.</summary>
         public static SnippetContext? PlaceOf(SqlContext c)
         {
-            if (c == null || c.Suppressed || c.HasQualifier) return null;
+            if (c == null || c.Suppressed || c.InString || c.HasQualifier) return null;
             if (c.WordIndex >= 0)
             {
                 var w = c.T[c.WordIndex];
@@ -59,7 +59,7 @@ namespace Quill.Core.Completion
         /// </summary>
         public static bool StatementCanStart(SqlContext c)
         {
-            if (c == null || c.Suppressed || c.HasQualifier || c.Clause != Clause.None) return false;
+            if (c == null || c.Suppressed || c.InString || c.HasQualifier || c.Clause != Clause.None) return false;
             if (c.WordIndex >= 0 && c.T[c.WordIndex].Kind != TokKind.Word) return false;
             return StatementFollows(c);
         }

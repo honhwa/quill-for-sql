@@ -95,6 +95,33 @@ namespace Quill.Core.Completion
         AlterTarget,
         Database,
         NewName,
+        /// <summary>An existing object's name that is not ALTER's target (GRANT ... ON, CREATE INDEX ... ON, ...): see Filter.</summary>
+        ObjectName,
+        /// <summary>A schema name (GRANT ... ON SCHEMA::, ALTER SCHEMA, DEFAULT_SCHEMA =).</summary>
+        SchemaName,
+        /// <summary>A database user or role: see Principals.</summary>
+        Principal,
+        /// <summary>A column of one table, the Target (CREATE INDEX ... ON t (|), ALTER TABLE t DROP COLUMN |).</summary>
+        TableColumns,
+        /// <summary>A permission name after GRANT, DENY or REVOKE.</summary>
+        Permission,
+    }
+
+    /// <summary>Which principals a Principal position accepts.</summary>
+    [Flags]
+    internal enum PrincipalFilter
+    {
+        None = 0,
+        /// <summary>Users and Windows or Microsoft Entra groups.</summary>
+        Users = 1,
+        /// <summary>Roles made in the database.</summary>
+        Roles = 2,
+        ApplicationRoles = 4,
+        /// <summary>The fixed db_* roles.</summary>
+        FixedRoles = 8,
+        Public = 16,
+        Grantees = Users | Roles | ApplicationRoles | Public,
+        Owners = Users | Roles | ApplicationRoles,
     }
 
     /// <summary>Which object kinds a TableName or AlterTarget position accepts.</summary>
@@ -138,6 +165,21 @@ namespace Quill.Core.Completion
             "EXEC", "EXECUTE", "DECLARE", "IF", "ELSE", "BEGIN", "END", "WHILE", "RETURN", "GO", "AND", "OR", "NOT");
 
         private static readonly HashSet<string> ModuleKinds = Set("PROC", "PROCEDURE", "FUNCTION", "VIEW", "TRIGGER", "TABLE", "TYPE", "SYNONYM");
+
+        /// <summary>What DROP ... IF EXISTS drops.</summary>
+        private static readonly HashSet<string> DropKinds = Set(
+            "PROC", "PROCEDURE", "FUNCTION", "VIEW", "TRIGGER", "TABLE", "TYPE", "SYNONYM", "INDEX", "SCHEMA", "USER", "ROLE",
+            "DATABASE", "SEQUENCE", "STATISTICS", "DEFAULT", "RULE", "ASSEMBLY", "COLUMN", "CONSTRAINT");
+
+        /// <summary>
+        /// Words a statement cannot end with: when the caret sits in the whitespace after one, it is still in that
+        /// statement, even with the next statement right below ("grant execute on |" over "select 1").
+        /// </summary>
+        private static readonly HashSet<string> OpenEnders = Set(
+            "FROM", "JOIN", "APPLY", "ON", "INTO", "EXEC", "EXECUTE", "TABLE", "VIEW", "PROC", "PROCEDURE", "FUNCTION",
+            "TRIGGER", "TO", "MEMBER", "TRANSFER", "AUTHORIZATION", "DATABASE", "REFERENCES", "WHERE", "AND", "OR", "BY",
+            "SET", "UPDATE", "DELETE", "MERGE", "USING", "USE", "TRUNCATE", "HAVING", "GRANT", "DENY", "REVOKE", "INDEX",
+            "STATISTICS", "SCHEMA", "SYNONYM", "INCLUDE", "EXISTS", "TOP");
 
         public readonly string Text;
         public readonly int Caret;
@@ -190,9 +232,23 @@ namespace Quill.Core.Completion
         public string ExecName;
         /// <summary>The token before the caret is a complete operand (column, literal, ')'), so an operator or keyword comes next.</summary>
         public bool AfterOperand;
+        /// <summary>Clause.Principal: which users and roles fit.</summary>
+        public PrincipalFilter Principals = PrincipalFilter.None;
+        /// <summary>Clause.ObjectName: the name must be in the current database (GRANT), so other databases are not listed.</summary>
+        public bool CurrentDatabaseOnly;
+        /// <summary>Clause.ObjectName: the names go in as a string literal ("exec sp_help |" inserts 'Sales.Customer').</summary>
+        public bool QuoteNames;
+        /// <summary>Clause.ObjectName: names without their schema, no schemas or databases (ALTER TABLE t DISABLE TRIGGER |).</summary>
+        public bool BareNames;
+        /// <summary>The caret is inside a string literal that names an object or principal (OBJECT_ID('...'), sp_help '...').</summary>
+        public bool InString;
+        /// <summary>Token index of the string literal the caret is in, or -1.</summary>
+        public int StringIndex = -1;
 
         private readonly ICompletionMetadata _md;
         private int _depthGuard;
+        // Run (completion) looks inside string literals for object names; TokensOnly does not.
+        private bool _caretInStringAllowed;
 
         private SqlContext(string text, int caret, ICompletionMetadata md)
         {
@@ -250,7 +306,9 @@ namespace Quill.Core.Completion
             foreach (var earlier in segments.Where(s => s.Kind == SegmentKind.Batch && s.End <= seg.Start))
                 CollectTempTables(Lex(earlier, version), int.MaxValue);
 
+            _caretInStringAllowed = true;
             Lex(seg, version, T, checkCaret: true);
+            _caretInStringAllowed = false;
             if (Suppressed) return;
             BuildParens(T);
             FindWord();
@@ -265,6 +323,7 @@ namespace Quill.Core.Completion
             ResolveColumns(Sources);
             CollectOuterSources();
             DetermineClause();
+            if (StringIndex >= 0) StringClause();
         }
 
         private List<Tok> Lex(Segment seg, int version)
@@ -296,7 +355,12 @@ namespace Quill.Core.Completion
                         continue;
                     case TSqlTokenType.AsciiStringLiteral:
                     case TSqlTokenType.UnicodeStringLiteral:
-                        if (checkCaret && Caret > start && (Caret < end || t.Text.Length < 2 || t.Text[t.Text.Length - 1] != '\'')) Suppressed = true;
+                        if (checkCaret && Caret > start && (Caret < end || t.Text.Length < 2 || t.Text[t.Text.Length - 1] != '\'' || (t.Text.Length == 2 && t.Text[0] == 'N')))
+                        {
+                            // StringClause decides later whether the string names something; until then it is not suppressed.
+                            if (_caretInStringAllowed && Caret > start + (t.TokenType == TSqlTokenType.UnicodeStringLiteral ? 1 : 0)) StringIndex = into.Count;
+                            else Suppressed = true;
+                        }
                         into.Add(new Tok { Kind = TokKind.String, Text = t.Text, Start = start, End = end });
                         continue;
                 }
@@ -592,6 +656,11 @@ namespace Quill.Core.Completion
         {
             var prev = At(i - 1);
             var next = At(i + 1);
+            // Permission names: "grant select, insert, execute, create table ...", "revoke grant option for update",
+            // "with grant option".
+            if ((head == "GRANT" || head == "DENY" || head == "REVOKE") && prev != null
+                && (prev.Is("GRANT") || prev.Is("DENY") || prev.Is("REVOKE") || prev.Is("FOR") || prev.Is("WITH") || prev.Kind == TokKind.Comma))
+                return true;
             switch (word)
             {
                 case "SELECT":
@@ -618,6 +687,16 @@ namespace Quill.Core.Completion
                     return head == "INSERT" || (prev != null && (prev.Is("WITH") || prev.Kind == TokKind.Comma));
                 case "DROP":
                     return head == "ALTER";
+                case "IF":
+                    // DROP TABLE IF EXISTS t, ALTER TABLE t DROP COLUMN IF EXISTS c
+                    return (head == "DROP" || head == "ALTER") && next != null && next.Is("EXISTS") && prev != null && prev.IsAny(DropKinds);
+                case "ALTER":
+                    // ALTER TABLE t ALTER COLUMN c
+                    return head == "ALTER" && kind == "TABLE" && next != null && next.Is("COLUMN");
+                case "ENABLE":
+                case "DISABLE":
+                    // ALTER TABLE t ENABLE TRIGGER x: right after the table name.
+                    return head == "ALTER" && kind == "TABLE" && next != null && next.Is("TRIGGER") && FollowsAlterTableName(i);
                 case "FETCH":
                     return prev != null && (prev.Is("ROWS") || prev.Is("ROW"));
                 case "OPEN":
@@ -636,6 +715,13 @@ namespace Quill.Core.Completion
                 default:
                     return false;
             }
+        }
+
+        private bool FollowsAlterTableName(int i)
+        {
+            int j = i - 1;
+            while (j >= 1 && T[j].IsName && T[j - 1].Kind == TokKind.Dot) j -= 2;
+            return j >= 2 && T[j].IsName && T[j - 1].Is("TABLE") && T[j - 2].Is("ALTER");
         }
 
         private bool IsCteMainUpdate(int i)
@@ -662,6 +748,26 @@ namespace Quill.Core.Completion
             if (StatementEnd > StatementStart && T[StatementEnd - 1].Kind == TokKind.Semicolon && Pos >= StatementEnd)
             {
                 StatementStart = StatementEnd = Pos;
+            }
+            // Nothing typed yet, right before the next statement, after a statement that cannot end where it does
+            // ("delete from |" with more code below): the caret is still in that statement.
+            else if (WordIndex < 0 && Pos == StatementStart && StatementStart > ScopeStart)
+            {
+                var last = T[StatementStart - 1];
+                bool open = last.Kind == TokKind.Comma || last.Kind == TokKind.Dot || last.Kind == TokKind.Equals
+                    || last.Kind == TokKind.Op || (last.Kind == TokKind.Word && last.IsAny(OpenEnders));
+                if (open)
+                {
+                    foreach (var (s, e) in stmts)
+                    {
+                        if (e != StatementStart) continue;
+                        // "set nocount on" and other SET options do end with ON.
+                        if (last.Is("ON") && FindTop("SET", s, e) >= 0) break;
+                        StatementEnd = StatementStart;
+                        StatementStart = s;
+                        break;
+                    }
+                }
             }
             Head = StatementStart < T.Count && StatementStart < StatementEnd ? (T[StatementStart].Upper ?? "") : "";
         }
@@ -1077,6 +1183,9 @@ namespace Quill.Core.Completion
                             }
                         }
                         s.Object = ResolveObject(s.Database, s.Schema, s.Name);
+                        // "from inserted i" in a trigger body: the trigger's table.
+                        if (s.Object == null && s.Schema == null && s.Database == null && IsPseudoTable(s.Name))
+                            return TriggerTable()?.Columns;
                         return s.Object?.Columns.Select(ToInfo).ToList();
                     default:
                         return null;
@@ -1453,6 +1562,12 @@ namespace Quill.Core.Completion
                 ExecClause();
                 return;
             }
+            if (h == "GRANT" || h == "DENY" || h == "REVOKE")
+            {
+                PermissionClause(h, innerOpen);
+                return;
+            }
+            if (DdlClause(h, innerOpen)) return;
             if ((h == "ALTER" || h == "DROP" || h == "CREATE" || h == "TRUNCATE") && RoutineTarget(h)) return;
             if (h == "DECLARE" || h == "CREATE")
             {
@@ -1465,6 +1580,13 @@ namespace Quill.Core.Completion
                 // INSERT INTO t ( | )
                 if (Target != null && h == "INSERT" && innerOpen == Target.EndTok && innerOpen < Pos)
                 {
+                    Clause = Clause.InsertColumns;
+                    return;
+                }
+                // MERGE ... WHEN NOT MATCHED THEN INSERT ( | )
+                if (Target != null && h == "MERGE" && At(innerOpen - 1)?.Is("INSERT") == true)
+                {
+                    ResolveColumns(new List<Source> { Target });
                     Clause = Clause.InsertColumns;
                     return;
                 }
@@ -1711,9 +1833,19 @@ namespace Quill.Core.Completion
             // After "@p =" a value is expected, not a parameter name.
             var b = At(Before);
             if (b != null && b.Kind == TokKind.Equals) Clause = Clause.Expression;
+            // "exec sp_help |": the object name goes in as a string.
+            if (Pos == p && !HasQualifier && (WordIndex < 0 || T[WordIndex].Kind == TokKind.Word)
+                && ObjectNameProcs.TryGetValue(ExecName, out var filter))
+            {
+                SetObjects(true, filter, currentDatabaseOnly: true);
+                QuoteNames = true;
+            }
         }
 
-        /// <summary>ALTER/DROP PROCEDURE|FUNCTION|VIEW|TRIGGER|TABLE name, TRUNCATE TABLE name.</summary>
+        /// <summary>
+        /// ALTER/DROP PROCEDURE|FUNCTION|VIEW|TRIGGER|TABLE|TYPE|SYNONYM name, TRUNCATE TABLE name; DROP takes
+        /// IF EXISTS and a list of names.
+        /// </summary>
         private bool RoutineTarget(string h)
         {
             int k = StatementStart + 1;
@@ -1726,17 +1858,9 @@ namespace Quill.Core.Completion
                 return Pos > k && Pos <= k + 3;
             }
             int nameStart = k + 1;
+            if (h == "DROP" && At(nameStart)?.Is("IF") == true && At(nameStart + 1)?.Is("EXISTS") == true) nameStart += 2;
             if (Pos < nameStart) return false;
-            // The name is at most db.schema.name right after the kind word.
-            int p = nameStart;
-            int lastNamePos = nameStart;
-            while (p < T.Count && p <= Pos)
-            {
-                if (T[p].IsName) { lastNamePos = p; p++; }
-                else if (T[p].Kind == TokKind.Dot) p++;
-                else break;
-            }
-            if (Pos > lastNamePos + 1 || (Pos == lastNamePos + 1 && WordIndex < 0 && !HasQualifier && At(Before)?.Kind != TokKind.Dot && Before >= nameStart)) return false;
+            if (!(h == "DROP" ? ListSlotAt(nameStart) : NameAt(nameStart))) return false;
             Clause = Clause.AlterTarget;
             switch (kindTok.Upper)
             {
@@ -1766,6 +1890,735 @@ namespace Quill.Core.Completion
                     Filter = ObjectFilter.None;
                     break;
             }
+            return true;
+        }
+
+        // ---------------------------------------------------------------- permissions, DDL and maintenance statements
+
+        private const ObjectFilter TablesAndViews = ObjectFilter.Tables | ObjectFilter.Views;
+        private const ObjectFilter Modules = ObjectFilter.Views | ObjectFilter.Procedures | ObjectFilter.ScalarFunctions | ObjectFilter.TableFunctions | ObjectFilter.Triggers;
+        private const ObjectFilter AnyObject = ObjectFilter.Tables | ObjectFilter.Views | ObjectFilter.Procedures | ObjectFilter.ScalarFunctions | ObjectFilter.TableFunctions | ObjectFilter.Synonyms;
+
+        /// <summary>System procedures whose first argument names an object (as a string), and the objects it can be.</summary>
+        private static readonly Dictionary<string, ObjectFilter> ObjectNameProcs = new Dictionary<string, ObjectFilter>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["sp_help"] = AnyObject | ObjectFilter.TableTypes,
+            ["sp_helptext"] = Modules,
+            ["sp_depends"] = AnyObject | ObjectFilter.Triggers,
+            ["sp_columns"] = TablesAndViews,
+            ["sp_helpindex"] = TablesAndViews,
+            ["sp_helpconstraint"] = ObjectFilter.Tables,
+            ["sp_helptrigger"] = TablesAndViews,
+            ["sp_spaceused"] = TablesAndViews,
+            ["sp_recompile"] = ObjectFilter.Tables | Modules,
+            ["sp_refreshview"] = ObjectFilter.Views,
+            ["sp_refreshsqlmodule"] = Modules,
+            ["sp_rename"] = AnyObject | ObjectFilter.Triggers,
+        };
+
+        /// <summary>Functions and DBCC commands whose first argument is an object name in a string.</summary>
+        private static readonly Dictionary<string, ObjectFilter> ObjectNameFunctions = new Dictionary<string, ObjectFilter>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["OBJECT_ID"] = AnyObject | ObjectFilter.Triggers,
+            ["COL_LENGTH"] = TablesAndViews,
+            ["CHECKIDENT"] = ObjectFilter.Tables,
+            ["CHECKTABLE"] = TablesAndViews,
+            ["SHOW_STATISTICS"] = TablesAndViews,
+        };
+
+        private static readonly HashSet<string> DbccCommands = Set("CHECKIDENT", "CHECKTABLE", "SHOW_STATISTICS");
+
+        private static readonly HashSet<string> IndexWords = Set("UNIQUE", "CLUSTERED", "NONCLUSTERED", "COLUMNSTORE", "PRIMARY", "XML", "SPATIAL");
+
+        /// <summary>The caret is on a (possibly qualified) name that starts at token k: "k|", "a.|", "[a].[b|".</summary>
+        private bool NameAt(int k)
+        {
+            if (k < 0) return false;
+            if (HasQualifier) return QualifierStart == k;
+            return Pos == k && (WordIndex == k || WordIndex < 0);
+        }
+
+        /// <summary>The caret is on a name in a comma list that starts at token start ("drop table a, b, |").</summary>
+        private bool ListSlotAt(int start)
+        {
+            int slot = start;
+            int end = HasQualifier ? QualifierStart : Pos;
+            for (int i = start; i < end && i < T.Count; i = Skip(i))
+                if (T[i].Kind == TokKind.Comma) slot = i + 1;
+            return NameAt(slot);
+        }
+
+        /// <summary>The token index after a qualified name that starts at k ("a", "a.b", "db..t"); k when no name starts there.</summary>
+        private int NameEnd(int k)
+        {
+            if (At(k)?.IsName != true) return k;
+            int p = k + 1;
+            while (At(p)?.Kind == TokKind.Dot)
+            {
+                int q = p + 1;
+                while (At(q)?.Kind == TokKind.Dot) q++;
+                if (At(q)?.IsName != true) break;
+                p = q + 1;
+            }
+            return p;
+        }
+
+        /// <summary>The parts of the name in tokens [start, end): "a.b" gives a, b; "db..t" gives db, "", t.</summary>
+        private List<string> NameParts(int start, int end)
+        {
+            var parts = new List<string>();
+            bool afterDot = true;
+            for (int i = start; i < end && i < T.Count; i++)
+            {
+                if (T[i].Kind == TokKind.Dot)
+                {
+                    if (afterDot) parts.Add("");
+                    afterDot = true;
+                }
+                else if (T[i].IsName)
+                {
+                    parts.Add(T[i].Name);
+                    afterDot = false;
+                }
+            }
+            return parts;
+        }
+
+        /// <summary>The table or view named by tokens [start, end), with its columns; null when it is not known.</summary>
+        private Source ObjectSource(int start, int end)
+        {
+            var parts = NameParts(start, end);
+            if (parts.Count == 0 || parts.Count > 3) return null;
+            return NamedSource(parts, start, end - 1);
+        }
+
+        private Source NamedSource(List<string> parts, int startTok, int endTok)
+        {
+            string name = parts[parts.Count - 1];
+            if (string.IsNullOrEmpty(name)) return null;
+            var src = new Source
+            {
+                Kind = name.StartsWith("#", StringComparison.Ordinal) ? SourceKind.Temp : SourceKind.Object,
+                Database = parts.Count >= 3 && parts[0].Length > 0 ? parts[0] : null,
+                Schema = parts.Count >= 2 && parts[parts.Count - 2].Length > 0 ? parts[parts.Count - 2] : null,
+                Name = name,
+                StartTok = startTok,
+                EndTok = endTok,
+            };
+            ResolveColumns(new List<Source> { src });
+            return src.Columns.Count > 0 ? src : null;
+        }
+
+        private int FindTop(string word, int from, int to)
+        {
+            for (int i = Math.Max(0, from); i < to && i < T.Count; i = Skip(i))
+                if (T[i].Is(word)) return i;
+            return -1;
+        }
+
+        private int FindLastTop(string word, int from, int to)
+        {
+            int found = -1;
+            for (int i = Math.Max(0, from); i < to && i < T.Count; i = Skip(i))
+                if (T[i].Is(word)) found = i;
+            return found;
+        }
+
+        /// <summary>The token right before the name being typed (before its qualifier).</summary>
+        private Tok BeforeName => At((HasQualifier ? QualifierStart : Pos) - 1);
+
+        private void SetObjects(bool at, ObjectFilter filter, bool currentDatabaseOnly = false, bool bareNames = false)
+        {
+            Clause = at ? Clause.ObjectName : Clause.None;
+            Filter = at ? filter : ObjectFilter.None;
+            CurrentDatabaseOnly = at && (currentDatabaseOnly || bareNames);
+            BareNames = at && bareNames;
+        }
+
+        private void SetPrincipals(bool at, PrincipalFilter filter)
+        {
+            Clause = at && !HasQualifier ? Clause.Principal : Clause.None;
+            Principals = Clause == Clause.Principal ? filter : PrincipalFilter.None;
+        }
+
+        private void SetColumns(Source table, bool at)
+        {
+            at = at && table != null && !HasQualifier;
+            Clause = at ? Clause.TableColumns : Clause.None;
+            if (at) Target = table;
+        }
+
+        /// <summary>GRANT, DENY, REVOKE: permission names, the securable after ON, principals after TO (FROM) and AS.</summary>
+        private void PermissionClause(string h, int innerOpen)
+        {
+            Clause = Clause.None;
+            int on = -1, to = -1, asAt = -1, with = -1;
+            for (int i = StatementStart + 1; i < Pos && i < T.Count; i = Skip(i))
+            {
+                var t = T[i];
+                if (t.Is("ON") && on < 0 && to < 0) on = i;
+                else if (to < 0 && (t.Is("TO") || (h == "REVOKE" && t.Is("FROM")))) to = i;
+                else if (to >= 0 && t.Is("AS")) asAt = i;
+                else if (to >= 0 && t.Is("WITH")) with = i;
+            }
+            if (asAt >= 0)
+            {
+                // AS grantor: a role the user acts through, fixed ones included.
+                SetPrincipals(NameAt(asAt + 1), PrincipalFilter.Owners | PrincipalFilter.FixedRoles);
+                return;
+            }
+            if (with >= 0) return;
+            if (to >= 0)
+            {
+                SetPrincipals(ListSlotAt(to + 1), PrincipalFilter.Grantees);
+                return;
+            }
+            if (on >= 0)
+            {
+                if (innerOpen > on)
+                {
+                    // GRANT SELECT ON t (|): a column of t.
+                    int nameStart = At(on + 1)?.Is("OBJECT") == true && At(on + 2)?.Text == "::" ? on + 3 : on + 1;
+                    if (NameEnd(nameStart) == innerOpen) SetColumns(ObjectSource(nameStart, innerOpen), ListSlotAt(innerOpen + 1));
+                    return;
+                }
+                SecurableAt(on + 1, PermissionTargets(on));
+                return;
+            }
+            if (innerOpen > StatementStart || HasQualifier) return;
+            var b = At(Pos - 1);
+            if (b != null && (Pos == StatementStart + 1 || b.Kind == TokKind.Comma || (h == "REVOKE" && b.Is("FOR"))))
+                Clause = Clause.Permission;
+        }
+
+        /// <summary>Which objects the permissions before ON apply to: EXECUTE to procedures and functions, SELECT and DML to rowsets.</summary>
+        private ObjectFilter PermissionTargets(int on)
+        {
+            bool exec = false, rows = false, other = false;
+            for (int i = StatementStart + 1; i < on && i < T.Count; i = Skip(i))
+            {
+                var t = T[i];
+                if (t.Kind != TokKind.Word) continue;
+                switch (t.Upper)
+                {
+                    case "GRANT":
+                    case "OPTION":
+                    case "FOR":
+                        break;
+                    case "EXEC":
+                    case "EXECUTE":
+                        exec = true;
+                        break;
+                    case "SELECT":
+                    case "INSERT":
+                    case "UPDATE":
+                    case "DELETE":
+                        rows = true;
+                        break;
+                    default:
+                        other = true;
+                        break;
+                }
+            }
+            if (other || exec == rows) return AnyObject;
+            return exec ? ObjectFilter.Procedures | ObjectFilter.ScalarFunctions | ObjectFilter.Synonyms : ObjectFilter.Rowsets;
+        }
+
+        /// <summary>
+        /// "[class::]name" from token n (GRANT ... ON, ALTER AUTHORIZATION ON, ALTER SCHEMA ... TRANSFER): objects
+        /// for no class or OBJECT::, else schemas, databases, table types or principals.
+        /// </summary>
+        private void SecurableAt(int n, ObjectFilter objects)
+        {
+            Clause = Clause.None;
+            string cls = null;
+            int nameStart = n;
+            for (int i = n; i < Pos && i < T.Count && i <= n + 3; i++)
+            {
+                if (T[i].Kind != TokKind.Op || T[i].Text != "::") continue;
+                cls = string.Join(" ", T.Skip(n).Take(i - n).Select(t => t.Upper ?? ""));
+                nameStart = i + 1;
+                break;
+            }
+            if (!NameAt(nameStart)) return;
+            switch (cls)
+            {
+                case null:
+                case "OBJECT":
+                    SetObjects(true, objects, currentDatabaseOnly: true);
+                    return;
+                case "SCHEMA":
+                    if (!HasQualifier) Clause = Clause.SchemaName;
+                    return;
+                case "DATABASE":
+                    if (!HasQualifier) Clause = Clause.Database;
+                    return;
+                case "TYPE":
+                    SetObjects(true, ObjectFilter.TableTypes, currentDatabaseOnly: true);
+                    return;
+                case "USER":
+                    SetPrincipals(true, PrincipalFilter.Users);
+                    return;
+                case "ROLE":
+                    SetPrincipals(true, PrincipalFilter.Roles | PrincipalFilter.FixedRoles);
+                    return;
+                case "APPLICATION ROLE":
+                    SetPrincipals(true, PrincipalFilter.ApplicationRoles);
+                    return;
+            }
+        }
+
+        /// <summary>
+        /// DDL and maintenance statements that name existing objects, columns, schemas, principals or databases.
+        /// True when the statement is one of them: Clause is set (None where nothing is listed).
+        /// </summary>
+        private bool DdlClause(string h, int innerOpen)
+        {
+            int k = StatementStart + 1;
+            var second = At(k);
+            if (second == null || second.Kind != TokKind.Word || Pos <= k) return false;
+            switch (h)
+            {
+                case "ALTER":
+                    return AlterClause(k, innerOpen);
+                case "DROP":
+                    return DropClause(k);
+                case "CREATE":
+                    return CreateClause(k, innerOpen);
+                case "UPDATE":
+                    if (!second.Is("STATISTICS")) return false;
+                    SetObjects(NameAt(k + 1), TablesAndViews);
+                    return true;
+                case "ENABLE":
+                case "DISABLE":
+                    if (!second.Is("TRIGGER")) return false;
+                    TriggerOn(k + 1);
+                    return true;
+                case "BACKUP":
+                case "RESTORE":
+                    Clause = (second.Is("DATABASE") || second.Is("LOG")) && NameAt(k + 1) && !HasQualifier ? Clause.Database : Clause.None;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>"name[, name] ON table" after ENABLE / DISABLE TRIGGER: triggers, then the table.</summary>
+        private void TriggerOn(int n)
+        {
+            int on = FindTop("ON", n, Pos);
+            if (on >= 0) SetObjects(NameAt(on + 1), TablesAndViews, currentDatabaseOnly: true);
+            else SetObjects(ListSlotAt(n), ObjectFilter.Triggers, currentDatabaseOnly: true);
+        }
+
+        private bool AlterClause(int k, int innerOpen)
+        {
+            switch (T[k].Upper)
+            {
+                case "TABLE":
+                    return AlterTableClause(k + 1, innerOpen);
+                case "INDEX":
+                {
+                    int on = FindTop("ON", k + 1, Pos);
+                    SetObjects(on >= 0 && NameAt(on + 1), TablesAndViews);
+                    return true;
+                }
+                case "TRIGGER":
+                {
+                    int on = FindTop("ON", k + 1, Pos);
+                    if (on < 0) return false;
+                    SetObjects(NameAt(on + 1), TablesAndViews, currentDatabaseOnly: true);
+                    return true;
+                }
+                case "SCHEMA":
+                {
+                    int transfer = FindTop("TRANSFER", k + 1, Pos);
+                    if (transfer >= 0) SecurableAt(transfer + 1, AnyObject);
+                    else Clause = NameAt(k + 1) && !HasQualifier ? Clause.SchemaName : Clause.None;
+                    return true;
+                }
+                case "ROLE":
+                {
+                    if (NameAt(k + 1))
+                    {
+                        SetPrincipals(true, PrincipalFilter.Roles | PrincipalFilter.FixedRoles);
+                        return true;
+                    }
+                    int member = FindTop("MEMBER", k + 1, Pos);
+                    SetPrincipals(member >= 0 && NameAt(member + 1), PrincipalFilter.Users | PrincipalFilter.Roles);
+                    return true;
+                }
+                case "USER":
+                    if (NameAt(k + 1)) SetPrincipals(true, PrincipalFilter.Users);
+                    else DefaultSchema();
+                    return true;
+                case "AUTHORIZATION":
+                {
+                    int to = FindTop("TO", k + 1, Pos);
+                    int on = FindTop("ON", k + 1, Pos);
+                    if (to >= 0) SetPrincipals(NameAt(to + 1), PrincipalFilter.Owners);
+                    else if (on >= 0) SecurableAt(on + 1, AnyObject);
+                    else Clause = Clause.None;
+                    return true;
+                }
+                case "DATABASE":
+                    Clause = NameAt(k + 1) && !HasQualifier ? Clause.Database : Clause.None;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// ALTER TABLE t ...: the actions that name t's columns (DROP COLUMN, ALTER COLUMN, key column lists, DEFAULT
+        /// ... FOR), other tables (REFERENCES, SWITCH TO) or triggers. False on the table name itself.
+        /// </summary>
+        private bool AlterTableClause(int n, int innerOpen)
+        {
+            int end = NameEnd(n);
+            if (end == n || NameAt(n) || Pos < end) return false;
+            Clause = Clause.None;
+            if (innerOpen >= end)
+            {
+                if (ReferencedColumns(innerOpen)) return true;
+                var b = At(innerOpen - 1);
+                if (b != null && (b.Is("KEY") || b.Is("UNIQUE") || b.Is("CLUSTERED") || b.Is("NONCLUSTERED")))
+                    SetColumns(ObjectSource(n, end), ListSlotAt(innerOpen + 1));
+                return true;
+            }
+            if (ReferencedTable()) return true;
+            int column = FindLastTop("COLUMN", end, Pos);
+            if (column >= 0 && (At(column - 1)?.Is("DROP") == true || At(column - 1)?.Is("ALTER") == true))
+            {
+                // DROP COLUMN [IF EXISTS] a, b / ALTER COLUMN a
+                int s = column + 1;
+                if (At(s)?.Is("IF") == true && At(s + 1)?.Is("EXISTS") == true) s += 2;
+                bool at = T[column - 1].Is("DROP") ? ListSlotAt(s) : NameAt(s);
+                if (at)
+                {
+                    SetColumns(ObjectSource(n, end), true);
+                    return true;
+                }
+            }
+            int trigger = FindLastTop("TRIGGER", end, Pos);
+            if (trigger >= 0 && (At(trigger - 1)?.Is("ENABLE") == true || At(trigger - 1)?.Is("DISABLE") == true))
+            {
+                SetObjects(ListSlotAt(trigger + 1), ObjectFilter.Triggers, bareNames: true);
+                return true;
+            }
+            int to = FindLastTop("TO", end, Pos);
+            if (to >= 0 && FindTop("SWITCH", end, to) >= 0)
+            {
+                SetObjects(NameAt(to + 1), ObjectFilter.Tables, currentDatabaseOnly: true);
+                return true;
+            }
+            // ADD DEFAULT x FOR column
+            if (BeforeName?.Is("FOR") == true) SetColumns(ObjectSource(n, end), true);
+            return true;
+        }
+
+        /// <summary>"REFERENCES |": a table.</summary>
+        private bool ReferencedTable()
+        {
+            if (BeforeName?.Is("REFERENCES") != true) return false;
+            // A foreign key cannot point into another database.
+            SetObjects(true, ObjectFilter.Tables, currentDatabaseOnly: true);
+            return true;
+        }
+
+        /// <summary>"REFERENCES t (|": a column of t.</summary>
+        private bool ReferencedColumns(int open)
+        {
+            int j = open - 1;
+            while (j >= 2 && T[j].IsName && T[j - 1].Kind == TokKind.Dot) j -= 2;
+            if (j < 1 || !T[j].IsName || !T[j - 1].Is("REFERENCES")) return false;
+            SetColumns(ObjectSource(j, open), ListSlotAt(open + 1));
+            return true;
+        }
+
+        /// <summary>"DEFAULT_SCHEMA = |" (CREATE USER, ALTER USER).</summary>
+        private void DefaultSchema()
+        {
+            var b = BeforeName;
+            Clause = !HasQualifier && b?.Kind == TokKind.Equals && At(T.IndexOf(b) - 1)?.Is("DEFAULT_SCHEMA") == true ? Clause.SchemaName : Clause.None;
+        }
+
+        private bool DropClause(int k)
+        {
+            int n = k + 1;
+            if (At(n)?.Is("IF") == true && At(n + 1)?.Is("EXISTS") == true) n += 2;
+            switch (T[k].Upper)
+            {
+                case "INDEX":
+                {
+                    int on = FindTop("ON", n, Pos);
+                    SetObjects(on >= 0 && NameAt(on + 1), TablesAndViews);
+                    return true;
+                }
+                case "SCHEMA":
+                    Clause = NameAt(n) && !HasQualifier ? Clause.SchemaName : Clause.None;
+                    return true;
+                case "USER":
+                    SetPrincipals(NameAt(n), PrincipalFilter.Users);
+                    return true;
+                case "ROLE":
+                    SetPrincipals(NameAt(n), PrincipalFilter.Roles);
+                    return true;
+                case "DATABASE":
+                    Clause = ListSlotAt(n) && !HasQualifier ? Clause.Database : Clause.None;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private bool CreateClause(int k, int innerOpen)
+        {
+            int i = k;
+            if (At(i)?.Is("OR") == true && At(i + 1)?.Is("ALTER") == true) i += 2;
+            int j = i;
+            while (At(j)?.IsAny(IndexWords) == true) j++;
+            if (Pos > j && (At(j)?.Is("INDEX") == true || (j == i && At(j)?.Is("STATISTICS") == true)))
+            {
+                IndexClause(j + 1, innerOpen);
+                return true;
+            }
+            switch (At(i)?.Upper)
+            {
+                case "TRIGGER":
+                {
+                    int on = FindTop("ON", i + 1, Pos);
+                    if (on < 0) return false;
+                    SetObjects(NameAt(on + 1), TablesAndViews, currentDatabaseOnly: true);
+                    return true;
+                }
+                case "SYNONYM":
+                {
+                    int f = FindTop("FOR", i + 1, Pos);
+                    if (f < 0) return false;
+                    SetObjects(NameAt(f + 1), AnyObject & ~ObjectFilter.Synonyms);
+                    return true;
+                }
+                case "SCHEMA":
+                {
+                    int a = FindTop("AUTHORIZATION", i + 1, Pos);
+                    if (a < 0) return false;
+                    SetPrincipals(NameAt(a + 1), PrincipalFilter.Owners);
+                    return true;
+                }
+                case "USER":
+                    DefaultSchema();
+                    return true;
+                case "TABLE":
+                    if (innerOpen >= 0 && ReferencedColumns(innerOpen)) return true;
+                    return ReferencedTable();
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>CREATE INDEX / STATISTICS name ON t (columns) INCLUDE (columns) WHERE ...</summary>
+        private void IndexClause(int n, int innerOpen)
+        {
+            Clause = Clause.None;
+            int on = FindTop("ON", n, Pos);
+            if (on < 0) return;
+            if (NameAt(on + 1))
+            {
+                SetObjects(true, TablesAndViews);
+                return;
+            }
+            int end = NameEnd(on + 1);
+            if (end == on + 1 || Pos < end) return;
+            if (innerOpen >= end)
+            {
+                if (innerOpen == end || At(innerOpen - 1)?.Is("INCLUDE") == true)
+                    SetColumns(ObjectSource(on + 1, end), ListSlotAt(innerOpen + 1));
+                return;
+            }
+            // A filtered index: WHERE column ... AND column ...
+            var b = BeforeName;
+            if (FindTop("WHERE", end, Pos) >= 0 && b != null && (b.Is("WHERE") || b.Is("AND") || b.Is("OR")))
+                SetColumns(ObjectSource(on + 1, end), true);
+        }
+
+        /// <summary>
+        /// The table behind "inserted" and "deleted": the DML target when the caret is in its OUTPUT clause, else
+        /// the table of the trigger this batch creates or alters. Null when neither is known.
+        /// </summary>
+        public Source PseudoTable()
+        {
+            if (Target != null && FindLastTop("OUTPUT", StatementStart, Pos) >= 0)
+            {
+                ResolveColumns(new List<Source> { Target });
+                if (Target.Columns.Count > 0) return Target;
+            }
+            return TriggerTable();
+        }
+
+        private Source TriggerTable()
+        {
+            for (int i = 1; i + 1 < T.Count && i < StatementStart; i++)
+            {
+                if (!T[i].Is("TRIGGER") || !(T[i - 1].Is("CREATE") || T[i - 1].Is("ALTER"))) continue;
+                int on = NameEnd(i + 1);
+                if (At(on)?.Is("ON") != true) return null;
+                return ObjectSource(on + 1, NameEnd(on + 1));
+            }
+            return null;
+        }
+
+        private static bool IsPseudoTable(string name) =>
+            string.Equals(name, "inserted", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "deleted", StringComparison.OrdinalIgnoreCase);
+
+        // ---------------------------------------------------------------- names inside string literals
+
+        /// <summary>
+        /// The caret is inside a string literal: list names when it is an argument that names an object or
+        /// principal (OBJECT_ID('...'), COL_LENGTH('t', '...'), exec sp_help '...', DBCC CHECKIDENT ('...'),
+        /// EXECUTE AS USER = '...', sp_addrolemember); otherwise nothing, as in any other string.
+        /// </summary>
+        private void StringClause()
+        {
+            InString = true;
+            Clause = Clause.None;
+            Filter = ObjectFilter.None;
+            Principals = PrincipalFilter.None;
+            QuoteNames = false;
+            BareNames = false;
+            CurrentDatabaseOnly = false;
+            Target = null;
+            int s = StringIndex;
+            if (s < StatementStart || !StringName(T[s]))
+            {
+                Suppressed = true;
+                return;
+            }
+
+            // An argument in parentheses: OBJECT_ID('...'), DBCC CHECKIDENT ('...').
+            int open = -1;
+            for (int i = StatementStart; i < s; i++)
+                if (T[i].Kind == TokKind.LParen && (T[i].Match < 0 || T[i].Match > s)) open = i;
+            if (open > 0 && T[open - 1].Kind == TokKind.Word)
+            {
+                string fn = T[open - 1].Upper;
+                int arg = ArgumentIndex(open + 1, s);
+                if (ObjectNameFunctions.TryGetValue(fn, out var f) && (!DbccCommands.Contains(fn) || At(open - 2)?.Is("DBCC") == true))
+                {
+                    if (arg == 0) SetObjects(true, f, currentDatabaseOnly: DbccCommands.Contains(fn));
+                    else if (arg == 1 && fn == "COL_LENGTH") SetColumns(StringSource(open + 1), !HasQualifier);
+                }
+            }
+            else if (Head == "EXEC" || Head == "EXECUTE")
+            {
+                var b = At(s - 1);
+                if (b?.Kind == TokKind.Equals && At(s - 2)?.Is("USER") == true && At(s - 3)?.Is("AS") == true)
+                {
+                    // EXECUTE AS USER = '...'
+                    SetPrincipals(true, PrincipalFilter.Users);
+                }
+                else if (ExecName != null)
+                {
+                    int nameEnd = StatementStart + 1;
+                    while (nameEnd < s && !(T[nameEnd].IsName && string.Equals(T[nameEnd].Name, ExecName, StringComparison.OrdinalIgnoreCase))) nameEnd++;
+                    int arg = ArgumentIndex(nameEnd + 1, s);
+                    string named = b?.Kind == TokKind.Equals && At(s - 2)?.Kind == TokKind.Variable ? At(s - 2).Name : null;
+                    if (named != null) arg = named.Equals("@objname", StringComparison.OrdinalIgnoreCase) || named.Equals("@rolename", StringComparison.OrdinalIgnoreCase) ? 0
+                        : named.Equals("@membername", StringComparison.OrdinalIgnoreCase) ? 1 : -1;
+                    if (ExecName.Equals("sp_addrolemember", StringComparison.OrdinalIgnoreCase) || ExecName.Equals("sp_droprolemember", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (arg == 0) SetPrincipals(true, PrincipalFilter.Roles | PrincipalFilter.FixedRoles);
+                        else if (arg == 1) SetPrincipals(true, PrincipalFilter.Users | PrincipalFilter.Roles);
+                    }
+                    else if (arg == 0 && ObjectNameProcs.TryGetValue(ExecName, out var f))
+                    {
+                        // sp_rename 'Sales.Customer.|': the columns of the table named so far.
+                        var table = ExecName.Equals("sp_rename", StringComparison.OrdinalIgnoreCase) && HasQualifier ? QualifierTable() : null;
+                        if (table != null)
+                        {
+                            Clause = Clause.TableColumns;
+                            Target = table;
+                        }
+                        else SetObjects(true, f, currentDatabaseOnly: true);
+                    }
+                }
+            }
+            if (Clause == Clause.None) Suppressed = true;
+        }
+
+        /// <summary>Which argument (0-based) token s is, counting top-level commas from start.</summary>
+        private int ArgumentIndex(int start, int s)
+        {
+            int arg = 0;
+            for (int i = start; i < s && i < T.Count; i = Skip(i))
+                if (T[i].Kind == TokKind.Comma) arg++;
+            return arg;
+        }
+
+        /// <summary>The table named by the string literal at token i ("COL_LENGTH('Sales.Customer', ...").</summary>
+        private Source StringSource(int i)
+        {
+            var t = At(i);
+            if (t == null || t.Kind != TokKind.String) return null;
+            int open = t.Text.StartsWith("N", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+            if (t.Text.Length < open + 1) return null;
+            var parts = SplitName(t.Text.Substring(open, t.Text.Length - open - 1).Replace("''", "'"));
+            return parts.Count == 0 || parts.Count > 3 ? null : NamedSource(parts, i, i);
+        }
+
+        /// <summary>"schema.table." or "table." typed so far in a string, when it names a table or view.</summary>
+        private Source QualifierTable()
+        {
+            if (Qualifier.Count > 2) return null;
+            var src = NamedSource(new List<string>(Qualifier), StringIndex, StringIndex);
+            return src?.Object != null && src.Object.IsRowset ? src : null;
+        }
+
+        /// <summary>
+        /// The name typed in the string before the caret: its qualifier parts, prefix and replace span (to the end
+        /// of the part the caret is in). False when the text is not a plain name.
+        /// </summary>
+        private bool StringName(Tok str)
+        {
+            int open = str.Text.StartsWith("N", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+            int contentStart = str.Start + open;
+            if (Caret < contentStart) return false;
+            string typed = Text.Substring(contentStart, Caret - contentStart);
+            Qualifier.Clear();
+            int partStart = 0;
+            bool bracket = false;
+            for (int i = 0; i < typed.Length; i++)
+            {
+                char ch = typed[i];
+                if (bracket)
+                {
+                    if (ch == ']')
+                    {
+                        if (i + 1 < typed.Length && typed[i + 1] == ']') i++;
+                        else bracket = false;
+                    }
+                    continue;
+                }
+                if (ch == '[') bracket = true;
+                else if (ch == '.')
+                {
+                    Qualifier.Add(Identifiers.Unquote(typed.Substring(partStart, i - partStart).Trim()));
+                    partStart = i + 1;
+                }
+                else if (ch == '\'' || ch == '\r' || ch == '\n') return false;
+            }
+            if (Qualifier.Count > 3) return false;
+            QualifierStart = -1;
+            Prefix = typed.Substring(partStart).TrimStart('[');
+            ReplaceStart = contentStart + partStart;
+            int end = Caret;
+            while (end < str.End && end < Text.Length)
+            {
+                char ch = Text[end];
+                if (ch == '.' || ch == '\'' || ch == ',' || ch == ')' || char.IsWhiteSpace(ch)) break;
+                end++;
+            }
+            ReplaceLength = end - ReplaceStart;
             return true;
         }
 

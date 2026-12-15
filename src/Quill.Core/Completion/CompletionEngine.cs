@@ -30,6 +30,8 @@ namespace Quill.Core.Completion
         TempTable,
         Join,
         Snippet,
+        /// <summary>A database user or role (GRANT ... TO, ALTER ROLE ... ADD MEMBER).</summary>
+        Principal,
     }
 
     public sealed class CompletionItem
@@ -82,7 +84,6 @@ namespace Quill.Core.Completion
         public bool IsEmpty => Items.Count == 0;
     }
 
-    /// <summary>A replacement in the document, with where the caret goes afterwards.</summary>
     /// <summary>What Tab expands at the caret (see CompletionEngine.ExpansionAt).</summary>
     public enum ExpansionKind
     {
@@ -91,8 +92,11 @@ namespace Quill.Core.Completion
         Columns,
         /// <summary>"alter view name": the object's definition.</summary>
         Definition,
+        /// <summary>"exec proc": the procedure's parameters, with their defaults.</summary>
+        Parameters,
     }
 
+    /// <summary>A replacement in the document, with where the caret goes afterwards.</summary>
     public sealed class ExpansionEdit
     {
         public int Start { get; set; }
@@ -100,6 +104,8 @@ namespace Quill.Core.Completion
         public string NewText { get; set; } = "";
         /// <summary>Caret offset in the document after the edit.</summary>
         public int Caret { get; set; }
+        /// <summary>What was expanded.</summary>
+        public ExpansionKind Kind { get; set; }
         public override string ToString() => $"[{Start}+{Length}] {NewText}";
     }
 
@@ -161,6 +167,16 @@ namespace Quill.Core.Completion
             "cross apply", "outer apply", "on", "where", "group by", "order by", "having", "with (nolock)", "union",
             "union all", "except", "intersect", "option", "pivot", "unpivot", "set", "output", "using", "when matched then",
             "when not matched then",
+        };
+
+        /// <summary>After GRANT, DENY or REVOKE: object permissions first, then the common database ones.</summary>
+        private static readonly string[] PermissionKeywords =
+        {
+            "select", "insert", "update", "delete", "execute", "references", "alter", "control", "view definition",
+            "take ownership", "view change tracking", "connect", "showplan", "impersonate", "view database state",
+            "create table", "create view", "create procedure", "create function", "create schema", "create type",
+            "create synonym", "create role", "alter any schema", "alter any user", "alter any role", "backup database",
+            "backup log", "unmask",
         };
 
         /// <summary>Functions with no parentheses.</summary>
@@ -300,6 +316,21 @@ namespace Quill.Core.Completion
                     case Clause.Database:
                         if (!_c.HasQualifier) AddDatabases(0);
                         return;
+                    case Clause.ObjectName:
+                        AddObjects(_c.Filter, 0, alias: false, includeSchemas: !_c.QuoteNames && !_c.BareNames, includeDatabases: !_c.QuoteNames && !_c.CurrentDatabaseOnly);
+                        return;
+                    case Clause.SchemaName:
+                        if (!_c.HasQualifier) AddSchemas(Db, 0);
+                        return;
+                    case Clause.Principal:
+                        AddPrincipals(_c.Principals, 0);
+                        return;
+                    case Clause.TableColumns:
+                        AddTableColumns();
+                        return;
+                    case Clause.Permission:
+                        AddKeywords(PermissionKeywords, 0);
+                        return;
                     case Clause.None:
                         // After BEGIN + new line, ELSE, BEGIN TRY, "declare @x int" + new line, ...
                         if (SnippetCompletion.StatementCanStart(_c)) AddKeywords(StatementKeywords, 0);
@@ -434,14 +465,17 @@ namespace Quill.Core.Completion
                 }
             }
 
-            /// <summary>Tables, views, procedures... for the filter, qualified as the settings say.</summary>
-            private void AddObjects(ObjectFilter filter, int group, bool alias, bool expandsDefinition = false)
+            /// <summary>
+            /// Tables, views, procedures... for the filter, qualified as the settings say. Inside a string literal the
+            /// names keep their quotes doubled; with QuoteNames each one goes in as a string ("exec sp_help |").
+            /// </summary>
+            private void AddObjects(ObjectFilter filter, int group, bool alias, bool expandsDefinition = false, bool includeSchemas = true, bool includeDatabases = true)
             {
                 if (!ResolveObjectQualifier(out var db, out var schema, out bool databaseOnly)) return;
                 if (databaseOnly)
                 {
                     // "OtherDb." lists its schemas; "OtherDb.." would have two parts.
-                    AddSchemas(db, group);
+                    if (includeDatabases) AddSchemas(db, group);
                     return;
                 }
                 if (db == null) return;
@@ -451,11 +485,12 @@ namespace Quill.Core.Completion
                 {
                     if (!Accepts(filter, o.Kind)) continue;
                     if (schema != null && !string.Equals(o.Schema, schema, StringComparison.OrdinalIgnoreCase)) continue;
-                    bool showSchema = !qualified && (S.IncludeDefaultSchema || !string.Equals(o.Schema, db.DefaultSchema, StringComparison.OrdinalIgnoreCase) || db.IsAmbiguous(o.Name));
+                    bool showSchema = !qualified && !_c.BareNames && (S.IncludeDefaultSchema || !string.Equals(o.Schema, db.DefaultSchema, StringComparison.OrdinalIgnoreCase) || db.IsAmbiguous(o.Name));
                     string name = _e.Id(o.Name);
                     string insert = showSchema ? _e.Id(o.Schema) + "." + name : name;
                     int? caretAt = null;
-                    bool rowsetPosition = (filter & ObjectFilter.Tables) != 0 || filter == ObjectFilter.TableFunctions;
+                    // Only where rows are read: "grant select on tvf" names the function without calling it.
+                    bool rowsetPosition = _c.Clause != Clause.ObjectName && ((filter & ObjectFilter.Tables) != 0 || filter == ObjectFilter.TableFunctions);
                     if (o.Kind == DbObjectKind.TableFunction && S.AddParenthesesToFunctions && rowsetPosition)
                     {
                         if (o.Parameters.Count > 0) caretAt = insert.Length + 1;
@@ -463,6 +498,8 @@ namespace Quill.Core.Completion
                     }
                     if (alias && S.Aliases.GenerateOnCommit && o.Kind != DbObjectKind.Procedure && o.Kind != DbObjectKind.ScalarFunction)
                         insert += AliasSuffix(o.Name, taken, o.Schema);
+                    if (_c.InString) insert = insert.Replace("'", "''");
+                    else if (_c.QuoteNames) insert = "'" + insert.Replace("'", "''") + "'";
                     _items.Add(new CompletionItem
                     {
                         Label = showSchema && !string.Equals(o.Schema, db.DefaultSchema, StringComparison.OrdinalIgnoreCase) ? o.Schema + "." + o.Name : o.Name,
@@ -478,8 +515,8 @@ namespace Quill.Core.Completion
                 }
                 if (!qualified)
                 {
-                    AddSchemas(db, group + 2);
-                    AddDatabases(group + 3);
+                    if (includeSchemas) AddSchemas(db, group + 2);
+                    if (includeDatabases) AddDatabases(group + 3);
                 }
                 else if (_c.Qualifier.Count == 1 && databaseOnly == false && schema != null)
                 {
@@ -892,6 +929,11 @@ namespace Quill.Core.Completion
                     src = sources.FirstOrDefault(s => s.Alias == null && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)
                         && (schema == null || string.Equals(s.Object?.Schema ?? s.Schema, schema, StringComparison.OrdinalIgnoreCase)));
                 }
+                if (src == null && q.Count == 1 && (string.Equals(q[0], "inserted", StringComparison.OrdinalIgnoreCase) || string.Equals(q[0], "deleted", StringComparison.OrdinalIgnoreCase)))
+                {
+                    // OUTPUT inserted.|, or inserted.| in a trigger body.
+                    src = _c.PseudoTable();
+                }
                 if (src == null && q.Count == 1)
                 {
                     // A table that is not in FROM yet: list its columns anyway (typing the select list first).
@@ -1005,6 +1047,67 @@ namespace Quill.Core.Completion
                 }
             }
 
+            // ------------------------------------------------------------ DDL and permissions
+
+            /// <summary>The columns of one table (CREATE INDEX ... ON t (|), ALTER TABLE t DROP COLUMN |, REFERENCES t (|)).</summary>
+            private void AddTableColumns()
+            {
+                var target = _c.Target;
+                // In a string the qualifier is the table itself (sp_rename 'Sales.Customer.|').
+                if (target == null || (_c.HasQualifier && !_c.InString)) return;
+                foreach (var col in target.Columns)
+                {
+                    _items.Add(new CompletionItem
+                    {
+                        Label = col.Name,
+                        // A string argument (COL_LENGTH, sp_rename) takes the bare name.
+                        InsertText = _c.InString ? col.Name.Replace("'", "''") : _e.Id(col.Name),
+                        Kind = CompletionKind.Column,
+                        Group = 0,
+                        Description = col.Name + " " + (col.DataType ?? "") + (col.IsPrimaryKey ? " (PK)" : "") + "\n" + DescribeSource(target),
+                    });
+                }
+            }
+
+            /// <summary>Users and roles of the current database that fit the filter; fixed roles and public after the rest.</summary>
+            private void AddPrincipals(PrincipalFilter filter, int group)
+            {
+                var db = Db;
+                if (db == null || _c.HasQualifier) return;
+                foreach (var p in db.Principals)
+                {
+                    bool isPublic = p.IsBuiltIn && string.Equals(p.Name, "public", StringComparison.OrdinalIgnoreCase);
+                    PrincipalFilter kind = isPublic ? PrincipalFilter.Public
+                        : p.IsBuiltIn ? PrincipalFilter.FixedRoles
+                        : p.Kind == DbPrincipalKind.Role ? PrincipalFilter.Roles
+                        : p.Kind == DbPrincipalKind.ApplicationRole ? PrincipalFilter.ApplicationRoles
+                        : PrincipalFilter.Users;
+                    if ((filter & kind) == 0) continue;
+                    // EXECUTE AS USER = '...' and sp_addrolemember take the name as it is, not as an identifier.
+                    string insert = _c.InString ? p.Name.Replace("'", "''") : isPublic ? _e.Kw("public") : _e.Id(p.Name);
+                    _items.Add(new CompletionItem
+                    {
+                        Label = p.Name,
+                        InsertText = insert,
+                        Kind = CompletionKind.Principal,
+                        Group = group + (p.IsBuiltIn ? 1 : 0),
+                        Description = p.Name + " (" + DescribePrincipal(p) + ")",
+                    });
+                }
+            }
+
+            private static string DescribePrincipal(DbPrincipal p)
+            {
+                if (p.IsBuiltIn) return string.Equals(p.Name, "public", StringComparison.OrdinalIgnoreCase) ? "role every user belongs to" : "fixed database role";
+                switch (p.Kind)
+                {
+                    case DbPrincipalKind.Group: return "group";
+                    case DbPrincipalKind.Role: return "database role";
+                    case DbPrincipalKind.ApplicationRole: return "application role";
+                    default: return "user";
+                }
+            }
+
             // ------------------------------------------------------------ EXEC
 
             private void AddExecParameters(int group)
@@ -1062,14 +1165,29 @@ namespace Quill.Core.Completion
         // ---------------------------------------------------------------- Tab expansions
 
         /// <summary>
-        /// Tab at the caret: "*" or "alias.*" in a select list becomes the column list, and
-        /// "alter procedure name" becomes the object's full definition. Null when neither applies.
+        /// Tab at the caret: "*" or "alias.*" in a select list becomes the column list, "alter procedure name"
+        /// becomes the object's full definition, and "exec proc" gets the procedure's parameters. Null when none
+        /// applies.
         /// </summary>
         public ExpansionEdit TryExpand(string text, int caret, ICompletionMetadata metadata)
         {
             var c = SqlContext.Analyze(text, caret, metadata, _version);
-            if (c.Suppressed) return null;
-            return ExpandStar(c) ?? ExpandDefinition(c, metadata);
+            if (c.Suppressed || c.InString) return null;
+            var edit = ExpandStar(c);
+            if (edit != null)
+            {
+                edit.Kind = ExpansionKind.Columns;
+                return edit;
+            }
+            edit = ExpandDefinition(c, metadata);
+            if (edit != null)
+            {
+                edit.Kind = ExpansionKind.Definition;
+                return edit;
+            }
+            edit = ExpandParameters(c, metadata);
+            if (edit != null) edit.Kind = ExpansionKind.Parameters;
+            return edit;
         }
 
         private ExpansionEdit ExpandStar(SqlContext c)
@@ -1260,12 +1378,114 @@ namespace Quill.Core.Completion
         public ExpansionKind ExpansionAt(string text, int caret, ICompletionMetadata metadata)
         {
             var c = SqlContext.Analyze(text, caret, metadata, _version);
-            if (c.Suppressed) return ExpansionKind.None;
+            if (c.Suppressed || c.InString) return ExpansionKind.None;
             if (ExpandStar(c) != null) return ExpansionKind.Columns;
-            if (metadata == null || !DefinitionTarget(c, out var parts, out _)) return ExpansionKind.None;
+            if (metadata == null) return ExpansionKind.None;
+            if (DefinitionTarget(c, out var parts, out _))
+            {
+                var o = c.ResolveObject(parts.Count >= 3 ? parts[0] : null, parts.Count >= 2 ? parts[parts.Count - 2] : null, parts[parts.Count - 1]);
+                return o != null && o.Kind != DbObjectKind.Table && o.Kind != DbObjectKind.TableType && o.Kind != DbObjectKind.Synonym
+                    ? ExpansionKind.Definition : ExpansionKind.None;
+            }
+            return ExecTarget(c, out var execParts) && ExecProcedure(c, execParts) != null ? ExpansionKind.Parameters : ExpansionKind.None;
+        }
+
+        // ---------------------------------------------------------------- EXEC parameters
+
+        /// <summary>
+        /// EXEC [@rc =] [db.][schema.]proc&lt;caret&gt; with nothing but whitespace after the name in the statement
+        /// (no parameters yet): the name's parts.
+        /// </summary>
+        private static bool ExecTarget(SqlContext c, out List<string> parts)
+        {
+            parts = null;
+            int last = c.WordIndex >= 0 ? c.WordIndex : c.Before;
+            if (last < 0 || !c.T[last].IsName || c.T[last].End != c.Caret) return false;
+            int k = last;
+            var names = new List<string> { c.T[k].Name };
+            while (k >= 2 && c.T[k - 1].Kind == TokKind.Dot && c.T[k - 2].IsName)
+            {
+                names.Insert(0, c.T[k - 2].Name);
+                k -= 2;
+            }
+            if (names.Count > 3 || k < 1) return false;
+            var b = c.T[k - 1];
+            if (b.Kind == TokKind.Equals && k >= 3 && c.T[k - 2].Kind == TokKind.Variable) b = c.T[k - 3];
+            if (!(b.Is("EXEC") || b.Is("EXECUTE"))) return false;
+            int next = last + 1;
+            if (next < c.T.Count && next < c.StatementEnd && c.T[next].Kind != TokKind.Semicolon) return false;
+            parts = names;
+            return true;
+        }
+
+        /// <summary>The procedure an EXEC names, when it has parameters to fill in.</summary>
+        private static DbObject ExecProcedure(SqlContext c, List<string> parts)
+        {
             var o = c.ResolveObject(parts.Count >= 3 ? parts[0] : null, parts.Count >= 2 ? parts[parts.Count - 2] : null, parts[parts.Count - 1]);
-            return o != null && o.Kind != DbObjectKind.Table && o.Kind != DbObjectKind.TableType && o.Kind != DbObjectKind.Synonym
-                ? ExpansionKind.Definition : ExpansionKind.None;
+            return o != null && o.Kind == DbObjectKind.Procedure && o.Parameters.Count > 0 ? o : null;
+        }
+
+        /// <summary>
+        /// "exec proc" + Tab: every parameter as "@p = value", the value being its default from the procedure's
+        /// definition, null when it has none, or DEFAULT when it has one that could not be read. OUTPUT parameters
+        /// get "@p = @p output" (a constant cannot take OUTPUT). The statement is then laid out by the profile.
+        /// </summary>
+        private ExpansionEdit ExpandParameters(SqlContext c, ICompletionMetadata md)
+        {
+            if (md == null || !ExecTarget(c, out var parts)) return null;
+            var proc = ExecProcedure(c, parts);
+            if (proc == null) return null;
+            string database = parts.Count >= 3 ? parts[0] : md.Current?.Name;
+            Dictionary<string, string> defaults;
+            try
+            {
+                defaults = ProcedureDefaults.Parse(md.GetDefinition(database, proc.Schema, proc.Name), _version);
+            }
+            catch (Exception)
+            {
+                defaults = null;
+            }
+            var items = new List<string>();
+            foreach (var p in proc.Parameters)
+            {
+                string value;
+                if (p.IsOutput) value = p.Name + " " + Kw("output");
+                else if (defaults != null && defaults.TryGetValue(p.Name, out var d)) value = d ?? Kw("null");
+                else value = p.HasDefault ? Kw("default") : Kw("null");
+                items.Add(p.Name + " = " + value);
+            }
+            string single = " " + string.Join(", ", items);
+            var plain = new ExpansionEdit { Start = c.Caret, Length = 0, NewText = single, Caret = c.Caret + single.Length };
+            return FormatExpanded(c.Text, plain) ?? StackParameters(c, items);
+        }
+
+        /// <summary>
+        /// Lays the parameters out as the formatter does an EXEC when the statement cannot be formatted: one per
+        /// line under the name, indented, with the profile's comma style.
+        /// </summary>
+        private ExpansionEdit StackParameters(SqlContext c, List<string> items)
+        {
+            string eol = DocEol(c.Text);
+            var textOptions = _profile.Text ?? new TextOptions();
+            var exec = _profile.Execute ?? new ExecuteOptions();
+            var lists = _profile.Lists ?? new ListOptions();
+            string newText;
+            if (exec.Stack == StackMode.None || exec.Stack == StackMode.SingleLine)
+            {
+                newText = " " + string.Join(", ", items);
+            }
+            else
+            {
+                string unit = exec.IndentParameters?.Enabled == false ? ""
+                    : textOptions.UseTabs ? "\t"
+                    : new string(' ', Math.Max(1, exec.IndentParameters?.Size > 0 ? exec.IndentParameters.Size : textOptions.IndentSize));
+                string indent = LineIndent(c.Text, c.Caret) + unit;
+                string separator = lists.CommaBeforeItem
+                    ? eol + indent + "," + (lists.NoSpaceAfterLeadingComma ? "" : " ")
+                    : "," + eol + indent;
+                newText = (exec.BreakBeforeParameters ? eol + indent : " ") + string.Join(separator, items);
+            }
+            return new ExpansionEdit { Start = c.Caret, Length = 0, NewText = newText, Caret = c.Caret + newText.Length };
         }
 
         /// <summary>

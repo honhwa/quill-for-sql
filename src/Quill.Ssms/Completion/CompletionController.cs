@@ -29,7 +29,7 @@ namespace Quill.Ssms.CodeCompletion
         private static readonly string[] ListAfterKeywords =
         {
             "FROM", "JOIN", "APPLY", "ON", "EXEC", "EXECUTE", "UPDATE", "INTO", "PROC", "PROCEDURE", "FUNCTION", "VIEW",
-            "TRIGGER", "USE",
+            "TRIGGER", "USE", "TABLE", "TO", "MEMBER", "TRANSFER", "AUTHORIZATION", "DATABASE", "REFERENCES",
         };
 
         private readonly IWpfTextView _view;
@@ -246,7 +246,7 @@ namespace Quill.Ssms.CodeCompletion
         }
 
         /// <summary>Clauses worth opening the list for right after "keyword + space" (not "set nocount on ").</summary>
-        private static readonly string[] KeywordTriggerClauses = { "TableName", "JoinCondition", "ExecTarget", "AlterTarget", "Database" };
+        private static readonly string[] KeywordTriggerClauses = { "TableName", "JoinCondition", "ExecTarget", "AlterTarget", "Database", "ObjectName", "SchemaName", "Principal" };
 
         private void Show(bool explicitRequest, bool afterKeyword = false)
         {
@@ -377,7 +377,7 @@ namespace Quill.Ssms.CodeCompletion
             if (caret > 0 && now[caret - 1] == ' ' && KeywordBefore(now, caret - 1)) Schedule(Trigger.Keyword, caret);
         }
 
-        /// <summary>For the "Press Tab to expand columns" hint: would Tab expand the "*" before the caret?</summary>
+        /// <summary>For the "Press Tab to ..." hint: what would Tab expand at the caret ("*", an ALTER target, an EXEC procedure)?</summary>
         private ExpansionKind CanExpandStar(string text, int caret)
         {
             if (!Enabled) return ExpansionKind.None;

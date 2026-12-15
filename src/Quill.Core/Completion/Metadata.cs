@@ -66,6 +66,27 @@ namespace Quill.Core.Completion
         public override string ToString() => $"{Kind} {FullName}";
     }
 
+    public enum DbPrincipalKind
+    {
+        /// <summary>A database user: SQL, Windows, Microsoft Entra, or mapped to a certificate or key.</summary>
+        User,
+        /// <summary>A Windows or Microsoft Entra group.</summary>
+        Group,
+        /// <summary>A database role, including public and the fixed db_* roles.</summary>
+        Role,
+        ApplicationRole,
+    }
+
+    /// <summary>A database principal that permissions and memberships name (sys.database_principals).</summary>
+    public sealed class DbPrincipal
+    {
+        public string Name { get; set; } = "";
+        public DbPrincipalKind Kind { get; set; }
+        /// <summary>A built-in role: public and the fixed db_* roles.</summary>
+        public bool IsBuiltIn { get; set; }
+        public override string ToString() => Kind + " " + Name;
+    }
+
     public sealed class DbForeignKey
     {
         public string Name { get; set; } = "";
@@ -89,6 +110,8 @@ namespace Quill.Core.Completion
         public List<string> Schemas { get; set; } = new List<string>();
         public List<DbObject> Objects { get; set; } = new List<DbObject>();
         public List<DbForeignKey> ForeignKeys { get; set; } = new List<DbForeignKey>();
+        /// <summary>Users and roles for GRANT ... TO, ALTER ROLE ... ADD MEMBER and the like (not sys, INFORMATION_SCHEMA or guest).</summary>
+        public List<DbPrincipal> Principals { get; set; } = new List<DbPrincipal>();
         public DateTime LoadedUtc { get; set; } = DateTime.UtcNow;
 
         /// <summary>Call after filling the lists (the loader and tests do).</summary>

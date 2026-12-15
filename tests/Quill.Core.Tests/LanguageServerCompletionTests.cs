@@ -30,6 +30,9 @@ namespace Quill.Core.Tests
         private const string ProcDefinition =
             "CREATE PROCEDURE dbo.uspGetCustomer\r\n    @CustomerID int\r\nAS\r\n    SELECT CustomerID FROM Sales.Customer WHERE CustomerID = @CustomerID;\r\n";
 
+        private const string FindOrdersDefinition =
+            "CREATE PROCEDURE dbo.uspFindOrders @CustomerID int, @Top int = 10\r\nAS\r\n    SELECT TOP (@Top) SalesOrderID FROM Sales.SalesOrderHeader WHERE CustomerID = @CustomerID;\r\n";
+
         private readonly string _settingsDir;
         private readonly Logger _log = new Logger(TextWriter.Null, verbose: false);
         private readonly MemoryStream _output = new MemoryStream();
@@ -83,6 +86,11 @@ namespace Quill.Core.Tests
                 },
                 new DbObject
                 {
+                    Schema = "dbo", Name = "uspFindOrders", Kind = DbObjectKind.Procedure,
+                    Parameters = { new DbParameter { Name = "@CustomerID", DataType = "int" }, new DbParameter { Name = "@Top", DataType = "int" } },
+                },
+                new DbObject
+                {
                     Schema = "dbo", Name = "tvfOrders", Kind = DbObjectKind.TableFunction,
                     Parameters = { new DbParameter { Name = "@CustomerID", DataType = "int" } },
                     Columns = { Col("SalesOrderID", "int"), Col("TotalDue", "money") },
@@ -129,6 +137,7 @@ namespace Quill.Core.Tests
             public string LoadDefinition(DocumentConnection connection, string database, string schema, string name, int timeoutSeconds)
             {
                 DefinitionRequests.Add($"{database}.{schema}.{name}");
+                if (string.Equals(name, "uspFindOrders", StringComparison.OrdinalIgnoreCase)) return FindOrdersDefinition;
                 return string.Equals(name, "uspGetCustomer", StringComparison.OrdinalIgnoreCase) ? ProcDefinition : null;
             }
         }
@@ -371,7 +380,7 @@ namespace Quill.Core.Tests
             Assert.Contains("Sales.Customer", Labels(list));
             var status = _handlers.Status(new ConnectionStatusParams { TextDocument = new TextDocumentIdentifier { Uri = Uri } });
             Assert.Equal("loaded", status.State);
-            Assert.Equal(4, status.Objects);
+            Assert.Equal(5, status.Objects);
             Assert.Equal(1, _source.Loads);
         }
 
@@ -443,6 +452,30 @@ namespace Quill.Core.Tests
             // The caret lands right after the last column.
             int caret = new LineIndex(after).ToOffset(result.Caret);
             Assert.EndsWith("AccountNumber", after.Substring(0, caret));
+        }
+
+        [Fact]
+        public void Exec_ListOffersTheParameters_AndExpandReadsTheDefaults()
+        {
+            Connect();
+            var list = Complete("exec dbo.uspFindOrders|");
+            Assert.Equal(CompletionConverter.ParametersExpansionLabel, list.Items[0].Label);
+            Assert.Equal(CompletionConverter.ExpandCommand, list.Items[0].Command.Command);
+            Assert.Equal("uspFindOrders", list.Items[0].FilterText);
+            // Picking the procedure itself only inserts its name.
+            Assert.Null(list.Items.First(i => i.Label == "uspFindOrders").Command);
+            Assert.Empty(_source.DefinitionRequests);
+            Assert.DoesNotContain(CompletionConverter.ParametersExpansionLabel, Labels(Complete("exec dbo.uspGetCustomer| 1")));
+
+            var position = Open("exec dbo.uspFindOrders|\r\n", out var text);
+            var result = _handlers.Expand(new ExpandAtCaretParams { TextDocument = new TextDocumentIdentifier { Uri = Uri }, Position = position });
+            Assert.NotNull(result);
+            Assert.Equal(new[] { "Shop.dbo.uspFindOrders" }, _source.DefinitionRequests);
+            string after = Apply(text, result.Edit);
+            Assert.StartsWith("exec dbo.uspFindOrders", after, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("@CustomerID = null", after, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("@Top = 10", after);
+            Assert.EndsWith("@Top = 10", after.Substring(0, new LineIndex(after).ToOffset(result.Caret)));
         }
 
         [Fact]

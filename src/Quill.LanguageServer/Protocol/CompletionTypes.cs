@@ -51,6 +51,7 @@ namespace Quill.LanguageServer.Protocol
         public const int Class = 7;
         public const int Interface = 8;
         public const int Module = 9;
+        public const int Value = 12;
         public const int Keyword = 14;
         public const int Snippet = 15;
         public const int Reference = 18;

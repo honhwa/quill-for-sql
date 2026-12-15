@@ -25,6 +25,7 @@ namespace Quill.LanguageServer.Completion
 
         public const string StarExpansionLabel = "Expand * to columns";
         public const string AlterExpansionLabel = "Fill in the ALTER definition";
+        public const string ParametersExpansionLabel = "Insert the parameters";
 
         /// <summary>The result of a conversion: the LSP list and each item's documentation (for completionItem/resolve).</summary>
         public sealed class Result
@@ -57,8 +58,11 @@ namespace Quill.LanguageServer.Completion
             if (expansion != null)
             {
                 bool star = caret > 0 && text[caret - 1] == '*';
-                docs[0] = star
-                    ? "Replaces * with the column list:\n\n" + Preview(expansion.NewText)
+                var kind = expansion.Kind != ExpansionKind.None ? expansion.Kind : star ? ExpansionKind.Columns : ExpansionKind.Definition;
+                string label = kind == ExpansionKind.Columns ? StarExpansionLabel : kind == ExpansionKind.Parameters ? ParametersExpansionLabel : AlterExpansionLabel;
+                // The parameters' defaults come from the definition, which is only read when the item is accepted.
+                docs[0] = kind == ExpansionKind.Columns ? "Replaces * with the column list:\n\n" + Preview(expansion.NewText)
+                    : kind == ExpansionKind.Parameters ? "Adds the procedure's parameters, each set to its default (null when it has none)."
                     : "Replaces the statement with the object's stored definition, as ALTER.";
                 // The item changes nothing itself (it rewrites the "*" or the name with the same text); the
                 // command expands at the cursor once it is accepted. The span never is empty, so the client
@@ -67,14 +71,14 @@ namespace Quill.LanguageServer.Completion
                 int noOpEnd = star && start == caret ? caret : end;
                 items.Add(new LspCompletionItem
                 {
-                    Label = star ? StarExpansionLabel : AlterExpansionLabel,
+                    Label = label,
                     Kind = LspCompletionItemKind.Snippet,
                     Detail = "Quill (Tab in SSMS)",
                     Preselect = true,
                     SortText = 0.ToString(sortFormat, CultureInfo.InvariantCulture),
                     FilterText = text.Substring(noOpStart, caret - noOpStart),
                     TextEdit = new LspTextEdit { Range = doc.Lines.ToRange(noOpStart, noOpEnd), NewText = text.Substring(noOpStart, noOpEnd - noOpStart) },
-                    Command = ExpandCommandFor(star ? StarExpansionLabel : AlterExpansionLabel),
+                    Command = ExpandCommandFor(label),
                     Data = new[] { listId, 0 },
                 });
             }
@@ -209,6 +213,7 @@ namespace Quill.LanguageServer.Completion
                 case CompletionKind.Parameter: return LspCompletionItemKind.Variable;
                 case CompletionKind.Join:
                 case CompletionKind.Snippet: return LspCompletionItemKind.Snippet;
+                case CompletionKind.Principal: return LspCompletionItemKind.Value;
                 default: return LspCompletionItemKind.Text;
             }
         }
@@ -284,11 +289,11 @@ namespace Quill.LanguageServer.Completion
         private static readonly string[] ListAfterKeywords =
         {
             "FROM", "JOIN", "APPLY", "ON", "EXEC", "EXECUTE", "UPDATE", "INTO", "PROC", "PROCEDURE", "FUNCTION", "VIEW",
-            "TRIGGER", "USE",
+            "TRIGGER", "USE", "TABLE", "TO", "MEMBER", "TRANSFER", "AUTHORIZATION", "DATABASE", "REFERENCES",
         };
 
         /// <summary>Clauses worth opening the list for right after "keyword + space" (not "set nocount on ").</summary>
-        private static readonly string[] KeywordTriggerClauses = { "TableName", "JoinCondition", "ExecTarget", "AlterTarget", "Database" };
+        private static readonly string[] KeywordTriggerClauses = { "TableName", "JoinCondition", "ExecTarget", "AlterTarget", "Database", "ObjectName", "SchemaName", "Principal" };
 
         /// <summary>"alias." / "schema." / "[name]." just typed (the caret is after the dot), but not "1.".</summary>
         public static bool AfterDot(string text, int caret)

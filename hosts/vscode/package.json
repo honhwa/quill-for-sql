@@ -82,7 +82,7 @@
       },
       {
         "command": "quill.expandAtCursor",
-        "title": "Expand at Cursor (* to Columns, ALTER Definition)",
+        "title": "Expand at Cursor (* to Columns, ALTER Definition, EXEC Parameters)",
         "category": "Quill"
       },
       {
