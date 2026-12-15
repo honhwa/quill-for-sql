@@ -39,7 +39,7 @@ internal static class Program
             if (f.Overlay != null) Console.WriteLine("   overlay " + (f.OverlayTitle ?? "") + " " + f.OverlayRect);
             if (f.Toast != null) Console.WriteLine("   toast " + f.ToastRect);
             if (f.Ended) Console.WriteLine("   (SSMS not running)");
-            if (f.Pointer != null) Console.WriteLine("   pointer " + f.Pointer);
+            if (f.Pointer != null) Console.WriteLine("   pointer " + f.Pointer + (f.Ring >= 0 ? " click " + f.Ring.ToString("0.00") : ""));
             if (f.Popup != null)
                 Console.WriteLine("   list: " + string.Join(" | ", f.Popup.Items.Select((i, n) => (n == f.Popup.Selected ? "> " : "") + i.Kind + " " + i.Label)));
         }

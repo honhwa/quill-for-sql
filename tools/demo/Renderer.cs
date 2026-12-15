@@ -114,6 +114,7 @@ static class Renderer
                 if (f.Toast != null) DrawWindow(dc, f.Toast, f.ToastRect, null);
                 if (f.Overlay != null) DrawWindow(dc, f.Overlay, f.OverlayRect, f.OverlayTitle);
             }
+            if (f.Pointer != null && f.Ring >= 0) DrawRing(dc, f.Pointer.Value, f.Ring);
             if (f.Pointer != null) DrawPointer(dc, f.Pointer.Value);
             DrawBar(dc, f, all);
         }
@@ -208,6 +209,15 @@ static class Renderer
             dc.DrawRectangle(null, new Pen(B("#A0A0A0"), 1), outer);
         }
         dc.DrawImage(image, r);
+    }
+
+    /// <summary>A click: a ring spreading from the pointer's tip and fading, <paramref name="t"/> from 0 to 1.</summary>
+    static void DrawRing(DrawingContext dc, Point p, double t)
+    {
+        double r = 5 + 17 * t;
+        var fill = new SolidColorBrush(Color.FromArgb((byte)(110 * (1 - t)), 0xFF, 0xD5, 0x4F));
+        var edge = new SolidColorBrush(Color.FromArgb((byte)(230 * (1 - t)), 0xFF, 0xC1, 0x07));
+        dc.DrawEllipse(fill, new Pen(edge, 2), p, r, r);
     }
 
     /// <summary>The mouse pointer (an arrow), its tip at <paramref name="p"/>.</summary>

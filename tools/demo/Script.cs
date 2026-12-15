@@ -46,6 +46,8 @@ sealed class Frame
     /// <summary>SSMS is not running: the desktop instead of its window.</summary>
     public bool Ended;
     public System.Windows.Point? Pointer;
+    /// <summary>A click spreading from the pointer's tip, 0 to 1; below 0 for none.</summary>
+    public double Ring = -1;
 }
 
 /// <summary>A query tab in the strip: its name and the environment its connection belongs to.</summary>
@@ -92,6 +94,45 @@ sealed class Recorder
             Toast = Toast, ToastRect = ToastRect, Ended = Ended, Pointer = Pointer };
         Frames.Add(f);
         return f;
+    }
+
+    /// <summary>
+    /// Glides the pointer to <paramref name="to"/>, easing in and out on a slight curve as a hand moves it, at 30
+    /// frames a second. With no pointer yet it just appears there.
+    /// </summary>
+    public void MoveTo(System.Windows.Point to, double seconds = 0.6)
+    {
+        if (Pointer == null)
+        {
+            Pointer = to;
+            return;
+        }
+        var from = Pointer.Value;
+        double dx = to.X - from.X, dy = to.Y - from.Y, len = Math.Sqrt(dx * dx + dy * dy);
+        if (len < 1) return;
+        int n = Math.Max(2, (int)Math.Round(seconds * 30));
+        for (int i = 1; i <= n; i++)
+        {
+            double t = (double)i / n;
+            double e = t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
+            double bow = Math.Sin(Math.PI * e) * len * 0.06;
+            Pointer = new System.Windows.Point(from.X + dx * e - dy / len * bow, from.Y + dy * e + dx / len * bow);
+            Add(seconds / n);
+        }
+    }
+
+    /// <summary>
+    /// Clicks where the pointer is: a ring spreads from its tip and "Click" shows on a key chip. What the click does
+    /// (<paramref name="does"/>, which changes what the frames show) appears a moment after the press.
+    /// </summary>
+    public void Click(Action does = null)
+    {
+        const int n = 9;
+        for (int i = 0; i < n; i++)
+        {
+            if (i == 2) does?.Invoke();
+            Add(1.0 / 30, key: "Click").Ring = (double)i / (n - 1);
+        }
     }
 
     Popup ListAt(Func<CompletionItem, bool> pick = null)

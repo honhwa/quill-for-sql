@@ -333,30 +333,33 @@ static class SsmsDemos
         double th = toastImage.PixelHeight / 2.0;
         r.Toast = toastImage;
         r.ToastRect = new Rect(960 - toast.Width - 14, 490 - th - 14, toast.Width, th);
+        r.MoveTo(new Point(430, 250));
         r.Add(0.4);
-        r.Add(1.3);
-        r.Pointer = new Point(r.ToastRect.X + 150, r.ToastRect.Y + th / 2 + 6);
-        r.Add(0.4);
-        r.Add(0.25, key: "Click");
+        r.Add(1.0);
+        r.MoveTo(new Point(r.ToastRect.X + 150, r.ToastRect.Y + th / 2 + 6), 0.8);
+        r.Add(0.2);
 
-        r.Toast = null;
-        r.Pointer = null;
         var list2 = Ui.New<TabListWindow>(true);
         var host2 = Ui.Detach(list2);
         Ui.Pump(250);
-        r.Overlay = Ui.Render(host2, ListRect.Width, ListRect.Height);
+        var listImage = Ui.Render(host2, ListRect.Width, ListRect.Height);
+        r.Click(() =>
+        {
+            r.Toast = null;
+            r.Overlay = listImage;
+        });
         r.Caption = "Their SQL is all there: reopen them in one go";
-        r.Add(1.9);
+        r.Add(1.6);
         var reopen = Ui.Descendants(host2).OfType<Button>().First(b => Ui.Descendants(b).OfType<TextBlock>().Any(t => t.Text.StartsWith("Reopen all", StringComparison.Ordinal)));
         var at = Ui.CenterIn(reopen, host2);
-        r.Pointer = new Point(ListRect.X + at.X, ListRect.Y + at.Y + 3);
-        r.Add(0.4);
-        r.Add(0.25, key: "Click");
-        r.Overlay = null;
-        r.Pointer = null;
-        Strip(r, strip, reopened);
-        r.Caption = "Every window back, as it was";
-        r.Add(0.25, key: "Click");
+        r.MoveTo(new Point(ListRect.X + at.X, ListRect.Y + at.Y + 3), 0.8);
+        r.Add(0.2);
+        r.Click(() =>
+        {
+            r.Overlay = null;
+            Strip(r, strip, reopened);
+            r.Caption = "Every window back, as it was";
+        });
         r.Add(1.8);
         return r.Frames;
     }
@@ -419,6 +422,7 @@ static class SsmsDemos
 
         r.Scene = 1; r.Caption = "Tools > Quill > Execution History: every query you ran";
         Strip(r, strip, top);
+        r.Pointer = new Point(700, 330);
         r.Add(1.0);
         var w = Ui.New<HistoryWindow>();
         Ui.Get<Button>(w, "_import").Visibility = Visibility.Collapsed;
@@ -432,10 +436,13 @@ static class SsmsDemos
         r.Overlay = Ui.Render(host, HistorySize.Width, HistorySize.Height);
         r.OverlayRect = HistoryRect;
         r.OverlayTitle = w.Title;
-        r.Add(2.0);
+        r.Add(1.6);
 
         r.Caption = "Search the SQL of everything you ran";
         var search = Ui.Get<TextBox>(w, "_search");
+        r.MoveTo(InHistory(Ui.CenterIn(search, host), dx: 70), 0.7);
+        r.Click();
+        r.Add(0.2);
         foreach (char c in "Customers")
         {
             search.Text += c;
@@ -447,31 +454,53 @@ static class SsmsDemos
         r.Overlay = Ui.Render(host, HistorySize.Width, HistorySize.Height);
         r.Add(1.3);
 
-        r.Scene = 2; r.Caption = "Pick one to see its SQL";
-        listView.SelectedIndex = 0;
-        Ui.Pump(30);
-        r.Overlay = Ui.Render(host, HistorySize.Width, HistorySize.Height);
-        r.Add(0.25, key: "Down");
-        r.Add(1.0);
-        listView.SelectedIndex = 1;
-        Ui.Pump(30);
-        r.Overlay = Ui.Render(host, HistorySize.Width, HistorySize.Height);
-        r.Add(0.25, key: "Down");
-        r.Add(1.5);
+        r.Scene = 2; r.Caption = "Click one to see its SQL";
+        void Pick(int index, double seconds)
+        {
+            var row = (FrameworkElement)listView.ItemContainerGenerator.ContainerFromIndex(index);
+            r.MoveTo(InHistory(row.TransformToAncestor(host).Transform(new Point(300, row.ActualHeight / 2))), seconds);
+            r.Add(0.15);
+            listView.SelectedIndex = index;
+            Ui.Pump(30);
+            var image = Ui.Render(host, HistorySize.Width, HistorySize.Height);
+            r.Click(() => r.Overlay = image);
+        }
+        Pick(0, 0.6);
+        r.Add(1.1);
+        Pick(1, 0.35);
+        r.Add(1.6);
 
         r.Scene = 3; r.Caption = "Open in New Query: back in a window, on the same server and database";
+        r.MoveTo(InHistory(Ui.CenterIn(Ui.Get<Button>(w, "_open"), host)), 0.8);
+        r.Add(0.15);
         Ui.Call(w, "OpenSelected");
         var entry = (HistoryEntry)listView.SelectedItem.GetType().GetProperty("Entry").GetValue(listView.SelectedItem);
         var opened = State(r, "SQLQuery4.sql", entry.Server, QueryWindowOpener.Opened, DateTime.UtcNow, null, null);
         strip.Add(opened);
-        Strip(r, strip, opened);
-        r.Overlay = Ui.Render(host, HistorySize.Width, HistorySize.Height);
-        r.Add(0.25, key: "Alt+O");
-        r.Add(1.0);
-        r.Add(0.25, key: "Esc");
-        r.Overlay = null;
-        r.OverlayTitle = null;
-        r.Add(2.2);
+        var openedImage = Ui.Render(host, HistorySize.Width, HistorySize.Height);
+        r.Click(() =>
+        {
+            Strip(r, strip, opened);
+            r.Overlay = openedImage;
+        });
+        r.Add(1.3);
+        // The close button Renderer.DrawWindow draws on the title bar above the window
+        r.MoveTo(new Point(HistoryRect.Right - 22, HistoryRect.Y - 15), 0.7);
+        r.Add(0.15);
+        r.Click(() =>
+        {
+            r.Overlay = null;
+            r.OverlayTitle = null;
+        });
+        r.MoveTo(new Point(HistoryRect.Right - 60, 300), 0.6);
+        r.Add(2.0);
         return r.Frames;
+    }
+
+    /// <summary>A point in the history window's own layout, where it is drawn in the frame (scaled into HistoryRect).</summary>
+    static Point InHistory(Point p, double dx = 0)
+    {
+        double scale = HistoryRect.Width / HistorySize.Width;
+        return new Point(HistoryRect.X + (p.X + dx) * scale, HistoryRect.Y + p.Y * scale);
     }
 }
