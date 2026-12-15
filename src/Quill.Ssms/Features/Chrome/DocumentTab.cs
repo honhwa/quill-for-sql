@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Documents;
@@ -222,8 +223,11 @@ namespace Quill.Ssms.Features.Chrome
 
     /// <summary>
     /// A translucent fill plus a solid stripe along the top of a document tab. Not hit-testable. An adorner
-    /// draws above the tab, so the fill would tint the caption too and wash it out; the caption is drawn
-    /// again on top of the fill (a live VisualBrush of it), keeping the theme's own text color.
+    /// draws above the tab, so the fill would tint the caption too and wash it out; the caption's text is drawn
+    /// again on top of the fill (a live VisualBrush of its TextBlock), keeping the theme's own text color. The
+    /// caption itself is made transparent meanwhile: drawn twice, the text's edges added up and it looked bold
+    /// and smeared. (Its TextBlock keeps its own opacity, so the brush still shows it; the caption stays
+    /// hit-testable, so its tooltip still works.)
     /// </summary>
     internal sealed class TabColorAdorner : Adorner
     {
@@ -233,7 +237,10 @@ namespace Quill.Ssms.Features.Chrome
         private Brush _fill;
         private Brush _stripe;
         private FrameworkElement _caption;
+        private FrameworkElement _captionText;
+        private object _captionOpacity;
         private VisualBrush _captionBrush;
+        private bool _copyFailed;
 
         public TabColorAdorner(UIElement tab, AdornerLayer layer, Color color) : base(tab)
         {
@@ -243,18 +250,65 @@ namespace Quill.Ssms.Features.Chrome
             tab.IsVisibleChanged += OnTabVisibleChanged;
         }
 
-        /// <summary>The tab's caption (TabItemTextControl), found again when the tab rebuilt its template.</summary>
-        private FrameworkElement Caption()
+        /// <summary>
+        /// What the copy is drawn from: the TextBlock in the tab's caption (TabItemTextControl: a Border in SSMS 21
+        /// and 22, a UserControl before), found again when the tab rebuilt its template. Without one, the caption
+        /// itself, left showing.
+        /// </summary>
+        private FrameworkElement CaptionText()
         {
-            if (_caption != null && _caption.IsDescendantOf(AdornedElement)) return _caption;
-            if (_caption != null) _caption.SizeChanged -= OnCaptionSizeChanged;
+            if (_caption != null && _caption.IsDescendantOf(AdornedElement) && _captionText != null
+                && (ReferenceEquals(_captionText, _caption) || _captionText.IsDescendantOf(_caption)))
+                return _captionText;
+            ReleaseCaption();
             _caption = DocumentTab.FindDescendant(AdornedElement, "TabItemTextControl");
-            _captionBrush = null;
             if (_caption == null) return null;
+            var text = FirstTextBlock(_caption);
+            _captionText = text ?? _caption;
             _caption.SizeChanged += OnCaptionSizeChanged;
-            // An absolute viewbox over the caption's layout box (set in DrawCaption), so the copy is drawn 1:1.
-            _captionBrush = new VisualBrush(_caption) { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
-            return _caption;
+            if (text != null)
+            {
+                text.SizeChanged += OnCaptionSizeChanged;
+                _captionOpacity = _caption.ReadLocalValue(OpacityProperty);
+                _caption.Opacity = 0;
+            }
+            // An absolute viewbox over the text's layout box (set in DrawCaption), so the copy is drawn 1:1.
+            _captionBrush = new VisualBrush(_captionText) { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
+            return _captionText;
+        }
+
+        private static TextBlock FirstTextBlock(DependencyObject root)
+        {
+            var stack = new Stack<DependencyObject>();
+            stack.Push(root);
+            int budget = 200;
+            while (stack.Count > 0 && budget-- > 0)
+            {
+                var node = stack.Pop();
+                if (node is TextBlock t) return t;
+                int n = VisualTreeHelper.GetChildrenCount(node);
+                for (int i = n - 1; i >= 0; i--) stack.Push(VisualTreeHelper.GetChild(node, i));
+            }
+            return null;
+        }
+
+        /// <summary>Shows the caption as the shell drew it again, and forgets it.</summary>
+        private void ReleaseCaption()
+        {
+            if (_caption != null)
+            {
+                _caption.SizeChanged -= OnCaptionSizeChanged;
+                if (_captionText != null && !ReferenceEquals(_captionText, _caption))
+                {
+                    _captionText.SizeChanged -= OnCaptionSizeChanged;
+                    if (_captionOpacity == DependencyProperty.UnsetValue || _captionOpacity == null) _caption.ClearValue(OpacityProperty);
+                    else _caption.SetValue(OpacityProperty, _captionOpacity);
+                }
+            }
+            _caption = null;
+            _captionText = null;
+            _captionOpacity = null;
+            _captionBrush = null;
         }
 
         private void OnCaptionSizeChanged(object sender, SizeChangedEventArgs e) => InvalidateVisual();
@@ -269,9 +323,7 @@ namespace Quill.Ssms.Features.Chrome
         public void Detach()
         {
             AdornedElement.IsVisibleChanged -= OnTabVisibleChanged;
-            if (_caption != null) _caption.SizeChanged -= OnCaptionSizeChanged;
-            _caption = null;
-            _captionBrush = null;
+            ReleaseCaption();
             try
             {
                 _layer.Remove(this);
@@ -295,22 +347,25 @@ namespace Quill.Ssms.Features.Chrome
 
         private void DrawCaption(DrawingContext dc)
         {
+            if (_copyFailed) return;
             try
             {
-                var caption = Caption();
-                if (caption == null || _captionBrush == null || !caption.IsVisible) return;
-                var box = new Rect(caption.RenderSize);
+                var text = CaptionText();
+                if (text == null || _captionBrush == null || !text.IsVisible) return;
+                var box = new Rect(text.RenderSize);
                 if (box.Width <= 0 || box.Height <= 0) return;
                 // A VisualBrush draws its visual where it sits in its parent (its offset and transform included),
-                // so the viewbox is the caption's box in its parent's space; its own box would shift the copy by the
-                // caption's margin and show the title twice.
-                var parent = VisualTreeHelper.GetParent(caption) as Visual;
-                _captionBrush.Viewbox = parent != null ? caption.TransformToAncestor(parent).TransformBounds(box) : box;
-                dc.DrawRectangle(_captionBrush, null, caption.TransformToAncestor(AdornedElement).TransformBounds(box));
+                // so the viewbox is the text's box in its parent's space; its own box would shift the copy by the
+                // text's margin and show the title twice.
+                var parent = VisualTreeHelper.GetParent(text) as Visual;
+                _captionBrush.Viewbox = parent != null ? text.TransformToAncestor(parent).TransformBounds(box) : box;
+                dc.DrawRectangle(_captionBrush, null, text.TransformToAncestor(AdornedElement).TransformBounds(box));
             }
             catch (Exception ex)
             {
-                // Not drawn: the tint still shows, only over the caption too.
+                // Not drawn: the caption shows again, under the tint.
+                _copyFailed = true;
+                ReleaseCaption();
                 QuillHost.LogOnce("chrome-caption", "Tab color: drawing the caption over the tint failed: " + ex.Message);
             }
         }

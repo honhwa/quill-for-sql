@@ -199,8 +199,8 @@ namespace Quill.Ssms.Features.Chrome
         /// <summary>
         /// Puts the caption in OverrideCaption. With <paramref name="blankSuffix"/> (a caption template) EditorCaption
         /// is blanked too (SSMS's " - SERVER.db (login (spid))" suffix, which the shell would append to any caption);
-        /// without it SSMS's suffix stays. The tab's tooltip keeps SSMS's full text, followed by the first lines of
-        /// the SQL.
+        /// without it SSMS's suffix stays. The tab's tooltip starts with the whole caption (the tab shortens a long one
+        /// in the middle), then SSMS's own text (the file and the connection), then the first lines of the SQL.
         /// </summary>
         private void ApplyCaption(string caption, bool blankSuffix)
         {
@@ -223,12 +223,12 @@ namespace Quill.Ssms.Features.Chrome
 
                 var moniker = FrameProps.GetString(Frame, FrameProps.MkDocument);
                 var preview = Tab?.Preview;
-                string tip = null;
-                if (_ssmsEditorCaption != null || preview != null)
-                {
-                    tip = (string.IsNullOrEmpty(moniker) ? caption : moniker) + (_ssmsEditorCaption ?? FrameProps.GetString(Frame, FrameProps.EditorCaption) ?? "");
-                    if (preview != null) tip += "\n\n" + preview;
-                }
+                string suffix = _ssmsEditorCaption ?? FrameProps.GetString(Frame, FrameProps.EditorCaption) ?? "";
+                string ssms = string.IsNullOrEmpty(moniker) ? suffix.Trim().TrimStart('-').Trim() : moniker + suffix;
+                string tip = caption ?? "";
+                if (ssms.Length > 0 && !string.Equals(ssms, tip, StringComparison.Ordinal)) tip += (tip.Length > 0 ? "\n" : "") + ssms;
+                if (preview != null) tip += "\n\n" + preview;
+                if (tip.Length == 0) tip = null;
                 if (tip != null)
                 {
                     if (!string.Equals(FrameProps.GetString(Frame, FrameProps.OverrideToolTip), tip, StringComparison.Ordinal))
