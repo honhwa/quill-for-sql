@@ -26,6 +26,7 @@
     <Menus>
       <Menu guid="guidQuillCmdSet" id="menuQuill" priority="0x0100" type="Menu">
         <Parent guid="guidQuillCmdSet" id="grpToolsQuill" />
+        <Icon guid="guidQuillImages" id="bmpQuill" />
         <Strings>
           <ButtonText>&amp;Quill</ButtonText>
           <CommandName>Quill</CommandName>
@@ -264,6 +265,11 @@
         </Strings>
       </Button>
     </Buttons>
+
+    <!-- The feather beside Tools > Quill (src/Quill.Setup/make-icon.py draws it). -->
+    <Bitmaps>
+      <Bitmap guid="guidQuillImages" href="Resources\QuillMenu.png" usedList="bmpQuill" />
+    </Bitmaps>
   </Commands>
 
   <CommandPlacements>
@@ -332,5 +338,8 @@
 
     <!-- "Text Editor" keyboard scope (GUID_TextEditorFactory). SSMS query windows inherit it. -->
     <GuidSymbol name="guidTextEditorScope" value="{8B382828-6202-11D1-8870-0000F87579D2}" />
+    <GuidSymbol name="guidQuillImages" value="{beac3450-1f9d-490b-8008-2dd9e8dc95eb}">
+      <IDSymbol name="bmpQuill" value="1" />
+    </GuidSymbol>
   </Symbols>
 </CommandTable>
