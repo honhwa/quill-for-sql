@@ -60,7 +60,7 @@ namespace Quill.Core.Tests
 
             var servers = Settings.Find("servers");
             Assert.Equal(OptionKind.Table, servers.Kind);
-            Assert.Equal(new[] { "server", "database", "menu", "connectAtStartup", "openQuery", "selectDatabase" }, servers.Columns.Select(c => c.Key));
+            Assert.Equal(new[] { "server", "database", "environment", "menu", "connectAtStartup", "openQuery", "selectDatabase" }, servers.Columns.Select(c => c.Key));
             // The open-query rules it replaced are read (and carried over) but not shown.
             Assert.Null(Settings.Find("objectExplorer.openQueryRules"));
             Assert.Equal(OptionKind.Table, Settings.Find("completion.aliases.rules").Kind);

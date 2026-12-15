@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
+using Quill.Core.Analysis;
 using Quill.Core.Json;
 using Quill.Core.Settings;
 using Quill.Settings.Model;
@@ -136,6 +137,7 @@ namespace Quill.Settings.Ui
 
             LoadProfileList(opts.Profile ?? _files.ActiveName());
             ShowPage(PageKey(opts.Page), null);
+            int movedRules = MoveServerRules();
             if (!NavState.Known(_formatterNav.Label) && _page != FormatterPage && NavItemFor(_page)?.Parent != _formatterNav)
             {
                 // Formatting's long list starts unfolded only on its own pages, until it is folded or unfolded by hand.
@@ -151,6 +153,8 @@ namespace Quill.Settings.Ui
             }
             WatchFiles();
             Status(opts.Host != null ? "Opened from " + opts.Host + "." : "Pick an option to see what it changes.");
+            if (movedRules > 0)
+                Status((movedRules == 1 ? "Moved 1 environment rule" : $"Moved {movedRules} environment rules") + " for a whole server into My Servers' Environment column. Save to keep the change.");
             if (_store.LastError != null) Status(_store.LastError, error: true);
 
             PreviewKeyDown += OnKeys;
@@ -1313,6 +1317,10 @@ namespace Quill.Settings.Ui
         {
             if (column.Property.DeclaringType == typeof(EnvironmentRule) && column.Property.Name == nameof(EnvironmentRule.Environment))
                 return _settings.Settings.Environments.Select(x => x.Name).Where(n => !string.IsNullOrWhiteSpace(n));
+            // A My Servers row: none (blank, the rules decide) or an environment for the whole server.
+            if (column.Property.DeclaringType == typeof(ServerEntry) && column.Property.Name == nameof(ServerEntry.Environment))
+                return new[] { "" }.Concat(_settings.Settings.Environments.Select(x => x.Name)
+                    .Where(n => !string.IsNullOrWhiteSpace(n) && n != EnvironmentDefinition.NotSpecified));
             return null;
         }
 
@@ -1324,6 +1332,7 @@ namespace Quill.Settings.Ui
                 {
                     case nameof(ServerEntry.Server): return "registered name or server";
                     case nameof(ServerEntry.Database): return "default database";
+                    case nameof(ServerEntry.Environment): return "None";
                     default: return null;
                 }
             }
@@ -1376,7 +1385,7 @@ namespace Quill.Settings.Ui
 
         void ITablePolicy.CellChanged(OptionDef table, object row, ColumnDef column, object oldValue, object newValue)
         {
-            // Renaming an environment renames it in the rules that name it.
+            // Renaming an environment renames it in the rules and the My Servers rows that name it.
             if (row is EnvironmentDefinition && column.Property.Name == nameof(EnvironmentDefinition.Name) && oldValue is string from && newValue is string to)
             {
                 var rules = _settings.Settings.EnvironmentRules.Where(r => r.Environment == from).ToList();
@@ -1386,15 +1395,45 @@ namespace Quill.Settings.Ui
                     var rulesDef = _settingsCatalog.Find("environmentRules");
                     if (rulesDef != null) _settings.Touch(rulesDef);
                 }
+                var servers = (_settings.Settings.Servers ?? new List<ServerEntry>()).Where(r => r != null && r.Environment == from).ToList();
+                foreach (var r in servers) r.Environment = to;
+                if (servers.Count > 0)
+                {
+                    var serversDef = _settingsCatalog.Find("servers");
+                    if (serversDef != null) _settings.Touch(serversDef);
+                }
             }
         }
 
-        /// <summary>Tables that show values from another one (the rules' environment list) rebuild when it changes.</summary>
+        /// <summary>Tables that show values from another one (the environment lists of the rules and My Servers) rebuild when it changes.</summary>
         private void RefreshTables(OptionDef changed)
         {
             if (changed != null && changed.Path != "environments") return;
-            var rules = _settingsCatalog.Find("environmentRules");
-            if (rules != null && _byDef.TryGetValue(rules, out var row)) row.RefreshTable();
+            foreach (string path in new[] { "environmentRules", "servers" })
+            {
+                var table = _settingsCatalog.Find(path);
+                if (table != null && _byDef.TryGetValue(table, out var row)) row.RefreshTable();
+            }
+        }
+
+        /// <summary>
+        /// Once, as the window opens: environment rules for one whole server move into My Servers' Environment
+        /// column (EnvironmentResolver.MoveServerRules), as unsaved changes to both tables, so Save writes both
+        /// together and Revert keeps the file as it is.
+        /// </summary>
+        private int MoveServerRules()
+        {
+            if (_brokenSettings) return 0;
+            int moved = EnvironmentResolver.MoveServerRules(_settings.Settings, KnownServers.RegisteredServerOf);
+            if (moved == 0) return 0;
+            foreach (string path in new[] { "environmentRules", "servers" })
+            {
+                var table = _settingsCatalog.Find(path);
+                if (table == null) continue;
+                _settings.Touch(table);
+                if (_byDef.TryGetValue(table, out var row)) row.RefreshTable();
+            }
+            return moved;
         }
 
         // ---------------------------------------------------------------- preview

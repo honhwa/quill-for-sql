@@ -343,10 +343,13 @@ namespace Quill.Settings.Ui
                     {
                         string current = value as string ?? "";
                         if (!suggestions.Contains(current)) suggestions.Insert(0, current);
-                        var combo = new ComboBox { ItemsSource = suggestions, SelectedItem = current, IsEnabled = editable };
+                        // A blank choice shows the column's placeholder ("None").
+                        string blank = _policy?.Placeholder(Def, c) ?? "";
+                        var items = suggestions.Select(v => new ComboBoxItem { Content = v.Length == 0 ? blank : v, Tag = v }).ToList();
+                        var combo = new ComboBox { ItemsSource = items, SelectedItem = items.First(i => (string)i.Tag == current), IsEnabled = editable };
                         combo.SelectionChanged += (s, e) =>
                         {
-                            if (combo.SelectedItem is string v) Set(v);
+                            if (combo.SelectedItem is ComboBoxItem i && i.Tag is string v) Set(v);
                         };
                         return combo;
                     }

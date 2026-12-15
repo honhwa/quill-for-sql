@@ -100,6 +100,22 @@ namespace Quill.Ssms.Features.ObjectExplorer
             return all.FirstOrDefault(e => string.Equals(e.Name, (name ?? "").Trim(), StringComparison.OrdinalIgnoreCase))?.ServerName;
         }
 
+        /// <summary>
+        /// <see cref="ServerNameOf"/> for any thread (environments are looked up off the UI thread too): there it
+        /// reads only what was read before, and the store is read on the UI thread only.
+        /// </summary>
+        public static string ServerNameOfAnyThread(string name)
+        {
+            var all = _cache;
+            if (all == null)
+            {
+                var app = System.Windows.Application.Current;
+                if (app == null || !app.Dispatcher.CheckAccess()) return null;
+                all = All();
+            }
+            return all.FirstOrDefault(e => string.Equals(e.Name, (name ?? "").Trim(), StringComparison.OrdinalIgnoreCase))?.ServerName;
+        }
+
         /// <summary>Connects Object Explorer to a registered server, or by name with Windows sign-in. False when it could not start.</summary>
         public static bool Connect(string name)
         {

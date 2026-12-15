@@ -56,6 +56,11 @@ namespace Quill.Core.Settings
         public string Server { get; set; } = "";
         /// <summary>The database the query window opens on and the tree selects; blank: the login's default.</summary>
         public string Database { get; set; } = "";
+        /// <summary>
+        /// The environment of the whole server (every database on it), as an <see cref="EnvironmentRule"/> naming the
+        /// server with any database would give; blank: none from this row (<see cref="QuillSettings.EnvironmentRules"/>).
+        /// </summary>
+        public string Environment { get; set; } = "";
         /// <summary>Listed in the My Servers menu (toolbar and Tools > Quill).</summary>
         public bool Menu { get; set; } = true;
         /// <summary>Connect Object Explorer to it when SSMS starts.</summary>

@@ -156,7 +156,7 @@ namespace Quill.Settings.Model
 
             // Environments
             ["QuillSettings.Environments"] = "Names, colors and warnings",
-            ["QuillSettings.EnvironmentRules"] = "Which servers are which",
+            ["QuillSettings.EnvironmentRules"] = "More rules",
             ["EnvironmentDefinition.Name"] = "Name",
             ["EnvironmentDefinition.Color"] = "Color",
             ["EnvironmentDefinition.WarnOnDelete"] = "Warn: DELETE",
@@ -240,6 +240,7 @@ namespace Quill.Settings.Model
             ["QuillSettings.Servers"] = "Servers",
             ["ServerEntry.Server"] = "Server",
             ["ServerEntry.Database"] = "Database",
+            ["ServerEntry.Environment"] = "Environment",
             ["ServerEntry.Menu"] = "In menu",
             ["ServerEntry.ConnectAtStartup"] = "At startup",
             ["ServerEntry.OpenQuery"] = "New query",
@@ -287,9 +288,11 @@ namespace Quill.Settings.Model
                 "- Give its name (Order_Notes) or a schema and name (Sales.Order); * and ? are wildcards (tbl_*).\n" +
                 "- An exact name wins over a wildcard. Among wildcards, the highest row wins.",
 
-            ["QuillSettings.Environments"] = "Each environment's color, and which statements ask before they run there. (Not specified) is for servers no rule names.",
-            ["QuillSettings.EnvironmentRules"] = "The first rule that matches a query window's server and database picks its environment.\n" +
-                "A blank server or database matches any; * and ? are wildcards.",
+            ["QuillSettings.Environments"] = "Each environment's color, and which statements ask before they run there. (Not specified) is for servers with no environment set.",
+            ["QuillSettings.EnvironmentRules"] = "Set a whole server's environment in My Servers. Rules here cover the rest:\n" +
+                "- A wildcard (*-prod), or a blank server for every server.\n" +
+                "- A single database that is not in its server's environment.\n" +
+                "The closest match wins: a server's name beats a wildcard, then a named database beats any database. A blank server or database matches any.",
 
             ["ExecutionWarningSettings.Enabled"] = "Ask before running a risky statement on an environment that warns about it.",
             ["ExecutionWarningSettings.MaxScriptSizeKb"] = "Bigger scripts run without being checked.",
@@ -344,6 +347,7 @@ namespace Quill.Settings.Model
                 "The . command does not repeat them.",
             ["QuillSettings.Servers"] = "- **Server**: a server registered in SSMS (View > Registered Servers) connects with the sign-in saved there. Any other name connects with your Windows sign-in; * and ? match several servers.\n" +
                 "- **Database**: the database New query and Select in tree use. Blank: the login's default database.\n" +
+                "- **Environment**: the environment of the whole server, for its color and warnings. Environments has rules for wildcards and for single databases.\n" +
                 "- **In menu**: listed under My Servers on the toolbar.\n" +
                 "- **At startup**: connected when SSMS starts, instead of SSMS's own Connect dialog.\n" +
                 "- **New query**: whenever Object Explorer connects to the server, open a query window on the database.\n" +

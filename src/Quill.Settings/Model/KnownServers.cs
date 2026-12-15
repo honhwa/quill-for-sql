@@ -88,6 +88,15 @@ namespace Quill.Settings.Model
             }
         }
 
+        /// <summary>The server a name registered in SSMS connects to (from the host's list), or null.</summary>
+        public static string RegisteredServerOf(string name)
+        {
+            name = (name ?? "").Trim();
+            foreach (var r in _registered)
+                if (string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)) return r.Server;
+            return null;
+        }
+
         /// <summary>
         /// Servers to offer: registered ones first (by their registered name in a Servers row, which connects with
         /// it; by server name in a rule, which matches connections), then connected ones; <paramref name="editing"/>

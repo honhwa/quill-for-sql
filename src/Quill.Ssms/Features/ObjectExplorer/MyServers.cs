@@ -44,6 +44,8 @@ namespace Quill.Ssms.Features.ObjectExplorer
 
         public static void Start()
         {
+            // A row may name a server by its registration, also for the environment it gives (EnvironmentResolver).
+            EnvironmentResolver.RegisteredServerName = RegisteredServers.ServerNameOfAnyThread;
             Register();
             ConnectAtStartup();
         }

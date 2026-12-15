@@ -170,5 +170,103 @@ namespace Quill.Core.Tests
             s.EnvironmentRules = new List<EnvironmentRule> { null };
             Assert.Equal(EnvironmentDefinition.NotSpecified, Resolve(s, "x", "y"));
         }
+    
+        // ------------------------------------------------------------------ My Servers rows
+
+        private static ServerEntry Row(string server, string environment, string database = "") =>
+            new ServerEntry { Server = server, Database = database, Environment = environment };
+
+        [Fact]
+        public void MyServersRowGivesItsWholeServerAnEnvironment()
+        {
+            var s = Settings();
+            s.Servers.Add(Row("PROD-SQL-01", "Production", database: "Shop"));
+            s.Servers.Add(Row("DEVBOX", ""));
+            Assert.Equal("Production", Resolve(s, "PROD-SQL-01", "Shop"));
+            Assert.Equal("Production", Resolve(s, "prod-sql-01", "master"));
+            Assert.Equal(EnvironmentDefinition.NotSpecified, Resolve(s, "localhost", "Shop"));
+        }
+
+        [Fact]
+        public void ARuleForOneDatabaseBeatsTheRowAndTheRowBeatsWildcards()
+        {
+            var s = Settings(("PROD-SQL-01", "Scratch", "Sandbox"), ("*", "*", "Development"), ("prod-*", "*", "Test"));
+            s.Servers.Add(Row("PROD-SQL-01", "Production"));
+            Assert.Equal("Sandbox", Resolve(s, "PROD-SQL-01", "Scratch"));
+            Assert.Equal("Production", Resolve(s, "PROD-SQL-01", "Shop"));
+            Assert.Equal("Test", Resolve(s, "PROD-SQL-02", "Shop"));
+            Assert.Equal("Development", Resolve(s, "OTHER", "Shop"));
+        }
+
+        [Fact]
+        public void ARuleWinsOverARowAmongEquals()
+        {
+            var s = Settings(("PROD-SQL-01", "*", "Test"));
+            s.Servers.Add(Row("PROD-SQL-01", "Production"));
+            Assert.Equal("Test", Resolve(s, "PROD-SQL-01", "Shop"));
+        }
+
+        [Fact]
+        public void RowNamingARegisteredServerMatchesItsServer()
+        {
+            var s = Settings();
+            s.Servers.Add(Row("Greenhouse (prod)", "Production"));
+            var old = EnvironmentResolver.RegisteredServerName;
+            try
+            {
+                EnvironmentResolver.RegisteredServerName = name => name == "Greenhouse (prod)" ? "gh-sql-01" : null;
+                Assert.Equal("Production", Resolve(s, "GH-SQL-01", "Orders"));
+                Assert.Equal(EnvironmentDefinition.NotSpecified, Resolve(s, "gh-sql-02", "Orders"));
+            }
+            finally
+            {
+                EnvironmentResolver.RegisteredServerName = old;
+            }
+        }
+
+        [Fact]
+        public void WholeServerRulesMoveIntoMyServers()
+        {
+            var s = Settings(("PROD-SQL-01", "*", "Production"), ("stage-app-01", "", "Test"), ("PROD-SQL-01", "Scratch", "Sandbox"),
+                ("dev-*", "*", "Development"), ("quiet-01", "*", EnvironmentDefinition.NotSpecified));
+            s.Servers.Add(Row("prod-sql-01", "", database: "Shop"));
+            s.Servers.Add(Row("Greenhouse (prod)", ""));
+            var before = new[] { ("PROD-SQL-01", "Shop"), ("PROD-SQL-01", "Scratch"), ("stage-app-01", "x"), ("dev-02", "x"), ("quiet-01", "x") };
+            var expected = new List<string>();
+            foreach (var (server, db) in before) expected.Add(Resolve(s, server, db));
+
+            Assert.Equal(2, EnvironmentResolver.MoveServerRules(s, null, Machine));
+
+            Assert.Equal("Production", s.Servers[0].Environment);
+            Assert.Equal("", s.Servers[1].Environment);
+            var added = s.Servers[2];
+            Assert.Equal("stage-app-01", added.Server);
+            Assert.Equal("Test", added.Environment);
+            Assert.False(added.Menu || added.OpenQuery || added.SelectDatabase || added.ConnectAtStartup);
+            Assert.Equal(3, s.EnvironmentRules.Count); // the database rule, the wildcard and (Not specified) stay
+            for (int i = 0; i < before.Length; i++) Assert.Equal(expected[i], Resolve(s, before[i].Item1, before[i].Item2));
+            // Once a row has an environment, nothing moves again.
+            s.EnvironmentRules.Add(new EnvironmentRule { Server = "new-01", Database = "*", Environment = "Test" });
+            Assert.Equal(0, EnvironmentResolver.MoveServerRules(s, null, Machine));
+        }
+
+        [Fact]
+        public void OverlappingWholeServerRulesStay()
+        {
+            var s = Settings(("prod-sql01", "*", "Production"), ("prod-sql01.corp.local", "*", "Test"), ("other-01", "*", "Test"));
+            Assert.Equal(1, EnvironmentResolver.MoveServerRules(s, null, Machine));
+            Assert.Equal(2, s.EnvironmentRules.Count);
+            Assert.Equal("other-01", Assert.Single(s.Servers).Server);
+        }
+
+        [Fact]
+        public void MovedRuleFillsTheRowNamingItsRegistration()
+        {
+            var s = Settings(("gh-sql-01", "*", "Production"));
+            s.Servers.Add(Row("Greenhouse (prod)", ""));
+            Assert.Equal(1, EnvironmentResolver.MoveServerRules(s, name => name == "Greenhouse (prod)" ? "gh-sql-01" : null, Machine));
+            Assert.Equal("Production", Assert.Single(s.Servers).Environment);
+            Assert.Empty(s.EnvironmentRules);
+        }
     }
 }
