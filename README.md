@@ -6,6 +6,11 @@
 T-SQL formatting and IntelliSense for SQL Server Management Studio 17 through 22, with the same engine
 in VS Code and Azure Data Studio. Inside the apps it is just called Quill.
 
+![Snippets, table completion with an alias, Tab on * to the column list, Tab after ALTER PROCEDURE to the definition, and Format Document](docs/media/quill-demo.gif)
+
+<sub>Drawn from Quill's own output against a made-up database by [tools/demo](tools/demo), not recorded in SSMS.
+Also as [MP4](docs/media/quill-demo.mp4).</sub>
+
 ## What it does
 
 ### Formatting
@@ -20,6 +25,8 @@ in VS Code and Azure Data Studio. Inside the apps it is just called Quill.
   batch that doesn't match is left as it was. Code between `-- noformat` and `-- endnoformat` is never
   touched.
 - Works with vim: `==`, `=ip` and `gg=G` in ViEmu or VsVim format by statement.
+
+![Quill Settings: formatting options with a live preview of the query](docs/media/settings-formatting.png)
 
 ### Completion
 
@@ -41,6 +48,8 @@ in VS Code and Azure Data Studio. Inside the apps it is just called Quill.
 - Write your own on the Snippets page of Quill Settings, or select some SQL and use Tools > Quill > New
   Snippet from Selection.
 
+![Quill Settings: the Snippets page](docs/media/settings-snippets.png)
+
 ### Safety
 
 - Asks before running a DELETE or UPDATE without WHERE, a TRUNCATE or a DROP, on the environments you
@@ -48,6 +57,8 @@ in VS Code and Azure Data Studio. Inside the apps it is just called Quill.
 - Colors query tabs by environment, so production never looks like a sandbox, and shows server and
   database in tab and window titles.
 - Tells you when a long query finishes, and reminds you of open transactions.
+
+![Quill Settings: environments, their colors and warnings, and which servers are which](docs/media/settings-environments.png)
 
 ### More in SSMS
 
@@ -95,6 +106,8 @@ VS Code package, run `npm run package` in `hosts/vscode` first. Tests:
 ```
 dotnet test tests/Quill.Core.Tests -c Release
 ```
+
+`tools/demo/make-demo.sh` redraws the demo at the top of this page from the current engine.
 
 `src/Quill.Cli` is a command-line front end to the same engine (`quill format`, `quill check`,
 `quill complete`, `quill crud` and more; run it without arguments for the list).
