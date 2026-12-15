@@ -100,8 +100,8 @@ VS Code and Azure Data Studio get formatting, completion, snippets and alias ren
 1. Download `Quill-Setup.exe` from the [latest release](https://github.com/ianwitherow/quill-for-sql/releases/latest).
 2. Close SSMS and run it. Setup lists every SSMS, VS Code and Azure Data Studio on the machine; pick the
    ones you want.
-3. If Windows says it protected your PC, choose **More info**, then **Run anyway**. That's because the
-   file isn't signed yet (see [Code signing policy](#code-signing-policy)).
+3. If Windows says it protected your PC, choose **More info**, then **Run anyway**. Windows shows this
+   for programs that aren't code-signed.
 
 In SSMS, everything is under **Tools > Quill**. VS Code and Azure Data Studio need the .NET 8 runtime;
 [hosts/vscode/README.md](hosts/vscode/README.md) shows how to make Quill the SQL formatter there.
@@ -123,18 +123,6 @@ request contains nothing about you beyond what any web request does (see
 Turn it off in Quill Settings > Updates. Quill also reads object names from the SQL Servers you connect
 to, for completion; that stays on your machine.
 
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
-
-- Committers and reviewers: [the repository owner](https://github.com/ianwitherow)
-- Approvers: [the repository owner](https://github.com/ianwitherow)
-- Privacy: Quill sends nothing anywhere except its update check; see [Privacy](#privacy).
-
-Only the releases built from this repository by the [Release workflow](.github/workflows/release.yml)
-are signed. Signing starts once SignPath accepts the project; until then, releases are unsigned.
-
 ## Building
 
 You need Windows, the .NET 10 SDK, the .NET 8 runtime (for the tests) and Node.js.
@@ -151,7 +139,7 @@ closed.
 - `src/Quill.Cli` runs the same engine from the command line: `quill format`, `quill check`,
   `quill complete` and more. Run it with no arguments for the list.
 - `tools/demo/make-demo.sh` redraws the demos above from the current code.
-- [docs/RELEASING.md](docs/RELEASING.md) covers releases and code signing.
+- [docs/RELEASING.md](docs/RELEASING.md) covers releases.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how Quill fits together, and
   [docs/ROADMAP.md](docs/ROADMAP.md) lists every feature and its status.
 

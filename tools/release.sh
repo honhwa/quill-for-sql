@@ -2,8 +2,8 @@
 # Starts a release of Quill: sets the version, builds and tests the shareable build here first, makes the
 # personal build (artifacts/release/Quill-Setup-Personal.exe, never uploaded: some of its fonts are not ours
 # to redistribute), then commits "Release v<version>", tags it and pushes. The tag starts the Release
-# workflow (.github/workflows/release.yml), which builds Quill-Setup.exe again on GitHub, has it signed and
-# publishes the release. See docs/RELEASING.md.
+# workflow (.github/workflows/release.yml), which builds Quill-Setup.exe again on GitHub and publishes the
+# release. See docs/RELEASING.md.
 #
 #   tools/release.sh 0.3.0
 #

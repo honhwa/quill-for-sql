@@ -223,7 +223,7 @@ namespace Quill.Setup
             };
             BuildExtras();
             BuildAdvanced();
-            // Shown at install, as SignPath's terms ask of software that sends anything on its own.
+            // Shown at install: the one thing Quill sends anywhere on its own.
             var updateNote = new Label
             {
                 Text = "Quill for SSMS checks GitHub for new versions when SSMS starts and once a day. "
