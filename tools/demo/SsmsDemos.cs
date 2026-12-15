@@ -181,6 +181,29 @@ static class SsmsDemos
 
     static string Sql(string s) => s.Replace("\r\n", "\n");
 
+    /// <summary>The pointer onto a row of the tab list: what the row's MouseEnter does (the hover color, and that window's SQL in the preview).</summary>
+    static void Hover(Recorder r, TabListWindow list, Border host, int index, double seconds, double hold)
+    {
+        var hovered = Ui.Get<IList>(list, "_rows")[index];
+        var element = (FrameworkElement)hovered.GetType().GetField("Element").GetValue(hovered);
+        var at = element.TransformToAncestor(host).Transform(new Point(150, element.ActualHeight / 2));
+        r.MoveTo(new Point(ListRect.X + at.X, ListRect.Y + at.Y), seconds);
+        Ui.Set(list, "_hover", hovered);
+        Ui.Call(list, "Paint");
+        Ui.Call(list, "ShowPreview");
+        r.Overlay = Ui.Render(host, ListRect.Width, ListRect.Height);
+        r.Add(hold);
+    }
+
+    /// <summary>The pointer has left the rows (their panel's MouseLeave): the selected window shows again.</summary>
+    static void Unhover(Recorder r, TabListWindow list, Border host)
+    {
+        Ui.Set(list, "_hover", null);
+        Ui.Call(list, "Paint");
+        Ui.Call(list, "ShowPreview");
+        r.Overlay = Ui.Render(host, ListRect.Width, ListRect.Height);
+    }
+
     // ------------------------------------------------------------------ tabs
 
     public static List<Frame> Tabs()
@@ -255,35 +278,18 @@ static class SsmsDemos
         r.Pointer = new Point(700, 330);
         r.Add(1.4);
 
-        // The pointer over a row: what the row's MouseEnter does (the hover color, and that window's SQL in the preview)
         r.Caption = "Point at a window to see its SQL";
-        var listRows = Ui.Get<IList>(list, "_rows");
-        void Hover(int index, double seconds, double hold)
-        {
-            var hovered = listRows[index];
-            var element = (FrameworkElement)hovered.GetType().GetField("Element").GetValue(hovered);
-            var at = element.TransformToAncestor(host).Transform(new Point(150, element.ActualHeight / 2));
-            r.MoveTo(new Point(ListRect.X + at.X, ListRect.Y + at.Y), seconds);
-            Ui.Set(list, "_hover", hovered);
-            Ui.Call(list, "Paint");
-            Ui.Call(list, "ShowPreview");
-            r.Overlay = Ui.Render(host, ListRect.Width, ListRect.Height);
-            r.Add(hold);
-        }
-        Hover(2, 0.6, 1.0);
-        Hover(3, 0.3, 1.0);
-        Hover(4, 0.35, 1.1);
-        Hover(5, 0.3, 1.0);
+        Hover(r, list, host, 2, 0.6, 1.0);
+        Hover(r, list, host, 3, 0.3, 1.0);
+        Hover(r, list, host, 4, 0.35, 1.1);
+        Hover(r, list, host, 5, 0.3, 1.0);
 
-        // Up to the search box: leaving the rows (their panel's MouseLeave) shows the selected window again
+        // Up to the search box: leaving the rows shows the selected window again
         r.Caption = "Type to search tab names, servers and the SQL inside";
         var filter = Ui.Get<TextBox>(list, "_filter");
         var box = Ui.CenterIn(filter, host);
         r.MoveTo(new Point(ListRect.X + box.X + 160, ListRect.Y + box.Y + 2), 0.6);
-        Ui.Set(list, "_hover", null);
-        Ui.Call(list, "Paint");
-        Ui.Call(list, "ShowPreview");
-        r.Overlay = Ui.Render(host, ListRect.Width, ListRect.Height);
+        Unhover(r, list, host);
         r.Add(0.3);
         foreach (char c in "shipped")
         {
@@ -314,23 +320,33 @@ static class SsmsDemos
         r.Add(0.2, key: "Enter");
         r.Add(1.2);
 
-        // 3. Ctrl+Shift+T
-        r.Scene = 3; r.Caption = "Closed one by mistake? Ctrl+Shift+T brings it back";
-        r.Add(0.3);
-        strip.Remove(reopened);
-        Strip(r, strip, products);
-        r.Add(0.3, key: "Ctrl+F4");
-        r.Add(0.6);
+        // 3. Ctrl+Shift+T: a window closed by mistake (its × clicked), then brought back
+        r.Scene = 3; r.Caption = "Closed a window by mistake?";
+        r.Pointer = new Point(560, 260);
+        r.Add(0.8);
+        r.MoveTo(Renderer.CloseButton(r.Tabs, r.ActiveTab), 0.8);
+        r.Add(0.4);
+        r.Click(() =>
+        {
+            strip.Remove(reopened);
+            Strip(r, strip, products);
+        });
+        r.Add(1.2);
+        r.MoveTo(new Point(620, 300), 0.6);
+        r.Caption = "Ctrl+Shift+T brings it back, SQL and all";
+        r.Add(0.9);
+        r.Add(0.35, key: "Ctrl+Shift+T");
         strip.Add(reopened);
         Strip(r, strip, reopened);
-        r.Add(0.3, key: "Ctrl+Shift+T");
-        r.Add(1.1);
+        r.Add(0.65, key: "Ctrl+Shift+T");
+        r.Add(1.8);
+        r.Pointer = null;
 
         // 4. SSMS ends with the windows open
         r.Scene = 4; r.Caption = "SSMS ended with query windows open?";
         r.Ended = true;
         r.Tabs = new List<DemoTab>();
-        r.Add(1.1);
+        r.Add(2.0);
         var ended = DateTime.UtcNow.AddMinutes(-1);
         var recovered = new List<TabRecord>();
         foreach (var s in strip)
@@ -348,6 +364,7 @@ static class SsmsDemos
         r.Ended = false;
         Strip(r, new List<TabState>(), null);
         r.Caption = "At the next start, Quill offers them back";
+        r.Add(0.9);
 
         // The notification, as TabsFeature.OfferRecovered words it
         var content = new ToastContent
@@ -365,10 +382,9 @@ static class SsmsDemos
         r.Toast = toastImage;
         r.ToastRect = new Rect(960 - toast.Width - 14, 490 - th - 14, toast.Width, th);
         r.MoveTo(new Point(430, 250));
+        r.Add(2.2);
+        r.MoveTo(new Point(r.ToastRect.X + 150, r.ToastRect.Y + th / 2 + 6), 0.9);
         r.Add(0.4);
-        r.Add(1.0);
-        r.MoveTo(new Point(r.ToastRect.X + 150, r.ToastRect.Y + th / 2 + 6), 0.8);
-        r.Add(0.2);
 
         var list2 = Ui.New<TabListWindow>(true);
         var host2 = Ui.Detach(list2);
@@ -379,19 +395,23 @@ static class SsmsDemos
             r.Toast = null;
             r.Overlay = listImage;
         });
-        r.Caption = "Their SQL is all there: reopen them in one go";
-        r.Add(1.6);
+        r.Caption = "Their SQL is all there, marked \"SSMS ended\"";
+        r.Add(1.2);
+        Hover(r, list2, host2, 1, 0.7, 1.3);
+        Hover(r, list2, host2, 2, 0.35, 1.3);
+        r.Caption = "Reopen them in one go";
         var reopen = Ui.Descendants(host2).OfType<Button>().First(b => Ui.Descendants(b).OfType<TextBlock>().Any(t => t.Text.StartsWith("Reopen all", StringComparison.Ordinal)));
         var at = Ui.CenterIn(reopen, host2);
-        r.MoveTo(new Point(ListRect.X + at.X, ListRect.Y + at.Y + 3), 0.8);
-        r.Add(0.2);
+        r.MoveTo(new Point(ListRect.X + at.X, ListRect.Y + at.Y + 3), 0.9);
+        Unhover(r, list2, host2);
+        r.Add(0.6);
         r.Click(() =>
         {
             r.Overlay = null;
             Strip(r, strip, reopened);
             r.Caption = "Every window back, as it was";
         });
-        r.Add(1.8);
+        r.Add(2.8);
         return r.Frames;
     }
 

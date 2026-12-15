@@ -161,7 +161,13 @@ static class Renderer
                 dc.DrawRectangle(new SolidColorBrush(c), null, new Rect(tab.X, tab.Y, tab.Width, 3));
             }
             dc.DrawText(title, new Point(tab.X + 12, tab.Y + 7));
-            if (active) dc.DrawText(Text("×", Ui, 13, Dim), new Point(tab.Right - 19, tab.Y + 5));
+            if (active)
+            {
+                var close = CloseRect(tab);
+                bool hot = f.Pointer != null && close.Contains(f.Pointer.Value);
+                if (hot) dc.DrawRoundedRectangle(B("#4A4A4F"), null, close, 3, 3);
+                dc.DrawText(Text("×", Ui, 13, hot ? White : Dim), new Point(tab.Right - 19, tab.Y + 5));
+            }
             x = tab.Right + 2;
         }
         if (f.ActiveTab < 0 || f.ActiveTab >= f.Tabs.Count) return;
@@ -172,6 +178,27 @@ static class Renderer
         var dot = string.IsNullOrEmpty(a.Color) ? null : Quill.Ssms.Features.Chrome.ChromeGuard.ParseColor(a.Color);
         if (dot != null) dc.DrawEllipse(new SolidColorBrush(dot.Value), null, new Point(W - where.Width - 26, TabH / 2 + 1), 4, 4);
         dc.DrawText(where, new Point(W - where.Width - 14, TabH / 2 - where.Height / 2 + 1));
+    }
+
+    /// <summary>The close button (×) on a tab, as DrawTabs draws it.</summary>
+    static Rect CloseRect(Rect tab) => new Rect(tab.Right - 23, tab.Y + 6, 16, 16);
+
+    /// <summary>The middle of the active tab's close button, for the pointer to click.</summary>
+    public static Point CloseButton(List<DemoTab> tabs, int active)
+    {
+        double x = 10;
+        for (int i = 0; i < tabs.Count; i++)
+        {
+            var title = Text(tabs[i].Name, i == active ? UiSemi : Ui, 12.5, White);
+            var tab = new Rect(x, 7, title.Width + 44, TabH - 7);
+            if (i == active)
+            {
+                var close = CloseRect(tab);
+                return new Point(close.X + close.Width / 2, close.Y + close.Height / 2);
+            }
+            x = tab.Right + 2;
+        }
+        throw new ArgumentOutOfRangeException(nameof(active));
     }
 
     /// <summary>SSMS with no query window open.</summary>
