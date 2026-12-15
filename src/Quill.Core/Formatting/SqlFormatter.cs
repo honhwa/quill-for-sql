@@ -507,7 +507,7 @@ namespace Quill.Core.Formatting
 
         // ------------------------------------------------------------------ batch formatting
 
-        private sealed class BatchOutput
+        internal sealed class BatchOutput
         {
             public string Text;
             public Dictionary<int, int> Offsets;
@@ -528,6 +528,21 @@ namespace Quill.Core.Formatting
                 return null;
             }
             return new BatchOutput { Text = text, Offsets = renderer.TokenOffsets };
+        }
+
+        /// <summary>
+        /// For <see cref="StyleLearner"/>: lays out an already parsed batch with this profile, "\n" line ends and
+        /// no token check, and says where each source token went. The learner tries hundreds of profiles on one
+        /// parse, and compares tokens itself.
+        /// </summary>
+        internal BatchOutput Layout(ParsedBatch batch)
+        {
+            var analysis = new BatchAnalysis(batch.Script, batch.Tokens, _p.TextCase, null);
+            var noFormat = TagRegions.Find(batch.Tokens, _p.Misc.NoFormatStartTag, _p.Misc.NoFormatEndTag);
+            var emitter = new Emitter(batch.Tokens, _p, analysis, noFormat);
+            var doc = emitter.EmitBatch(batch.Statements);
+            var renderer = new Renderer(_p.Text, "\n");
+            return new BatchOutput { Text = renderer.Render(doc, 0), Offsets = renderer.TokenOffsets };
         }
 
         internal string FormatForTest(string sql)
