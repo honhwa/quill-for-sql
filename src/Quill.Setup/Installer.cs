@@ -37,6 +37,7 @@ namespace Quill.Setup
             Directory.CreateDirectory(t.ExtensionsFolder);
             if (Directory.Exists(t.QuillFolder))
             {
+                FileLocks.EnsureNotInUse(t.QuillFolder, "click Install again");
                 DeleteFolder(t.QuillFolder);
                 _log("  removed the previous Quill folder");
             }
@@ -62,6 +63,7 @@ namespace Quill.Setup
                 return;
             }
             _log($"{t.Title}: removing {t.QuillFolder}");
+            FileLocks.EnsureNotInUse(t.QuillFolder, "click Uninstall again");
             DeleteFolder(t.QuillFolder);
             ConfigurationChanged(t);
             ClearMefCache(t);

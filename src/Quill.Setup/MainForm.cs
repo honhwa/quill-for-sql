@@ -33,7 +33,7 @@ namespace Quill.Setup
         private FlowLayoutPanel _list;
         private CheckBox _sqlComplete;
         private Label _sqlCompleteNote;
-        private Label _warning;
+        private LinkLabel _warning;
         private ProgressBar _progress;
         private Label _result;
         private TextBox _details;
@@ -43,6 +43,9 @@ namespace Quill.Setup
         private Button _close;
         private bool _busy;
         private HashSet<string> _running = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Quill Settings windows running now (it stays open after SSMS closes, and holds files in Quill's SSMS folder).</summary>
+        private List<(int Id, string Path)> _settingsRunning = new List<(int, string)>();
+        private readonly HashSet<int> _askedToClose = new HashSet<int>();
 
         private enum Extra { VsVim, Vimrc, Shortcuts, Look, Options, Profiles, Snippets }
 
@@ -228,7 +231,8 @@ namespace Quill.Setup
                 Margin = new Padding(0, 6, 0, 2),
                 Visible = !_uninstallMode,
             };
-            _warning = new Label { ForeColor = Warn, AutoSize = true, MaximumSize = new Size(590, 0), Margin = new Padding(0, 2, 0, 4), Visible = false };
+            _warning = new LinkLabel { ForeColor = Warn, LinkColor = Accent, ActiveLinkColor = Accent, AutoSize = true, MaximumSize = new Size(590, 0), Margin = new Padding(0, 2, 0, 4), Visible = false };
+            _warning.LinkClicked += (s, e) => FileLocks.AskSettingsToClose(BlockingSettings().Select(x => x.Id));
             _progress = new ProgressBar { Style = ProgressBarStyle.Marquee, Height = 6, Dock = DockStyle.Top, Margin = new Padding(0, 4, 0, 4), Visible = false };
             _result = new Label { AutoSize = true, MaximumSize = new Size(590, 0), Margin = new Padding(0, 2, 0, 2), Visible = false };
             _toggleDetails = new LinkLabel { Text = "Show details", AutoSize = true, Margin = new Padding(0, 2, 0, 2), Visible = false, LinkColor = Accent };
@@ -625,6 +629,7 @@ namespace Quill.Setup
             targets.AddRange(SsmsTarget.FindAll());
             if (Payload.HasVsix) targets.AddRange(CodeTarget.FindAll());
             _running = SsmsTarget.RunningIdeFolders();
+            _settingsRunning = FileLocks.RunningSettings();
 
             _list.SuspendLayout();
             _list.Controls.Clear();
@@ -740,19 +745,31 @@ namespace Quill.Setup
         {
             if (_busy) return;
             var now = SsmsTarget.RunningIdeFolders();
-            if (now.SetEquals(_running)) return;
+            var settings = FileLocks.RunningSettings();
+            if (now.SetEquals(_running) && settings.Select(x => x.Id).OrderBy(x => x).SequenceEqual(_settingsRunning.Select(x => x.Id).OrderBy(x => x))) return;
             _running = now;
+            _settingsRunning = settings;
             UpdateStatuses();
             UpdateButtons();
         }
 
         private IEnumerable<Row> Checked => _rows.Where(r => r.Check.Checked);
 
+        /// <summary>Quill Settings windows running from the Quill folder of a ticked SSMS (or from somewhere Windows won't say).</summary>
+        private List<(int Id, string Path)> BlockingSettings()
+        {
+            var folders = Checked.Where(r => r.Ssms != null).Select(r => r.Ssms.QuillFolder.TrimEnd('\\') + "\\").ToList();
+            if (folders.Count == 0) return new List<(int, string)>();
+            return _settingsRunning.Where(x => x.Path == null || folders.Any(f => x.Path.StartsWith(f, StringComparison.OrdinalIgnoreCase))).ToList();
+        }
+
         private void UpdateButtons()
         {
             var open = Checked.Where(r => r.Ssms != null && r.Ssms.IsRunning(_running)).Select(r => "SSMS " + r.Ssms.Major).ToList();
             if (_updateMode)
                 foreach (var r in Checked.Where(r => r.Ssms != null && r.Ssms.IsRunning(_running))) _seenRunning.Add(r.Ssms.Ide);
+            var settingsOpen = open.Count == 0 ? BlockingSettings() : new List<(int Id, string Path)>();
+            _warning.LinkArea = new LinkArea(0, 0);
             if (open.Count > 0)
             {
                 _warning.Text = _updateMode
@@ -763,14 +780,31 @@ namespace Quill.Setup
                       + "This clears by itself once SSMS has closed.";
                 _warning.Visible = true;
             }
+            else if (settingsOpen.Count > 0)
+            {
+                if (_updateMode)
+                {
+                    // Quill's Update was chosen in SSMS: close Quill Settings too, once (it still asks about unsaved changes).
+                    var ask = settingsOpen.Select(x => x.Id).Where(id => _askedToClose.Add(id)).ToList();
+                    if (ask.Count > 0) FileLocks.AskSettingsToClose(ask);
+                    _warning.Text = "Waiting for Quill Settings to close. Quill updates as soon as it has: it uses Quill's files while it runs.";
+                }
+                else
+                {
+                    const string close = "Close it";
+                    _warning.Text = "Quill Settings is open: it uses Quill's files while it runs, and stays open after SSMS closes. " + close + " to continue.";
+                    _warning.LinkArea = new LinkArea(_warning.Text.IndexOf(close, StringComparison.Ordinal), close.Length);
+                }
+                _warning.Visible = true;
+            }
             else _warning.Visible = false;
 
             bool anyExtra = CheckedExtras.Any();
             bool any = Checked.Any() || anyExtra;
             bool anyRemovable = Checked.Any(r => r.Target.Quill != QuillState.NotInstalled
                 || (r.Ssms != null && r.Ssms.SqlComplete == SqlCompleteState.OffByQuill));
-            _install.Enabled = !_busy && any && open.Count == 0;
-            _uninstall.Enabled = !_busy && anyRemovable && open.Count == 0;
+            _install.Enabled = !_busy && any && open.Count == 0 && settingsOpen.Count == 0;
+            _uninstall.Enabled = !_busy && anyRemovable && open.Count == 0 && settingsOpen.Count == 0;
             _install.Text = any && Checked.All(r => r.Target.Quill != QuillState.NotInstalled) ? "Update" : "Install";
             _close.Enabled = !_busy;
             foreach (var r in _rows)
@@ -790,7 +824,7 @@ namespace Quill.Setup
             UpdateAdvanced();
 
             // Update mode: go as soon as nothing ticked is open (once; afterwards the buttons work as usual).
-            if (_updateMode && !_updateStarted && !_busy && Checked.Any() && open.Count == 0)
+            if (_updateMode && !_updateStarted && !_busy && Checked.Any() && open.Count == 0 && settingsOpen.Count == 0)
             {
                 _updateStarted = true;
                 BeginInvoke(new Action(async () => await RunAsync(install: true)));
@@ -979,7 +1013,13 @@ namespace Quill.Setup
 
         private void ShowResult(bool install, List<string> done, Exception error, List<string> extrasDone, List<string> problems)
         {
-            if (error != null)
+            if (error is FilesInUseException)
+            {
+                // Nothing was removed: say who has the files and what to do, without the stack trace.
+                _result.ForeColor = Warn;
+                _result.Text = error.Message + (done.Count > 0 ? $"\r\nFinished before that: {Join(done)}." : "");
+            }
+            else if (error != null)
             {
                 _result.ForeColor = Bad;
                 _result.Text = "Something went wrong: " + error.Message
