@@ -244,9 +244,12 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     `ScriptFactory.CreateNewBlankScript`, one per matching rule (`Core/Analysis/OpenQueryRules`, server
     matching as for environment rules). Roots already there when Quill starts count only during SSMS's
     first 90 seconds, so a connection made at startup still opens its window.
-    `objectExplorer.openQuerySelectsDatabase` first selects the database in the tree with the
-    `IObjectExplorerService` FindNode and SynchronizeTree (Synchronize's own path, which expands the
-    Databases folder), then folds the database node again.
+    `objectExplorer.openQuerySelectsDatabase` also selects the database in the tree: a timer waits until the
+    server node has built its folders (`ExplorerHierarchyNode.Expanding` false, `ChildrenEnumerated` true),
+    expands Databases with `TreeNode.Expand` (Object Explorer's own background build), waits for that, and
+    selects the database node without expanding it. Not `IObjectExplorerService.SynchronizeTree`: right after
+    connecting it can reach the Databases node before it is in the tree, and its synchronous enumerate then
+    leaves the folder on "expanding..." until refreshed (SSMS 22).
 - `Vim/VsVimSurround` (SSMS 21/22 with VsVim; `vim.surround`): vim-surround's `ys{motion}{char}`, `yss`,
   `ds`, `cs` and visual `S`. VsVim has no plugin API and Quill has no reference to it: per SQL view it finds
   VsVim by reflection (the `Vim.IVimTextBuffer` in the text buffer's properties gives `IVim`, and

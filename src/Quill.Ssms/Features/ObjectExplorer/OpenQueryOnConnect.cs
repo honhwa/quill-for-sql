@@ -135,8 +135,8 @@ namespace Quill.Ssms.Features.ObjectExplorer
             var settings = QuillHost.Engine.Settings;
             var databases = OpenQueryRules.DatabasesFor(settings, server);
             if (databases.Count == 0) return;
-            // First, as it brings Object Explorer forward: the query window opened next takes the focus back.
-            if (settings.ObjectExplorer.OpenQuerySelectsDatabase) SelectDatabase(node.TreeView, urn, databases[0]);
+            // Waits for Object Explorer in the background; the selection does not take the focus from the window.
+            if (settings.ObjectExplorer.OpenQuerySelectsDatabase) SelectDatabase(node, urn, databases[0]);
             foreach (var database in databases)
             {
                 try
@@ -162,86 +162,116 @@ namespace Quill.Ssms.Features.ObjectExplorer
         }
 
         /// <summary>
-        /// Expands the server's Databases folder and selects the database, so the tree shows which database the
-        /// window is on: Object Explorer's own FindNode and SynchronizeTree (what Synchronize uses). SynchronizeTree
-        /// also expands the node it selects, later, once the folder has loaded; <see cref="KeepFolded"/> folds the
-        /// database again when that happens.
+        /// Expands the server's Databases folder and selects the database (not expanded), so the tree shows which
+        /// database the window is on. Everything goes through Object Explorer's own asynchronous expand, as if
+        /// clicked: a timer waits until the server node has finished building its folders, expands Databases
+        /// (TreeNode.Expand, so OnBeforeExpand builds it in the background), waits for that build, then selects
+        /// the database node.
+        ///
+        /// Not ObjectExplorerService.FindNode/SynchronizeTree: right after connecting, the server's folders are
+        /// still being built on a worker thread, and SynchronizeTree can find the Databases node before it is in
+        /// the tree (TreeView null). Its synchronous EnumerateChildren then marks the folder enumerated without
+        /// adding anything, and the folder stays on "expanding..." until refreshed (SSMS 22).
         /// </summary>
-        private static void SelectDatabase(TreeView tree, string serverUrn, string database)
+        private static void SelectDatabase(TreeNode server, string serverUrn, string database)
         {
-            try
-            {
-                var type = AppDomain.CurrentDomain.GetAssemblies()
-                    .FirstOrDefault(a => a.GetName().Name == "SqlWorkbench.Interfaces")
-                    ?.GetType("Microsoft.SqlServer.Management.UI.VSIntegration.ObjectExplorer.IObjectExplorerService");
-                var service = type != null ? QuillHost.Services?.Get<object>(type) : null;
-                var find = type?.GetMethod("FindNode");
-                var sync = type?.GetMethod("SynchronizeTree");
-                if (service == null || find == null || sync == null)
-                {
-                    QuillHost.LogOnce("open-on-connect-sync", "Open query on connect: no Object Explorer service to select the database with");
-                    return;
-                }
-                var node = find.Invoke(service, new object[] { serverUrn + "/Database[@Name='" + database.Replace("'", "''") + "']" });
-                if (node == null)
-                {
-                    Log.Write($"Open query on connect: no database {database} in Object Explorer under {serverUrn}");
-                    return;
-                }
-                if (tree != null) KeepFolded(tree, database);
-                sync.Invoke(service, new[] { node });
-            }
-            catch (Exception ex)
-            {
-                Log.Error($"Open query on connect (select {database} in Object Explorer)", ex);
-            }
-        }
-
-        /// <summary>
-        /// Folds the database node the first time it expands in the next 20 seconds (SynchronizeTree's doing; the
-        /// folder loads in the background, so it comes after SynchronizeTree returns). Once only: a later expand is
-        /// yours.
-        /// </summary>
-        private static void KeepFolded(TreeView tree, string database)
-        {
-            Timer expiry = null;
-            TreeViewEventHandler onExpand = null;
+            var tree = server?.TreeView;
+            if (tree == null || tree.IsDisposed) return;
+            string databaseUrn = serverUrn + "/Database[@Name='" + database.Replace("'", "''") + "']";
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
+            bool expandedServer = false, expandedFolder = false;
+            var timer = new Timer { Interval = 250 };
             void Stop()
             {
-                tree.AfterExpand -= onExpand;
-                expiry?.Stop();
-                expiry?.Dispose();
-                expiry = null;
+                timer.Stop();
+                timer.Dispose();
             }
-            onExpand = (s, e) =>
+            timer.Tick += (s, e) =>
             {
                 try
                 {
-                    var n = e.Node;
-                    if (n?.Parent == null || !string.Equals(n.Text, database, StringComparison.OrdinalIgnoreCase)) return;
-                    Stop();
-                    tree.BeginInvoke(new Action(() =>
+                    if (tree.IsDisposed || server.TreeView == null) { Stop(); return; }
+                    if (DateTime.UtcNow > deadline)
                     {
-                        try
+                        Stop();
+                        Log.Write($"Open query on connect: gave up selecting {database} in Object Explorer (the tree did not finish loading in time)");
+                        return;
+                    }
+
+                    // 1. The server node has built its folders, and they are in the tree.
+                    if (!Settled(server))
+                    {
+                        if (!expandedServer && !server.IsExpanded && !Expanding(server) && Enumerated(server) == false)
                         {
-                            if (n.TreeView != null && n.IsExpanded) n.Collapse();
+                            expandedServer = true;
+                            server.Expand();
                         }
-                        catch (Exception ex)
-                        {
-                            Log.Error("Open query on connect (fold the database)", ex);
-                        }
-                    }));
+                        return;
+                    }
+                    var folder = Child(server, n => PathEndsWith(n, "/Databases") || string.Equals(DisplayName(n), "Databases", StringComparison.OrdinalIgnoreCase));
+                    if (folder == null)
+                    {
+                        Stop();
+                        Log.Write("Open query on connect: no Databases folder under the server in Object Explorer");
+                        return;
+                    }
+
+                    // 2. Databases expanded the normal way.
+                    if (!expandedFolder)
+                    {
+                        expandedFolder = true;
+                        if (!folder.IsExpanded) folder.Expand();
+                        return;
+                    }
+
+                    // 3. Its databases built: select ours.
+                    if (!Settled(folder)) return;
+                    Stop();
+                    var node = Child(folder, n => string.Equals(Urn(n), databaseUrn, StringComparison.OrdinalIgnoreCase))
+                        ?? Child(folder, n => string.Equals(DisplayName(n), database, StringComparison.OrdinalIgnoreCase));
+                    if (node == null)
+                    {
+                        Log.Write($"Open query on connect: no database {database} in Object Explorer under {serverUrn}");
+                        return;
+                    }
+                    tree.SelectedNode = node;
+                    node.EnsureVisible();
                 }
                 catch (Exception ex)
                 {
-                    Log.Error("Open query on connect (fold the database)", ex);
+                    Stop();
+                    Log.Error($"Open query on connect (select {database} in Object Explorer)", ex);
                 }
             };
-            tree.AfterExpand += onExpand;
-            expiry = new Timer { Interval = 20000 };
-            expiry.Tick += (s, e) => Stop();
-            expiry.Start();
+            timer.Start();
         }
+
+        /// <summary>Not expanding, children enumerated (when Object Explorer says), and still in the tree.</summary>
+        private static bool Settled(TreeNode node) => node.TreeView != null && !Expanding(node) && Enumerated(node) != false;
+
+        /// <summary>ExplorerHierarchyNode.Expanding: building its children in the background ("(expanding...)").</summary>
+        private static bool Expanding(TreeNode node) => SsmsConnection.Prop(node, "Expanding") as bool? == true;
+
+        /// <summary>ExplorerHierarchyNode.ChildrenEnumerated, or null when the node does not say.</summary>
+        private static bool? Enumerated(TreeNode node) => SsmsConnection.Prop(node, "ChildrenEnumerated") as bool?;
+
+        private static TreeNode Child(TreeNode parent, Func<TreeNode, bool> match)
+        {
+            foreach (TreeNode n in parent.Nodes)
+                if (n.TreeView != null && match(n)) return n;
+            return null;
+        }
+
+        /// <summary>The node's name without the "(expanding...)" its Text shows while loading.</summary>
+        private static string DisplayName(TreeNode node) => SsmsConnection.Prop(node, "DisplayName") as string ?? node.Text;
+
+        /// <summary>ExplorerHierarchyNode.InvariantPath ("Server/Databases"): not translated, unlike the text.</summary>
+        private static bool PathEndsWith(TreeNode node, string suffix) =>
+            (SsmsConnection.Prop(node, "InvariantPath") as string)?.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) == true;
+
+        /// <summary>The node's URN (ContainedItem.Context.Context), as in Server[@Name='x']/Database[@Name='y'].</summary>
+        private static string Urn(TreeNode node) =>
+            SsmsConnection.Prop(SsmsConnection.Prop(SsmsConnection.Prop(node, "ContainedItem"), "Context"), "Context") as string;
 
         /// <summary>A copy of the node's connection: ObjectExplorer's internal Utils.GetUIConnectionWithDatabaseForNode.</summary>
         private static object UIConnectionFor(object nodeInformation)
