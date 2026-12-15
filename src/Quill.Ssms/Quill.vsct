@@ -9,6 +9,9 @@
     commands on the active editor (QuillPackage), which the text-view command filter handles.
   - Ctrl+K, Ctrl+J: Format Current Statement. Ctrl+K, Ctrl+D / Ctrl+K, Ctrl+F are bound to the standard
     commands too, in case the SSMS keymap lacks them.
+  - Tabs: Quill's tab list (Ctrl+K, Ctrl+T) and Reopen Closed Tab (Ctrl+Shift+T), in the Quill menu; the
+    document tab's context menu gets Rename Tab, Keep Tab Name, Tab Name From SQL, SSMS's Tab Name and the
+    tab list (IDM_VS_CTXT_EZDOCWINTAB). QueryStatus hides the name commands on tabs that are not query windows.
 -->
 <CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
 
@@ -38,6 +41,10 @@
       <!-- SSMS results grid context menu (SQLEditors: DisplaySqlResultsTabControl shows {33F13AC3-...}:0x70 on WM_CONTEXTMENU in a grid). -->
       <Group guid="guidQuillCmdSet" id="grpResultsGridContextQuill" priority="0x0600">
         <Parent guid="guidSqlEditorContextMenu" id="IDM_SqlResultsGridContext" />
+      </Group>
+      <!-- Document tab context menu (Close, Close All But This, ...). -->
+      <Group guid="guidQuillCmdSet" id="grpDocTabQuill" priority="0x0700">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_EZDOCWINTAB" />
       </Group>
       <Group guid="guidQuillCmdSet" id="grpQuillFormat" priority="0x0100">
         <Parent guid="guidQuillCmdSet" id="menuQuill" />
@@ -107,6 +114,58 @@
           <LocCanonicalName>.Quill.CopyResultsAsCsv</LocCanonicalName>
         </Strings>
       </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidTabList" priority="0x0050" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Strings>
+          <ButtonText>&amp;Tabs...</ButtonText>
+          <CanonicalName>.Quill.Tabs</CanonicalName>
+          <LocCanonicalName>.Quill.Tabs</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidReopenClosedTab" priority="0x0060" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Strings>
+          <ButtonText>Reopen Closed Ta&amp;b</ButtonText>
+          <CanonicalName>.Quill.ReopenClosedTab</CanonicalName>
+          <LocCanonicalName>.Quill.ReopenClosedTab</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidRenameTab" priority="0x0100" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpDocTabQuill" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>Rena&amp;me Tab...</ButtonText>
+          <CanonicalName>.Quill.RenameTab</CanonicalName>
+          <LocCanonicalName>.Quill.RenameTab</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidKeepTabName" priority="0x0200" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpDocTabQuill" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>&amp;Keep Tab Name</ButtonText>
+          <CanonicalName>.Quill.KeepTabName</CanonicalName>
+          <LocCanonicalName>.Quill.KeepTabName</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidAutomaticTabName" priority="0x0300" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpDocTabQuill" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>Tab Name From &amp;SQL</ButtonText>
+          <CanonicalName>.Quill.AutomaticTabName</CanonicalName>
+          <LocCanonicalName>.Quill.AutomaticTabName</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidSsmsTabName" priority="0x0400" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpDocTabQuill" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>SSMS&apos;s Tab &amp;Name</ButtonText>
+          <CanonicalName>.Quill.SsmsTabName</CanonicalName>
+          <LocCanonicalName>.Quill.SsmsTabName</LocCanonicalName>
+        </Strings>
+      </Button>
       <Button guid="guidQuillCmdSet" id="cmdidSettingsWindow" priority="0x0050" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
         <Strings>
@@ -159,12 +218,18 @@
     <CommandPlacement guid="guidQuillCmdSet" id="cmdidCopyResultsAsCsv" priority="0x0100">
       <Parent guid="guidQuillCmdSet" id="grpResultsGridContextQuill" />
     </CommandPlacement>
+    <!-- Quill's tab list also appears in the document tab context menu, after the name commands. -->
+    <CommandPlacement guid="guidQuillCmdSet" id="cmdidTabList" priority="0x0500">
+      <Parent guid="guidQuillCmdSet" id="grpDocTabQuill" />
+    </CommandPlacement>
   </CommandPlacements>
 
   <KeyBindings>
     <KeyBinding guid="guidQuillCmdSet" id="cmdidFormatStatement" editor="guidTextEditorScope" key1="K" mod1="Control" key2="J" mod2="Control" />
     <KeyBinding guid="guidVSStd2K" id="ECMD_FORMATDOCUMENT" editor="guidTextEditorScope" key1="K" mod1="Control" key2="D" mod2="Control" />
     <KeyBinding guid="guidVSStd2K" id="ECMD_FORMATSELECTION" editor="guidTextEditorScope" key1="K" mod1="Control" key2="F" mod2="Control" />
+    <KeyBinding guid="guidQuillCmdSet" id="cmdidTabList" editor="guidVSStd97" key1="K" mod1="Control" key2="T" mod2="Control" />
+    <KeyBinding guid="guidQuillCmdSet" id="cmdidReopenClosedTab" editor="guidVSStd97" key1="T" mod1="Control Shift" />
   </KeyBindings>
 
   <Symbols>
@@ -178,6 +243,7 @@
       <IDSymbol name="grpQuillSettings" value="0x1103" />
       <IDSymbol name="grpQuillTools" value="0x1104" />
       <IDSymbol name="grpResultsGridContextQuill" value="0x1140" />
+      <IDSymbol name="grpDocTabQuill" value="0x1150" />
       <IDSymbol name="cmdidFormatDocument" value="0x0100" />
       <IDSymbol name="cmdidFormatSelection" value="0x0101" />
       <IDSymbol name="cmdidFormatStatement" value="0x0102" />
@@ -190,6 +256,12 @@
       <IDSymbol name="cmdidOpenSnippets" value="0x0206" />
       <IDSymbol name="cmdidCopyResultsAsCsv" value="0x0207" />
       <IDSymbol name="cmdidSettingsWindow" value="0x0208" />
+      <IDSymbol name="cmdidTabList" value="0x0209" />
+      <IDSymbol name="cmdidReopenClosedTab" value="0x020A" />
+      <IDSymbol name="cmdidRenameTab" value="0x020B" />
+      <IDSymbol name="cmdidKeepTabName" value="0x020C" />
+      <IDSymbol name="cmdidAutomaticTabName" value="0x020D" />
+      <IDSymbol name="cmdidSsmsTabName" value="0x020E" />
     </GuidSymbol>
 
     <!-- SSMS: context menu of the SQL query editor window. -->

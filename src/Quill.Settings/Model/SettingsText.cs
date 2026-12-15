@@ -153,6 +153,7 @@ namespace Quill.Settings.Model
             // History
             ["TabSettings.SmartNames"] = "Name untitled query windows from their SQL",
             ["TabSettings.MaxNameLength"] = "Longest name (characters)",
+            ["TabSettings.ReplaceListButton"] = "Use Quill's tab list for the list button",
             ["TabSettings.KeepText"] = "Keep the text of query windows",
             ["TabSettings.KeepClosedDays"] = "Keep closed windows for (days)",
             ["TabSettings.MaxTextKb"] = "Skip windows bigger than (KB)",
@@ -250,7 +251,8 @@ namespace Quill.Settings.Model
 
             ["TabSettings.SmartNames"] = "SQLQuery1.sql becomes \"Orders, Customers\", \"UPDATE Customers\", or the comment the query starts with, and follows the SQL as you edit. Double-click a tab to keep its name; right-click it to rename it or go back to the automatic name.",
             ["TabSettings.MaxNameLength"] = "Longer names end in an ellipsis.",
-            ["TabSettings.KeepText"] = "Saved as you type, on this computer only, so Quill's tab list can reopen a closed window and windows come back after SSMS ends unexpectedly.",
+            ["TabSettings.ReplaceListButton"] = "The button at the end of the tabs opens Quill's list: sorted by when you last worked in each window, filtered as you type, with a preview. Quill > Tabs (Ctrl+K, Ctrl+T) opens it either way.",
+            ["TabSettings.KeepText"] = "Saved as you type, on this computer only, so Quill's tab list can reopen a closed window (Ctrl+Shift+T reopens the last one) and windows come back after SSMS ends unexpectedly.",
             ["TabSettings.KeepClosedDays"] = "Closed windows older than this are removed. 0 keeps them forever.",
             ["TabSettings.MaxTextKb"] = "Bigger windows are listed, but their text is not kept.",
             ["TabSettings.Folder"] = "Where the windows are kept. Empty: the tabs folder next to settings.json.",

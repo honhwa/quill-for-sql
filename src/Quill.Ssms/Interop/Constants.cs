@@ -45,6 +45,13 @@ namespace Quill.Ssms.Interop
         public const uint GenerateCrud = 0x0205;
         public const uint OpenSnippets = 0x0206;
         public const uint CopyResultsAsCsv = 0x0207;
+        // 0x0208: SettingsWindow.CommandId
+        public const uint TabList = 0x0209;
+        public const uint ReopenClosedTab = 0x020A;
+        public const uint RenameTab = 0x020B;
+        public const uint KeepTabName = 0x020C;
+        public const uint AutomaticTabName = 0x020D;
+        public const uint SsmsTabName = 0x020E;
     }
 
     internal static class Std2KCmd
@@ -93,6 +100,8 @@ namespace Quill.Ssms.Interop
     {
         public const uint Supported = 0x1;
         public const uint Enabled = 0x2;
+        public const uint Latched = 0x4;
+        public const uint Invisible = 0x20;
     }
 
     internal static class OleCmdExecOpt

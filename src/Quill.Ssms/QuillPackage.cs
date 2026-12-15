@@ -77,6 +77,7 @@ namespace Quill.Ssms
             {
                 if (!IsQuillCommand(prgCmds[i].cmdID)) return HResult.OLECMDERR_E_NOTSUPPORTED;
                 prgCmds[i].cmdf = OleCmdFlags.Supported | OleCmdFlags.Enabled;
+                if (IsTabNameCommand(prgCmds[i].cmdID)) prgCmds[i].cmdf = TabNameStatus(prgCmds[i].cmdID);
             }
             return HResult.S_OK;
         }
@@ -128,6 +129,18 @@ namespace Quill.Ssms
                     case Features.SettingsWindow.CommandId:
                         Features.SettingsWindow.Open();
                         break;
+                    case QuillCmd.TabList:
+                        Features.Tabs.TabListWindow.ShowOrActivate();
+                        break;
+                    case QuillCmd.ReopenClosedTab:
+                        Features.Tabs.TabsFeature.ReopenLastClosed();
+                        break;
+                    case QuillCmd.RenameTab:
+                    case QuillCmd.KeepTabName:
+                    case QuillCmd.AutomaticTabName:
+                    case QuillCmd.SsmsTabName:
+                        TabNameCommand(nCmdID);
+                        break;
                 }
             }
             catch (Exception ex)
@@ -142,7 +155,61 @@ namespace Quill.Ssms
             id == QuillCmd.FormatDocument || id == QuillCmd.FormatSelection || id == QuillCmd.FormatStatement ||
             id == QuillCmd.OpenSettings || id == QuillCmd.OpenProfile || id == QuillCmd.ReloadSettings ||
             id == QuillCmd.RefreshSuggestions || id == QuillCmd.ExecutionHistory || id == QuillCmd.GenerateCrud ||
-            id == QuillCmd.OpenSnippets || id == QuillCmd.CopyResultsAsCsv || id == Features.SettingsWindow.CommandId;
+            id == QuillCmd.OpenSnippets || id == QuillCmd.CopyResultsAsCsv || id == Features.SettingsWindow.CommandId ||
+            id == QuillCmd.TabList || id == QuillCmd.ReopenClosedTab || IsTabNameCommand(id);
+
+        private static bool IsTabNameCommand(uint id) =>
+            id == QuillCmd.RenameTab || id == QuillCmd.KeepTabName || id == QuillCmd.AutomaticTabName || id == QuillCmd.SsmsTabName;
+
+        /// <summary>The tab context menu's name commands: shown on query windows only; Keep Tab Name checked when kept.</summary>
+        private static uint TabNameStatus(uint id)
+        {
+            var state = Features.Tabs.TabsFeature.ContextState();
+            if (state == null) return OleCmdFlags.Supported | OleCmdFlags.Invisible;
+            uint flags = OleCmdFlags.Supported | OleCmdFlags.Enabled;
+            bool smart = Features.Tabs.TabsFeature.Settings.SmartNames;
+            switch (id)
+            {
+                case QuillCmd.KeepTabName:
+                    if (state.Locked && state.Record.CustomName.Length > 0) flags |= OleCmdFlags.Latched;
+                    if (!smart && !state.Locked) flags = OleCmdFlags.Supported | OleCmdFlags.Invisible;
+                    break;
+                case QuillCmd.AutomaticTabName:
+                    if (!smart || !Features.Tabs.TabsFeature.IsUntitled(state.Window)) flags = OleCmdFlags.Supported | OleCmdFlags.Invisible;
+                    else if (!state.Locked) flags |= OleCmdFlags.Latched;
+                    break;
+                case QuillCmd.SsmsTabName:
+                    if (state.Record.CustomName == "" || (!state.Locked && state.AutoName == null)) flags |= OleCmdFlags.Latched;
+                    break;
+            }
+            return flags;
+        }
+
+        private static void TabNameCommand(uint id)
+        {
+            var state = Features.Tabs.TabsFeature.ContextState();
+            if (state == null)
+            {
+                QuillHost.SetStatus("Quill: tab names are for query windows");
+                return;
+            }
+            switch (id)
+            {
+                case QuillCmd.RenameTab:
+                    var name = Features.Tabs.RenameTabDialog.Ask(state.DisplayName ?? state.Record.SsmsName);
+                    if (name != null) Features.Tabs.TabsFeature.Rename(state, name);
+                    break;
+                case QuillCmd.KeepTabName:
+                    Features.Tabs.TabsFeature.ToggleLock(state);
+                    break;
+                case QuillCmd.AutomaticTabName:
+                    Features.Tabs.TabsFeature.Unlock(state);
+                    break;
+                case QuillCmd.SsmsTabName:
+                    Features.Tabs.TabsFeature.UseSsmsName(state);
+                    break;
+            }
+        }
 
         /// <summary>
         /// Runs Edit.FormatDocument / Edit.FormatSelection on the active editor through its command chain, exactly

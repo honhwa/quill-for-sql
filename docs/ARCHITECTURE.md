@@ -244,6 +244,24 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     stripes (`RowStripes`: a CustomizeCellGDIObjects handler that swaps the background brush of odd
     rows; it runs after SSMS's NULL-cell handler, and the selection highlight still wins).
   - `Crud`: Generate CRUD Procedures opens the script in a new query window on the same connection.
+  - `Tabs` (`tabs.*`): every query window gets a `TabState` (from `ChromeFeature.AttachView`) holding a
+    `Core/Tabs/TabRecord`: names, connection, created / last edited / last run / closed times. 1.5 s after
+    typing stops (and when a run starts) the window is named from its SQL (`TabNamer`, untitled windows only;
+    the caption code uses the name as `$File$`, or alone when caption templates are off), its tooltip gets
+    the first lines, and the record and text are written by `TabStore` on a worker queue (one write at a
+    time; text over `tabs.maxTextKb` is not kept). Double-click on the tab (`DocumentTab.SetDoubleClick`)
+    keeps the name (`CustomName`; "" keeps SSMS's own); the tab context menu (IDM_VS_CTXT_EZDOCWINTAB) has
+    Rename, Keep, From SQL and SSMS's name, acting on the tab that was right-clicked. Closing writes the
+    record as closed (or deletes it when empty) before returning, so a normal SSMS exit is not taken for a
+    crash. Each SSMS run holds `tabs/sessions/<id>.lock`; at start, records still open under a run whose
+    lock is free are marked `Ended` and offered in a toast, and old closed records are removed
+    (`tabs.keepClosedDays`). `TabListWindow` (Quill > Tabs, Ctrl+K Ctrl+T) lists open windows by last
+    worked, other document windows, then closed ones, filters on names, connection and SQL
+    (`TabSearch`), previews with matches marked, switches (`frame.Show`) or reopens (a file by path, else
+    `QueryWindowOpener` with a pending adopt so the new window takes the old record). `TabListButton`
+    registers a priority command target for `cmdidShowEzMDIFileMenu` (the shell's window list: Ctrl+Alt+Down
+    and, normally, the list button at the end of the tabs) and logs the tab well's buttons once, hooking one
+    whose name says it is the window list (`tabs.replaceListButton`).
   - `ObjectExplorer`: in a dark theme, Object Explorer's WinForms tree gets `SetWindowTheme
     ("DarkMode_Explorer")` (arrows, dark selection when unfocused); found by scanning the UI thread's
     windows, as nothing hooks its creation.

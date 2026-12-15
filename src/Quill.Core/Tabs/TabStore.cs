@@ -24,7 +24,10 @@ namespace Quill.Core.Tabs
         public string SsmsName { get; set; } = "";
         /// <summary>The file's full path when the window is a saved file, else empty.</summary>
         public string File { get; set; } = "";
-        /// <summary>A name the user gave or locked (double-click on the tab); null while the name follows the text.</summary>
+        /// <summary>
+        /// A name the user gave or kept (double-click on the tab); "" keeps SSMS's own name; null while the name
+        /// follows the text.
+        /// </summary>
         public string CustomName { get; set; }
         public string Server { get; set; } = "";
         public string Database { get; set; } = "";
@@ -37,6 +40,8 @@ namespace Quill.Core.Tabs
         public DateTime? ClosedUtc { get; set; }
         /// <summary>Characters of text kept (0 when the text was too big to keep).</summary>
         public int Length { get; set; }
+        /// <summary>Closed because SSMS ended with the window open (found at the next start), not by the user.</summary>
+        public bool Ended { get; set; }
 
         public bool IsOpen => ClosedUtc == null;
 
@@ -72,6 +77,7 @@ namespace Quill.Core.Tabs
             LastExecUtc = Time(o, "lastExec");
             ClosedUtc = Time(o, "closed");
             Length = o["length"] is JsonNumber n ? (int)n.Value : 0;
+            Ended = o["ended"] is JsonBool b && b.Value;
         }
 
         public JsonNode WriteJson()
@@ -92,6 +98,7 @@ namespace Quill.Core.Tabs
             o["lastExec"] = TimeNode(LastExecUtc);
             o["closed"] = TimeNode(ClosedUtc);
             o["length"] = new JsonNumber(Length);
+            o["ended"] = JsonBool.Of(Ended);
             return o;
         }
 

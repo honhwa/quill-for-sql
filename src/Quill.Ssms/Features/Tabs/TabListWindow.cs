@@ -1,0 +1,669 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Quill.Core.Tabs;
+using Quill.Ssms.Features.Chrome;
+
+namespace Quill.Ssms.Features.Tabs
+{
+    /// <summary>
+    /// Quill's tab list (Tools > Quill > Tabs, Ctrl+K Ctrl+T, the tab well's list button): the open query windows by
+    /// when they were last worked in (typed in or run), then the closed ones Quill kept. Typing filters by name,
+    /// server, database and the SQL inside; the SQL of the row under the mouse (or selected) shows on the right with
+    /// the filter's words marked. Enter or a click switches to an open window or reopens a closed one; Shift+Delete
+    /// forgets a closed one; Esc or clicking elsewhere closes the list.
+    /// </summary>
+    internal sealed class TabListWindow : Window
+    {
+        private const int MaxClosedRows = 300;
+        private const int MaxPreviewChars = 60000;
+        private static TabListWindow _instance;
+
+        private readonly TabTheme _t;
+        private readonly TextBox _filter;
+        private readonly TextBlock _filterHint;
+        private readonly TextBlock _counts;
+        private readonly StackPanel _rowsPanel = new StackPanel();
+        private readonly ScrollViewer _rowsScroll;
+        private readonly TextBlock _previewTitle;
+        private readonly TextBlock _previewInfo;
+        private readonly TextBlock _preview;
+        private readonly ScrollViewer _previewScroll;
+        private readonly Border _previewHead;
+        private readonly Border _banner;
+        private readonly DispatcherTimer _filterDelay;
+        private readonly List<Row> _rows = new List<Row>();
+        private List<TabRecord> _closed = new List<TabRecord>();
+        private Dictionary<string, string> _closedTexts = new Dictionary<string, string>();
+        private bool _textsLoaded;
+        private int _selected = -1;
+        private Row _hover;
+        private Row _shown;
+        private bool _closing;
+
+        private sealed class Row
+        {
+            public TabState Open;
+            public TabRecord Closed;
+            public OtherWindow Other;
+            public Border Element;
+            public string Text;
+            public TabRecord Record => Open?.Record ?? Closed ?? Other.Record;
+        }
+
+        private TabListWindow(bool showRecovered)
+        {
+            _t = TabTheme.Current();
+            Title = "Quill - Tabs";
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.CanResizeWithGrip;
+            ShowInTaskbar = false;
+            Background = _t.Window;
+            Foreground = _t.Text;
+            BorderBrush = _t.Border;
+            BorderThickness = new Thickness(1);
+            FontFamily = new FontFamily("Segoe UI");
+            FontSize = 12.5;
+            var work = SystemParameters.WorkArea;
+            Width = Math.Min(1150, work.Width * 0.85);
+            Height = Math.Min(640, work.Height * 0.8);
+            MinWidth = 600;
+            MinHeight = 300;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+
+            _filterDelay = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(120) };
+            _filterDelay.Tick += (s, e) =>
+            {
+                _filterDelay.Stop();
+                Build();
+            };
+
+            // Filter
+            _filter = new TextBox
+            {
+                FontSize = 14,
+                Padding = new Thickness(30, 6, 8, 6),
+                Background = _t.Input,
+                Foreground = _t.Text,
+                CaretBrush = _t.Text,
+                BorderBrush = _t.Border,
+                SelectionBrush = _t.Selected,
+            };
+            _filter.TextChanged += (s, e) =>
+            {
+                _filterHint.Visibility = _filter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                _filterDelay.Stop();
+                _filterDelay.Start();
+            };
+            _filter.PreviewKeyDown += OnFilterKey;
+            _filterHint = new TextBlock
+            {
+                Text = "Filter: tab name, server, database, or SQL inside",
+                Foreground = _t.Faint,
+                FontSize = 14,
+                Margin = new Thickness(31, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+            };
+            var glass = new TextBlock
+            {
+                Text = "",
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                Foreground = _t.Faint,
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+            };
+            var filterBox = new Grid();
+            filterBox.Children.Add(_filter);
+            filterBox.Children.Add(glass);
+            filterBox.Children.Add(_filterHint);
+            _counts = new TextBlock { Foreground = _t.Faint, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 4, 0) };
+            var top = new DockPanel { Margin = new Thickness(12, 12, 12, 8) };
+            DockPanel.SetDock(_counts, Dock.Right);
+            top.Children.Add(_counts);
+            top.Children.Add(filterBox);
+
+            // Windows SSMS left open when it ended
+            _banner = new Border
+            {
+                Background = _t.Header,
+                BorderBrush = _t.Warning,
+                BorderThickness = new Thickness(3, 0, 0, 0),
+                Padding = new Thickness(10, 7, 10, 7),
+                Margin = new Thickness(12, 0, 12, 8),
+                Visibility = Visibility.Collapsed,
+            };
+
+            // Rows
+            _rowsScroll = new ScrollViewer
+            {
+                Content = _rowsPanel,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Focusable = false,
+            };
+            _rowsPanel.MouseLeave += (s, e) =>
+            {
+                _hover = null;
+                Paint();
+                ShowPreview();
+            };
+
+            // Preview
+            _previewTitle = new TextBlock { FontWeight = FontWeights.SemiBold, Foreground = _t.Strong, TextTrimming = TextTrimming.CharacterEllipsis };
+            _previewInfo = new TextBlock { Foreground = _t.Faint, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
+            var previewHead = new StackPanel { Margin = new Thickness(14, 10, 14, 8) };
+            previewHead.Children.Add(_previewTitle);
+            previewHead.Children.Add(_previewInfo);
+            _preview = new TextBlock { FontFamily = _t.Mono, FontSize = _t.MonoSize, Foreground = _t.Text, Margin = new Thickness(14, 8, 14, 14) };
+            _previewScroll = new ScrollViewer
+            {
+                Content = _preview,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Focusable = false,
+            };
+            var previewPane = new DockPanel { Background = _t.Editor };
+            _previewHead = new Border { Child = previewHead, BorderBrush = _t.Border, BorderThickness = new Thickness(0, 0, 0, 1), Background = _t.Header };
+            DockPanel.SetDock(_previewHead, Dock.Top);
+            previewPane.Children.Add(_previewHead);
+            previewPane.Children.Add(_previewScroll);
+
+            var body = new Grid();
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var listBorder = new Border { Child = _rowsScroll, BorderBrush = _t.Border, BorderThickness = new Thickness(0, 1, 1, 0) };
+            var previewBorder = new Border { Child = previewPane, BorderBrush = _t.Border, BorderThickness = new Thickness(0, 1, 0, 0) };
+            Grid.SetColumn(previewBorder, 1);
+            body.Children.Add(listBorder);
+            body.Children.Add(previewBorder);
+
+            // Footer
+            var keys = new TextBlock
+            {
+                Foreground = _t.Faint,
+                VerticalAlignment = VerticalAlignment.Center,
+                Text = "Enter switches or reopens    Shift+Delete forgets a closed tab    Esc closes",
+            };
+            var settings = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
+            var link = new Hyperlink(new Run("Tabs settings")) { Foreground = _t.Accent, TextDecorations = null };
+            link.Click += (s, e) =>
+            {
+                CloseList();
+                SettingsWindow.Open("tabs");
+            };
+            settings.Inlines.Add(link);
+            var footer = new DockPanel { Margin = new Thickness(12, 7, 12, 8) };
+            DockPanel.SetDock(settings, Dock.Right);
+            footer.Children.Add(settings);
+            footer.Children.Add(keys);
+            var footerBorder = new Border { Child = footer, Background = _t.Header, BorderBrush = _t.Border, BorderThickness = new Thickness(0, 1, 0, 0) };
+
+            var root = new DockPanel();
+            DockPanel.SetDock(top, Dock.Top);
+            DockPanel.SetDock(_banner, Dock.Top);
+            DockPanel.SetDock(footerBorder, Dock.Bottom);
+            root.Children.Add(top);
+            root.Children.Add(_banner);
+            root.Children.Add(footerBorder);
+            root.Children.Add(body);
+            Content = root;
+
+            PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Escape)
+                {
+                    e.Handled = true;
+                    CloseList();
+                }
+            };
+            Deactivated += (s, e) => CloseList();
+            Closed += (s, e) =>
+            {
+                TabsFeature.Changed -= OnTabsChanged;
+                if (ReferenceEquals(_instance, this)) _instance = null;
+            };
+            TabsFeature.Changed += OnTabsChanged;
+            Loaded += (s, e) => _filter.Focus();
+
+            LoadClosed(showRecovered);
+            Build();
+        }
+
+        /// <summary>Opens the list (or brings it back). <paramref name="showRecovered"/>: from the "windows from last time" notification.</summary>
+        public static void ShowOrActivate(bool showRecovered = false)
+        {
+            try
+            {
+                QuillHost.EnsureInitialized();
+                TabsFeature.EnsureStarted();
+                if (_instance != null)
+                {
+                    _instance.Activate();
+                    _instance._filter.Focus();
+                    return;
+                }
+                _instance = new TabListWindow(showRecovered);
+                TabTheme.OwnBySsms(_instance);
+                _instance.Show();
+                _instance.Activate();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Tab list", ex);
+                QuillHost.SetStatus("Quill: could not open the tab list - " + ex.Message);
+            }
+        }
+
+        private void CloseList()
+        {
+            if (_closing) return;
+            _closing = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Normal, (Action)Close);
+        }
+
+        private void OnTabsChanged() => Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+        {
+            if (!_closing) Build();
+        }));
+
+        // ---------------------------------------------------------------- data
+
+        /// <summary>The closed windows (records now, their SQL on a worker thread for the filter).</summary>
+        private void LoadClosed(bool showRecovered)
+        {
+            var store = TabsFeature.Store;
+            if (store == null) return;
+            var open = new HashSet<string>(TabsFeature.OpenStates().Select(s => s.Record.Id), StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                _closed = store.Load().Where(r => !r.IsOpen && !open.Contains(r.Id) && r.Length > 0)
+                    .OrderByDescending(r => r.LastWorkedUtc).ToList();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Tab list: reading the kept windows", ex);
+            }
+            ShowBanner(showRecovered);
+            var ids = _closed.Select(r => r.Id).ToList();
+            Task.Run(() =>
+            {
+                var texts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var id in ids) texts[id] = store.ReadText(id) ?? "";
+                return texts;
+            }).ContinueWith(t =>
+            {
+                if (t.IsFaulted || _closing) return;
+                _closedTexts = t.Result;
+                _textsLoaded = true;
+                if (TabSearch.Terms(_filter.Text).Length > 0) Build();
+                else ShowPreview();
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        private void ShowBanner(bool showRecovered)
+        {
+            var recovered = TabsFeature.Recovered.Where(r => _closed.Any(c => c.Id == r.Id)).ToList();
+            if (recovered.Count == 0)
+            {
+                _banner.Visibility = Visibility.Collapsed;
+                return;
+            }
+            var reopen = _t.Button(recovered.Count == 1 ? "Reopen it" : "Reopen all " + recovered.Count, accent: true);
+            reopen.Click += (s, e) =>
+            {
+                CloseList();
+                foreach (var r in recovered.ToList()) TabsFeature.Reopen(r);
+            };
+            var dismiss = _t.Button("Dismiss");
+            dismiss.Margin = new Thickness(8, 0, 0, 0);
+            dismiss.Click += (s, e) =>
+            {
+                TabsFeature.Recovered.Clear();
+                _banner.Visibility = Visibility.Collapsed;
+                _filter.Focus();
+            };
+            var text = new TextBlock
+            {
+                Text = (recovered.Count == 1 ? "1 query window was" : recovered.Count + " query windows were") + " open when SSMS last ended. Their SQL is below, marked \"SSMS ended\".",
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 12, 0),
+            };
+            var panel = new DockPanel();
+            DockPanel.SetDock(dismiss, Dock.Right);
+            DockPanel.SetDock(reopen, Dock.Right);
+            panel.Children.Add(dismiss);
+            panel.Children.Add(reopen);
+            panel.Children.Add(text);
+            _banner.Child = panel;
+            _banner.Visibility = Visibility.Visible;
+        }
+
+        // ---------------------------------------------------------------- the rows
+
+        private void Build()
+        {
+            var terms = TabSearch.Terms(_filter.Text);
+            var selectedId = _selected >= 0 && _selected < _rows.Count ? _rows[_selected].Record.Id : null;
+            var active = TabsFeature.ActiveState();
+            _rows.Clear();
+            _rowsPanel.Children.Clear();
+            _hover = null;
+
+            var open = TabsFeature.OpenStates()
+                .Select(s => new Row { Open = s, Text = s.Text() })
+                .Where(r => TabSearch.Matches(terms, Fresh(r.Open), r.Text))
+                .OrderByDescending(r => r.Open.Record.LastWorkedUtc)
+                .ToList();
+            var closed = _closed
+                .Select(c => new Row { Closed = c, Text = _closedTexts.TryGetValue(c.Id, out var text) ? text : null })
+                .Where(r => TabSearch.Matches(terms, r.Closed, r.Text))
+                .ToList();
+            int closedMatches = closed.Count;
+            closed = closed.Take(MaxClosedRows).ToList();
+            var others = TabsFeature.OtherWindows()
+                .Select(o => new Row { Other = o })
+                .Where(r => TabSearch.Matches(terms, r.Other.Record, null))
+                .ToList();
+
+            if (open.Count > 0) _rowsPanel.Children.Add(Heading("Open"));
+            foreach (var r in open) Add(r, ReferenceEquals(r.Open, active));
+            if (others.Count > 0) _rowsPanel.Children.Add(Heading("Other windows"));
+            foreach (var r in others) Add(r, false);
+            if (closed.Count > 0) _rowsPanel.Children.Add(Heading(closedMatches > closed.Count ? $"Closed (latest {closed.Count} of {closedMatches})" : "Closed"));
+            foreach (var r in closed) Add(r, false);
+            if (_rows.Count == 0)
+            {
+                _rowsPanel.Children.Add(new TextBlock
+                {
+                    Text = terms.Length > 0 ? (_textsLoaded ? "No tab matches." : "No tab matches yet: still reading the closed ones...") : "No query windows yet.",
+                    Foreground = _t.Faint,
+                    Margin = new Thickness(14, 12, 14, 12),
+                });
+            }
+
+            int openCount = TabsFeature.OpenStates().Count;
+            _counts.Text = $"{openCount} open    {_closed.Count} closed";
+            _selected = _rows.Count == 0 ? -1 : Math.Max(0, _rows.FindIndex(r => r.Record.Id == selectedId));
+            if (selectedId == null && _rows.Count > 1 && terms.Length == 0 && open.Count > 1 && ReferenceEquals(open[0].Open, active)) _selected = 1; // like Ctrl+Tab: the one before
+            Paint();
+            ShowPreview();
+            Reveal(_selected);
+        }
+
+        /// <summary>The record with what the window shows now (its name can change while the list is open).</summary>
+        private static TabRecord Fresh(TabState s)
+        {
+            var r = s.Record;
+            r.Name = s.DisplayName ?? r.SsmsName;
+            return r;
+        }
+
+        private UIElement Heading(string text) => new TextBlock
+        {
+            Text = text.ToUpperInvariant(),
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = _t.Faint,
+            Margin = new Thickness(14, 10, 14, 4),
+        };
+
+        private void Add(Row row, bool isActive)
+        {
+            var r = row.Open != null ? Fresh(row.Open) : row.Closed;
+            int index = _rows.Count;
+            _rows.Add(row);
+
+            var grid = new Grid { Margin = new Thickness(10, 5, 12, 5) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var color = EnvironmentColor(r);
+            if (color != null)
+            {
+                var dot = new Ellipse { Width = 8, Height = 8, Fill = new SolidColorBrush(color.Value), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 5, 0, 0), ToolTip = r.Environment };
+                grid.Children.Add(dot);
+            }
+
+            var names = new StackPanel();
+            var name = new TextBlock
+            {
+                Text = string.IsNullOrEmpty(r.Name) ? r.SsmsName : r.Name,
+                Foreground = row.Open != null ? _t.Strong : _t.Text,
+                FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            names.Children.Add(name);
+            var where = new List<string>();
+            if (!string.IsNullOrEmpty(r.Server)) where.Add(string.IsNullOrEmpty(r.Database) ? r.Server : r.Server + "  ·  " + r.Database);
+            if (!string.IsNullOrEmpty(r.Name) && !string.Equals(r.Name, r.SsmsName, StringComparison.OrdinalIgnoreCase)) where.Add(r.SsmsName);
+            if (r.CustomName != null) where.Add("name kept");
+            if (!string.IsNullOrEmpty(r.File)) where.Add(r.File);
+            names.Children.Add(new TextBlock
+            {
+                Text = where.Count == 0 ? (row.Other != null ? "not a query window" : "not connected") : string.Join("    ", where),
+                Foreground = _t.Faint,
+                FontSize = 11.5,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            Grid.SetColumn(names, 1);
+            grid.Children.Add(names);
+
+            var now = DateTime.UtcNow;
+            var when = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(12, 0, 0, 0) };
+            if (row.Other != null) when.Visibility = Visibility.Collapsed;
+            when.Children.Add(new TextBlock { Text = TabSearch.Ago(r.LastWorkedUtc, now), Foreground = _t.Muted, HorizontalAlignment = HorizontalAlignment.Right });
+            string how = r.LastExecUtc != null && r.LastExecUtc >= (r.LastEditUtc ?? DateTime.MinValue) ? "ran" : r.LastEditUtc != null ? "edited" : "opened";
+            if (row.Closed != null) how = r.Ended ? "SSMS ended" : "closed";
+            when.Children.Add(new TextBlock
+            {
+                Text = how,
+                Foreground = r.Ended && row.Closed != null ? _t.Warning : _t.Faint,
+                FontSize = 11.5,
+                HorizontalAlignment = HorizontalAlignment.Right,
+            });
+            when.ToolTip = Times(r, row.Closed != null);
+            Grid.SetColumn(when, 2);
+            grid.Children.Add(when);
+
+            var border = new Border { Child = grid, Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            border.MouseEnter += (s, e) =>
+            {
+                _hover = row;
+                Paint();
+                ShowPreview();
+            };
+            border.MouseLeftButtonUp += (s, e) =>
+            {
+                _selected = index;
+                Choose(row);
+            };
+            row.Element = border;
+            _rowsPanel.Children.Add(border);
+        }
+
+        private static Color? EnvironmentColor(TabRecord r)
+        {
+            if (string.IsNullOrEmpty(r.Server)) return null;
+            try
+            {
+                var env = QuillHost.Engine.ResolveEnvironment(r.Server, r.Database);
+                return env == null ? null : ChromeGuard.ParseColor(env.Color);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static string Times(TabRecord r, bool closed)
+        {
+            var now = DateTime.UtcNow;
+            var parts = new List<string>();
+            if (r.LastEditUtc != null) parts.Add("Edited " + TabSearch.Ago(r.LastEditUtc.Value, now));
+            if (r.LastExecUtc != null) parts.Add("Ran " + TabSearch.Ago(r.LastExecUtc.Value, now));
+            parts.Add("Opened " + TabSearch.Ago(r.CreatedUtc, now));
+            if (closed && r.ClosedUtc != null) parts.Add((r.Ended ? "SSMS ended, noticed " : "Closed ") + TabSearch.Ago(r.ClosedUtc.Value, now));
+            return string.Join("\n", parts);
+        }
+
+        private void Paint()
+        {
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                var row = _rows[i];
+                row.Element.Background = i == _selected ? _t.Selected : ReferenceEquals(row, _hover) ? _t.Hover : Brushes.Transparent;
+            }
+        }
+
+        private void Reveal(int index)
+        {
+            if (index < 0 || index >= _rows.Count) return;
+            var element = _rows[index].Element;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, (Action)(() => element.BringIntoView()));
+        }
+
+        // ---------------------------------------------------------------- preview
+
+        private void ShowPreview()
+        {
+            var row = _hover ?? (_selected >= 0 && _selected < _rows.Count ? _rows[_selected] : null);
+            if (row != null && ReferenceEquals(row, _shown) && row.Text != null) return;
+            _shown = row;
+            _preview.Inlines.Clear();
+            _previewHead.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
+            if (row == null)
+            {
+                _previewTitle.Text = "";
+                _previewInfo.Text = "";
+                return;
+            }
+            var r = row.Record;
+            _previewTitle.Text = string.IsNullOrEmpty(r.Name) ? r.SsmsName : r.Name;
+            _previewInfo.Text = (string.IsNullOrEmpty(r.Server) ? "not connected" : r.Server + (string.IsNullOrEmpty(r.Database) ? "" : "." + r.Database))
+                + (string.IsNullOrEmpty(r.File) ? "" : "    " + r.File);
+            if (row.Other != null)
+            {
+                _previewInfo.Text = string.IsNullOrEmpty(r.File) ? "" : r.File;
+                _preview.Inlines.Add(new Run("Not a query window: Quill keeps no preview of it.") { Foreground = _t.Faint });
+                return;
+            }
+            string text = row.Text ?? (_closedTexts.TryGetValue(r.Id, out var t) ? t : null);
+            if (text == null && row.Closed != null)
+            {
+                text = TabsFeature.Store?.ReadText(r.Id);
+                row.Text = text;
+            }
+            if (string.IsNullOrEmpty(text))
+            {
+                _preview.Inlines.Add(new Run(text == null ? "Not kept." : "Empty.") { Foreground = _t.Faint });
+                return;
+            }
+            text = text.Replace("\r\n", "\n");
+            if (text.Length > MaxPreviewChars) text = text.Substring(0, MaxPreviewChars) + "\n...";
+            var terms = TabSearch.Terms(_filter.Text);
+            int first = TabSearch.FirstMatch(text, terms);
+            int at = 0;
+            while (at < text.Length)
+            {
+                int next = -1, length = 0;
+                foreach (var term in terms)
+                {
+                    int i = text.IndexOf(term, at, StringComparison.OrdinalIgnoreCase);
+                    if (i >= 0 && (next < 0 || i < next))
+                    {
+                        next = i;
+                        length = term.Length;
+                    }
+                }
+                if (next < 0)
+                {
+                    _preview.Inlines.Add(new Run(text.Substring(at)));
+                    break;
+                }
+                if (next > at) _preview.Inlines.Add(new Run(text.Substring(at, next - at)));
+                _preview.Inlines.Add(new Run(text.Substring(next, length)) { Background = _t.Match, Foreground = _t.Strong });
+                at = next + length;
+            }
+            // Scroll so the first match shows, a few lines down.
+            int line = first < 0 ? 0 : text.Take(first).Count(c => c == '\n');
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, (Action)(() =>
+            {
+                double lineHeight = _preview.FontSize * _preview.FontFamily.LineSpacing;
+                _previewScroll.ScrollToVerticalOffset(Math.Max(0, (line - 3) * lineHeight));
+                _previewScroll.ScrollToHorizontalOffset(0);
+            }));
+        }
+
+        // ---------------------------------------------------------------- keys and choosing
+
+        private void OnFilterKey(object sender, KeyEventArgs e)
+        {
+            switch (e.Key)
+            {
+                case Key.Down: Move(1); break;
+                case Key.Up: Move(-1); break;
+                case Key.PageDown: Move(10); break;
+                case Key.PageUp: Move(-10); break;
+                case Key.Enter:
+                    if (_selected >= 0 && _selected < _rows.Count) Choose(_rows[_selected]);
+                    break;
+                case Key.Delete:
+                    if (Keyboard.Modifiers != ModifierKeys.Shift) return; // Delete edits the filter
+                    if (_selected >= 0 && _selected < _rows.Count && _rows[_selected].Closed != null) Forget(_rows[_selected]);
+                    break;
+                default: return;
+            }
+            e.Handled = true;
+        }
+
+        private void Move(int by)
+        {
+            if (_rows.Count == 0) return;
+            _selected = Math.Max(0, Math.Min(_rows.Count - 1, (_selected < 0 ? 0 : _selected) + by));
+            _hover = null;
+            Paint();
+            ShowPreview();
+            Reveal(_selected);
+        }
+
+        private void Choose(Row row)
+        {
+            CloseList();
+            if (row.Open != null) TabsFeature.Activate(row.Open);
+            else if (row.Other != null) ShowFrame(row.Other.Frame);
+            else TabsFeature.Reopen(row.Closed);
+        }
+
+        private static void ShowFrame(Microsoft.VisualStudio.Shell.Interop.IVsWindowFrame frame)
+        {
+            try
+            {
+                frame.Show();
+            }
+            catch (Exception ex)
+            {
+                QuillHost.SetStatus("Quill: could not switch to that window - " + ex.Message);
+            }
+        }
+
+        private void Forget(Row row)
+        {
+            TabsFeature.Forget(row.Closed);
+            _closed.RemoveAll(r => r.Id == row.Closed.Id);
+            _selected = Math.Min(_selected, _rows.Count - 2);
+            Build();
+        }
+    }
+}

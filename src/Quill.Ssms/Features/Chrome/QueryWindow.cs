@@ -7,6 +7,7 @@ using Microsoft.VisualStudio.TextManager.Interop;
 using Quill.Core;
 using Quill.Core.Analysis;
 using Quill.Core.Settings;
+using Quill.Ssms.Features.Tabs;
 
 namespace Quill.Ssms.Features.Chrome
 {
@@ -22,6 +23,7 @@ namespace Quill.Ssms.Features.Chrome
         private INotifyPropertyChanged _frameEvents;
         private bool _applying;
         private bool _captionOverridden;
+        private bool _tipOverridden;
         private string _ssmsEditorCaption;
         private DocumentTab _tab;
         private DateTime _tabSearchUtc = DateTime.MinValue;
@@ -56,6 +58,9 @@ namespace Quill.Ssms.Features.Chrome
 
         /// <summary>The connection's environment, or null when not connected.</summary>
         public EnvironmentDefinition Environment { get; private set; }
+
+        /// <summary>Names, times and kept text (Tabs feature); null when it could not start.</summary>
+        public TabState Tab { get; set; }
 
         // ---------------------------------------------------------------- frame
 
@@ -136,11 +141,25 @@ namespace Quill.Ssms.Features.Chrome
             bool adjustWidth = engine.Settings.Caption?.AdjustTabWidth == true;
 
             ChromeGuard.Run("tab width", () => ApplyTabWidth(adjustWidth, searchTab));
+            ChromeGuard.Run("tab name", () => TabsFeature.Recheck(Tab));
             ChromeGuard.Run("tab caption", () =>
             {
                 var caption = engine.TabCaption(Values(project, mainWindow: false));
-                if (caption != null) ApplyCaption(caption);
+                var name = Tab?.DisplayName;
+                if (caption != null) ApplyCaption(caption, blankSuffix: true);
+                else if (name != null) ApplyCaption(name, blankSuffix: false); // templates off: the name, and SSMS's own suffix
                 else RestoreCaption();
+            });
+            ChromeGuard.Run("tab double-click", () =>
+            {
+                bool wanted = Tab != null;
+                bool smart = engine.Settings.Tabs?.SmartNames ?? true;
+                if (EnsureTab(wanted, searchTab))
+                {
+                    _tab.SetDoubleClick(wanted && smart ? (Action)(() => TabsFeature.ToggleLock(Tab)) : null,
+                        wanted ? (Action)(() => TabsFeature.TabRightClicked(Tab)) : null);
+                    TabListButton.Hook(_tab.Element);
+                }
             });
             bool tabColored = false;
             ChromeGuard.Run("tab color", () => tabColored = ApplyTabColor(tabColors.ColorTabs ? color : null, searchTab));
@@ -152,6 +171,7 @@ namespace Quill.Ssms.Features.Chrome
         {
             string file = FrameProps.FileName(Frame);
             if (string.IsNullOrEmpty(file)) file = FrameProps.SafeFileName(File ?? "");
+            file = Tab?.DisplayName ?? file;
             return new CaptionValues
             {
                 File = file,
@@ -177,28 +197,48 @@ namespace Quill.Ssms.Features.Chrome
         // ---------------------------------------------------------------- tab caption
 
         /// <summary>
-        /// Puts the caption in OverrideCaption and blanks EditorCaption (SSMS's " - SERVER.db (login (spid))" suffix,
-        /// which the shell would append to any caption). The tab's tooltip keeps SSMS's full text.
+        /// Puts the caption in OverrideCaption. With <paramref name="blankSuffix"/> (a caption template) EditorCaption
+        /// is blanked too (SSMS's " - SERVER.db (login (spid))" suffix, which the shell would append to any caption);
+        /// without it SSMS's suffix stays. The tab's tooltip keeps SSMS's full text, followed by the first lines of
+        /// the SQL.
         /// </summary>
-        private void ApplyCaption(string caption)
+        private void ApplyCaption(string caption, bool blankSuffix)
         {
             _applying = true;
             try
             {
                 var editor = FrameProps.GetString(Frame, FrameProps.EditorCaption);
-                if (!string.IsNullOrEmpty(editor))
+                if (blankSuffix && !string.IsNullOrEmpty(editor))
                 {
                     _ssmsEditorCaption = editor;
                     FrameProps.Set(Frame, FrameProps.EditorCaption, "");
                 }
+                else if (!blankSuffix && _ssmsEditorCaption != null && string.IsNullOrEmpty(editor))
+                {
+                    FrameProps.Set(Frame, FrameProps.EditorCaption, _ssmsEditorCaption);
+                    _ssmsEditorCaption = null;
+                }
                 if (!string.Equals(FrameProps.GetString(Frame, FrameProps.OverrideCaption), caption, StringComparison.Ordinal))
                     FrameProps.Set(Frame, FrameProps.OverrideCaption, caption);
-                if (_ssmsEditorCaption != null)
+
+                var moniker = FrameProps.GetString(Frame, FrameProps.MkDocument);
+                var preview = Tab?.Preview;
+                string tip = null;
+                if (_ssmsEditorCaption != null || preview != null)
                 {
-                    var moniker = FrameProps.GetString(Frame, FrameProps.MkDocument);
-                    var tip = (string.IsNullOrEmpty(moniker) ? caption : moniker) + _ssmsEditorCaption;
+                    tip = (string.IsNullOrEmpty(moniker) ? caption : moniker) + (_ssmsEditorCaption ?? FrameProps.GetString(Frame, FrameProps.EditorCaption) ?? "");
+                    if (preview != null) tip += "\n\n" + preview;
+                }
+                if (tip != null)
+                {
                     if (!string.Equals(FrameProps.GetString(Frame, FrameProps.OverrideToolTip), tip, StringComparison.Ordinal))
                         FrameProps.Set(Frame, FrameProps.OverrideToolTip, tip);
+                    _tipOverridden = true;
+                }
+                else if (_tipOverridden)
+                {
+                    FrameProps.Set(Frame, FrameProps.OverrideToolTip, null);
+                    _tipOverridden = false;
                 }
                 _captionOverridden = true;
             }
@@ -216,11 +256,13 @@ namespace Quill.Ssms.Features.Chrome
             try
             {
                 FrameProps.Set(Frame, FrameProps.OverrideCaption, "");
+                if (_tipOverridden) FrameProps.Set(Frame, FrameProps.OverrideToolTip, null);
+                _tipOverridden = false;
                 if (_ssmsEditorCaption != null)
                 {
-                    FrameProps.Set(Frame, FrameProps.OverrideToolTip, null);
                     if (string.IsNullOrEmpty(FrameProps.GetString(Frame, FrameProps.EditorCaption)))
                         FrameProps.Set(Frame, FrameProps.EditorCaption, _ssmsEditorCaption);
+                    _ssmsEditorCaption = null;
                 }
             }
             finally

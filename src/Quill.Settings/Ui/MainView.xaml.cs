@@ -163,7 +163,8 @@ namespace Quill.Settings.Ui
             if (n == "format" || n == "formatter" || n == "formatting" || n == "profile") return FormatterPage;
             if (n == "snippet" || n == "snippets") return SnippetsPage;
             if (n == "match" || n == "matchstyle" || n == "matchmystyle") return MatchPage;
-            var page = _nav.FirstOrDefault(p => p.Header == null && (p.Page.ToLowerInvariant() == n || p.Label.Replace(" ", "").ToLowerInvariant() == n));
+            // A page's own entry: settings pages have a header row, the formatter's sections are sub entries.
+            var page = _nav.FirstOrDefault(p => (p.Header == null || !p.IsSub) && (p.Page.ToLowerInvariant() == n || p.Label.Replace(" ", "").ToLowerInvariant() == n));
             return page?.Page ?? FormatterPage;
         }
 
@@ -941,7 +942,9 @@ namespace Quill.Settings.Ui
             foreach (var n in _nav) n.Shown = !n.IsSub || (UnderFormatting(page) && _formatterNav.Expanded);
             _formatterNav.ChildrenShown = UnderFormatting(page) && _formatterNav.Expanded;
             if (page == MatchPage) MatchPane.Refresh();
-            var item = scrollTo != null ? _nav.FirstOrDefault(n => n.Header == scrollTo) : _nav.FirstOrDefault(n => n.Page == page && n.Header == null);
+            var item = scrollTo != null
+                ? _nav.FirstOrDefault(n => n.Header == scrollTo)
+                : _nav.FirstOrDefault(n => n.Page == page && n.Header == null) ?? _nav.FirstOrDefault(n => n.Page == page && !n.IsSub);
             _syncingNav = true;
             SectionList.SelectedItem = item;
             _syncingNav = false;

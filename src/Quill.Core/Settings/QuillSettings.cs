@@ -202,6 +202,8 @@ namespace Quill.Core.Settings
         public bool SmartNames { get; set; } = true;
         /// <summary>Longer names end in an ellipsis.</summary>
         public int MaxNameLength { get; set; } = 40;
+        /// <summary>The tab well's list button (at the end of the tabs) opens Quill's tab list instead of SSMS's.</summary>
+        public bool ReplaceListButton { get; set; } = true;
         /// <summary>Keep each query window's text as you work, to reopen closed windows and get them back after SSMS ends.</summary>
         public bool KeepText { get; set; } = true;
         /// <summary>Days to keep closed windows; 0 keeps them forever.</summary>

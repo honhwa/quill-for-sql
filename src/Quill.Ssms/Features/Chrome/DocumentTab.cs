@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace Quill.Ssms.Features.Chrome
@@ -20,6 +22,10 @@ namespace Quill.Ssms.Features.Chrome
         private TabColorAdorner _adorner;
         private FrameworkElement _text;
         private object _textMaxWidth;
+        private Action _doubleClick;
+        private Action _rightClick;
+        private MouseButtonEventHandler _onMouseDown;
+        private MouseButtonEventHandler _onRightDown;
 
         private DocumentTab(FrameworkElement tab)
         {
@@ -124,11 +130,65 @@ namespace Quill.Ssms.Features.Chrome
             }
         }
 
+        /// <summary>
+        /// Runs <paramref name="action"/> on a double-click on the tab (not on its buttons) instead of the shell's
+        /// double-click (floating the document), and <paramref name="rightClick"/> before the tab's context menu
+        /// opens; nulls give the double-click back.
+        /// </summary>
+        public void SetDoubleClick(Action action, Action rightClick = null)
+        {
+            _doubleClick = action;
+            _rightClick = rightClick;
+            if (rightClick != null && _onRightDown == null)
+            {
+                _onRightDown = (s, e) => _rightClick?.Invoke();
+                _tab.PreviewMouseRightButtonDown += _onRightDown;
+            }
+            else if (rightClick == null && _onRightDown != null)
+            {
+                _tab.PreviewMouseRightButtonDown -= _onRightDown;
+                _onRightDown = null;
+            }
+            if (action == null)
+            {
+                if (_onMouseDown != null) _tab.PreviewMouseLeftButtonDown -= _onMouseDown;
+                _onMouseDown = null;
+                return;
+            }
+            if (_onMouseDown != null) return;
+            _onMouseDown = (s, e) =>
+            {
+                if (e.ClickCount != 2 || _doubleClick == null || OnButton(e.OriginalSource as DependencyObject)) return;
+                e.Handled = true;
+                try
+                {
+                    _doubleClick();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Tab double-click", ex);
+                }
+            };
+            _tab.PreviewMouseLeftButtonDown += _onMouseDown;
+        }
+
+        /// <summary>The click is on one of the tab's buttons (close, pin).</summary>
+        private bool OnButton(DependencyObject source)
+        {
+            for (var d = source; d != null && !ReferenceEquals(d, _tab); d = d is Visual || d is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+                if (d is ButtonBase) return true;
+            return false;
+        }
+
+        /// <summary>The tab's own element (the tab list button is looked for near it).</summary>
+        public FrameworkElement Element => _tab;
+
         /// <summary>Removes everything Quill added to the tab.</summary>
         public void Reset()
         {
             SetColor(null);
             SetAdjustWidth(false);
+            SetDoubleClick(null);
         }
 
         /// <summary>TabItemTextControl only re-fits (middle ellipsis) when its text changes.</summary>

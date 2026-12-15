@@ -47,9 +47,11 @@ namespace Quill.Core.Tests
 
             back.CustomName = "month end";
             back.ClosedUtc = Now;
+            back.Ended = true;
             store.Save(back);
             var again = store.LoadOne(r.Id);
             Assert.Equal("month end", again.CustomName);
+            Assert.True(again.Ended);
             Assert.Equal(Now, again.ClosedUtc);
             Assert.Equal("select * from Orders\r\njoin Customers", store.ReadText(r.Id)); // null text keeps it
         }

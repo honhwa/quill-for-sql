@@ -57,11 +57,13 @@ namespace Quill.Ssms.Features.Chrome
             if (!_started) Start();
             var window = new QueryWindow(view, adapter, file, ScheduleRefresh);
             lock (Gate) Windows.Add(window);
+            ChromeGuard.Run("tabs", () => window.Tab = Tabs.TabsFeature.Attach(window));
             EventHandler onClosed = null;
             onClosed = (s, e) =>
             {
                 view.Closed -= onClosed;
                 lock (Gate) Windows.Remove(window);
+                ChromeGuard.Run("tabs", () => Tabs.TabsFeature.Closed(window.Tab));
                 window.Detach();
                 ScheduleMainTitle();
             };
@@ -90,6 +92,15 @@ namespace Quill.Ssms.Features.Chrome
                 return null;
             }
         }
+
+        /// <summary>Applies the caption and colors again soon (a tab name changed).</summary>
+        internal static void Refresh(QueryWindow window)
+        {
+            if (window != null && _dispatcher != null) ScheduleRefresh(window);
+        }
+
+        /// <summary>The active document's query window, or null (UI thread).</summary>
+        internal static QueryWindow ActiveQueryWindow() => _started ? ActiveWindow() : null;
 
         // ---------------------------------------------------------------- scheduling
 

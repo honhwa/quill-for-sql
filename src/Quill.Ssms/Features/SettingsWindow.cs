@@ -22,7 +22,8 @@ namespace Quill.Ssms.Features
 
         private const int MaxSampleChars = 2_000_000;
 
-        public static void Open()
+        /// <summary>Opens Quill Settings on <paramref name="page"/> (a page key: formatting, tabs, environments ...).</summary>
+        public static void Open(string page = "formatting")
         {
             string dir = Path.GetDirectoryName(typeof(SettingsWindow).Assembly.Location) ?? "";
             string exe = Path.Combine(dir, "QuillSettings.exe");
@@ -32,7 +33,7 @@ namespace Quill.Ssms.Features
                 return;
             }
 
-            var args = new List<string> { "--page", "formatting", "--host", "SSMS", "--settings-dir", QuillHost.Store.Directory };
+            var args = new List<string> { "--page", page ?? "formatting", "--host", "SSMS", "--settings-dir", QuillHost.Store.Directory };
             var view = QuillPackage.GetFilter(QuillPackage.GetActiveTextView())?.WpfView;
             if (view != null)
             {
