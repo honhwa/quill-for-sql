@@ -23,6 +23,8 @@ namespace Quill.Ssms
                 QuillHost.EnsureInitialized();
                 if (_scheduled) return;
                 _scheduled = true;
+                // Now, not when idle: SSMS shows its startup Connect dialog on its first idle moment.
+                Features.ObjectExplorer.MyServers.SkipSsmsStartupDialog();
                 // Once the shell is idle: Object Explorer and the main window exist by then.
                 Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
                 {

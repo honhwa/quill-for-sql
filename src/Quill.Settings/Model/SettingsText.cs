@@ -296,7 +296,7 @@ namespace Quill.Settings.Model
 
             ["VimSettings.Surround"] = "ys, yss, cs, ds and S in visual mode add, change and delete quotes and brackets around text: ysiw\" quotes a word, cs'( turns 'a' into ( a ), ds) unwraps. The . command does not repeat them.",
             ["QuillSettings.Servers"] = "Server: a server registered in SSMS (View > Registered Servers) connects with the sign-in saved there; any other name connects with your Windows sign-in, and * and ? match several servers. "
-                + "In menu: listed under My Servers. At startup: connected when SSMS starts. New query and Select in tree: whenever Object Explorer connects to the server, open a query window on the database and select it in the tree (a blank database is the login's default).",
+                + "In menu: listed under My Servers. At startup: connected when SSMS starts (SSMS 21 and later then skip their own Connect dialog). New query and Select in tree: whenever Object Explorer connects to the server, open a query window on the database and select it in the tree (a blank database is the login's default).",
         };
 
         /// <summary>Strings and numbers with a fixed set of values, shown as a list.</summary>

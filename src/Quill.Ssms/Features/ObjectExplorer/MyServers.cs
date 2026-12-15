@@ -196,6 +196,36 @@ namespace Quill.Ssms.Features.ObjectExplorer
 
         // ------------------------------------------------------------------ at startup
 
+        /// <summary>SSMS's own package (SqlStudio), which runs the startup option (the Connect dialog).</summary>
+        private static readonly Guid SqlStudioPackage = new Guid("04401ff3-8b0f-4d2d-85eb-2a3542867a8b");
+
+        /// <summary>
+        /// With servers to connect at startup, SSMS's own Connect dialog at startup is not wanted. SSMS 21+ skip their
+        /// startup option (Tools > Options > Environment > Startup) when started with -quiet: SqlStudio.RunStartupAction
+        /// waits for the shell, then reads the package's quietMode field on an idle moment. Quill sets that field as it
+        /// starts (it has no other use), which is before that moment. SSMS 19 has no such field: its dialog still shows,
+        /// and Quill connects once it is closed.
+        /// </summary>
+        public static void SkipSsmsStartupDialog()
+        {
+            try
+            {
+                if (ServerList.StartupRows(QuillHost.Engine?.Settings).Count == 0 || !StartingUp()) return;
+                var shell = QuillHost.Services?.Get<IVsShell>(typeof(SVsShell));
+                var guid = SqlStudioPackage;
+                if (shell == null || shell.IsPackageLoaded(ref guid, out IVsPackage package) < 0 || package == null) return;
+                var quiet = package.GetType().GetField("quietMode", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (quiet == null || quiet.FieldType != typeof(bool)) return;
+                if ((bool)quiet.GetValue(package)) return;
+                quiet.SetValue(package, true);
+                Log.Write("My Servers: skipping SSMS's Connect dialog at startup (servers to connect at startup)");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("My Servers: skipping SSMS's Connect dialog at startup", ex);
+            }
+        }
+
         /// <summary>
         /// Connects the At startup rows once, while SSMS is starting: after any dialog SSMS opens at startup (its
         /// own Connect dialog) has closed, so a server connected there is not connected twice.
