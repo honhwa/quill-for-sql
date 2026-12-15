@@ -100,6 +100,33 @@ namespace Quill.Ssms.Features.Tabs
             return b;
         }
 
+        /// <summary>A small borderless button with a Segoe MDL2 Assets glyph (the list's close X).</summary>
+        public Button IconButton(string glyph, string tooltip)
+        {
+            var label = new TextBlock
+            {
+                Text = glyph,
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                FontSize = 11,
+                Foreground = Muted,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var border = new Border { Background = Brushes.Transparent, Width = 30, Height = 28, CornerRadius = new CornerRadius(3), Child = label };
+            var b = new Button { Template = ButtonTemplate(), Content = border, Cursor = Cursors.Hand, Focusable = false, ToolTip = tooltip };
+            b.MouseEnter += (s, e) =>
+            {
+                border.Background = Hover;
+                label.Foreground = Strong;
+            };
+            b.MouseLeave += (s, e) =>
+            {
+                border.Background = Brushes.Transparent;
+                label.Foreground = Muted;
+            };
+            return b;
+        }
+
         private static ControlTemplate _buttonTemplate;
 
         private static ControlTemplate ButtonTemplate()

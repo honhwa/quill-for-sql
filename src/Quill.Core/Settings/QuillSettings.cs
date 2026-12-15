@@ -299,6 +299,13 @@ namespace Quill.Core.Settings
         public int MaxNameLength { get; set; } = 40;
         /// <summary>The tab well's list button (at the end of the tabs) opens Quill's tab list instead of SSMS's.</summary>
         public bool ReplaceListButton { get; set; } = true;
+        /// <summary>
+        /// Ctrl+Tab and Ctrl+Shift+Tab go through the open windows in Quill's tab list, with each one's SQL, instead
+        /// of SSMS's window switcher.
+        /// </summary>
+        public bool CtrlTabSwitcher { get; set; } = true;
+        /// <summary>The order Ctrl+Tab goes through the windows in.</summary>
+        public TabSwitchOrder CtrlTabOrder { get; set; } = TabSwitchOrder.TabOrder;
         /// <summary>Keep each query window's text as you work, to reopen closed windows and get them back after SSMS ends.</summary>
         public bool KeepText { get; set; } = true;
         /// <summary>
@@ -312,6 +319,15 @@ namespace Quill.Core.Settings
         public int MaxTextKb { get; set; } = 4096;
         /// <summary>Empty = &lt;settings dir&gt;/tabs.</summary>
         public string Folder { get; set; } = "";
+    }
+
+    /// <summary>The order Ctrl+Tab goes through the open windows in (<see cref="TabSettings.CtrlTabOrder"/>).</summary>
+    public enum TabSwitchOrder
+    {
+        /// <summary>The order of the tabs, left to right.</summary>
+        TabOrder,
+        /// <summary>The window you were in last comes next, as SSMS's own switcher does.</summary>
+        RecentlyUsed,
     }
 
     public sealed class CaptionSettings

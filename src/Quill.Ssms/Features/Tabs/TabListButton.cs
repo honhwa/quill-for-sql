@@ -72,6 +72,12 @@ namespace Quill.Ssms.Features.Tabs
 
             public int Exec(ref Guid pguidCmdGroup, uint nCmdID, uint nCmdexecopt, IntPtr pvaIn, IntPtr pvaOut)
             {
+                // Ctrl+Tab, Ctrl+Shift+Tab: Quill's list as the window switcher (SSMS's own when it can't).
+                if ((nCmdID == TabSwitcher.NextDocumentNav || nCmdID == TabSwitcher.PrevDocumentNav) && pguidCmdGroup == Std97
+                    && TabsFeature.Settings.CtrlTabSwitcher && !OleCmdExecOpt.IsQueryParameterList(nCmdexecopt))
+                {
+                    return TabListWindow.ShowSwitcher(nCmdID == TabSwitcher.PrevDocumentNav) ? HResult.S_OK : HResult.OLECMDERR_E_NOTSUPPORTED;
+                }
                 if (nCmdID == Exit && pguidCmdGroup == Std97 && !OleCmdExecOpt.IsQueryParameterList(nCmdexecopt))
                 {
                     ChromeGuard.Run("close without asking to save", ExitWithoutSaving.Prepare);

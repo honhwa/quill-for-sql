@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using Quill.Core.Settings;
 using Quill.Core.Tabs;
 using Quill.Ssms.Features.Chrome;
 
@@ -43,7 +44,10 @@ namespace Quill.Ssms.Features.Tabs
         private readonly Border _banner;
         private readonly ColumnDefinition _listColumn;
         private readonly ColumnDefinition _previewColumn;
-        private EscapeHook _escape;
+        private KeyHook _keys;
+        /// <summary>Opened by Ctrl+Tab: the open windows only, and letting go of Ctrl switches (<see cref="ShowSwitcher"/>).</summary>
+        private readonly bool _switcher;
+        private DispatcherTimer _ctrlWatch;
         private readonly DispatcherTimer _filterDelay;
         private readonly List<Row> _rows = new List<Row>();
         private List<TabRecord> _closed = new List<TabRecord>();
@@ -62,10 +66,12 @@ namespace Quill.Ssms.Features.Tabs
             public Border Element;
             public string Text;
             public TabRecord Record => Open?.Record ?? Closed ?? Other.Record;
+            public Microsoft.VisualStudio.Shell.Interop.IVsWindowFrame Frame => Open?.Window.Frame ?? Other?.Frame;
         }
 
-        private TabListWindow(bool showRecovered)
+        private TabListWindow(bool showRecovered, bool switcher = false)
         {
+            _switcher = switcher;
             _t = TabTheme.Current();
             Title = "Quill - Tabs";
             WindowStyle = WindowStyle.None;
@@ -133,10 +139,17 @@ namespace Quill.Ssms.Features.Tabs
             filterBox.Children.Add(glass);
             filterBox.Children.Add(_filterHint);
             _counts = new TextBlock { Foreground = _t.Faint, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 4, 0) };
-            var top = new DockPanel { Margin = new Thickness(12, 12, 12, 8) };
+            var close = _t.IconButton("\uE8BB", "Close (Esc)");
+            close.Margin = new Thickness(8, 0, 0, 0);
+            close.Click += (s, e) => CloseList();
+            var top = new DockPanel { Margin = new Thickness(12, 12, 8, 8) };
+            DockPanel.SetDock(close, Dock.Right);
             DockPanel.SetDock(_counts, Dock.Right);
+            top.Children.Add(close);
             top.Children.Add(_counts);
             top.Children.Add(filterBox);
+            // Ctrl+Tab: no filter (Ctrl is held), just the windows.
+            if (_switcher) top.Visibility = Visibility.Collapsed;
 
             // Windows SSMS left open when it ended
             _banner = new Border
@@ -219,7 +232,9 @@ namespace Quill.Ssms.Features.Tabs
             {
                 Foreground = _t.Faint,
                 VerticalAlignment = VerticalAlignment.Center,
-                Text = "Enter switches or reopens    Shift+Delete forgets a closed tab    Esc closes",
+                Text = _switcher
+                    ? "Tab, Shift+Tab: move    Let go of Ctrl: switch    Esc: stay"
+                    : "Up, Down: pick    Enter: switch to it or reopen it    Shift+Delete: forget a closed tab    Esc: close",
             };
             var settings = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
             var link = new Hyperlink(new Run("Tabs settings")) { Foreground = _t.Accent, TextDecorations = null };
@@ -252,21 +267,27 @@ namespace Quill.Ssms.Features.Tabs
                     e.Handled = true;
                     CloseList();
                 }
+                else if (_switcher) OnSwitcherKey(e);
             };
             Deactivated += (s, e) => CloseList();
-            SourceInitialized += (s, e) => _escape = new EscapeHook(this, CloseList);
+            SourceInitialized += (s, e) => _keys = new KeyHook(this, CloseList);
             Closing += (s, e) => SaveLayout();
             Closed += (s, e) =>
             {
-                _escape?.Dispose();
-                _escape = null;
+                _keys?.Dispose();
+                _keys = null;
+                _ctrlWatch?.Stop();
                 TabsFeature.Changed -= OnTabsChanged;
                 if (ReferenceEquals(_instance, this)) _instance = null;
             };
             TabsFeature.Changed += OnTabsChanged;
-            Loaded += (s, e) => _filter.Focus();
+            Loaded += (s, e) =>
+            {
+                if (_switcher) Focus();
+                else _filter.Focus();
+            };
 
-            LoadClosed(showRecovered);
+            if (!_switcher) LoadClosed(showRecovered);
             Build();
         }
 
@@ -293,6 +314,119 @@ namespace Quill.Ssms.Features.Tabs
                 Log.Error("Tab list", ex);
                 QuillHost.SetStatus("Quill: could not open the tab list - " + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// Ctrl+Tab (Ctrl+Shift+Tab: <paramref name="backward"/>): the open windows in the order of
+        /// <see cref="TabSettings.CtrlTabOrder"/>, the next (or previous) one after the active one picked. While Ctrl
+        /// is held, Tab and Shift+Tab move; letting go switches. With Ctrl already up (a quick tap, or the menu) it
+        /// switches straight away. False when it could not (SSMS's own switcher runs then).
+        /// </summary>
+        public static bool ShowSwitcher(bool backward)
+        {
+            try
+            {
+                QuillHost.EnsureInitialized();
+                TabsFeature.EnsureStarted();
+                if (_instance != null && _instance._switcher && !_instance._closing)
+                {
+                    _instance.Move(backward ? -1 : 1, wrap: true);
+                    return true;
+                }
+                _instance?.CloseList();
+                var rows = SwitcherRows();
+                if (rows.Count == 0) return false;
+                var active = TabSwitcher.Key(TabSwitcher.ActiveFrame());
+                int at = active == null ? -1 : rows.FindIndex(r => ReferenceEquals(TabSwitcher.Key(r.Frame), active));
+                int target = at < 0 ? (backward ? rows.Count - 1 : 0) : (at + (backward ? -1 : 1) + rows.Count) % rows.Count;
+                if (!TabSwitcher.CtrlDown())
+                {
+                    SwitchTo(rows[target]);
+                    return true;
+                }
+                var window = new TabListWindow(false, switcher: true);
+                _instance = window;
+                window._selected = Math.Min(target, window._rows.Count - 1);
+                window.Paint();
+                window.ShowPreview();
+                TabTheme.OwnBySsms(window);
+                window.Show();
+                window.Activate();
+                window.Reveal(window._selected);
+                window.WatchCtrl();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Tab list: Ctrl+Tab", ex);
+                return false;
+            }
+        }
+
+        /// <summary>The open windows (query windows and the rest), in the Ctrl+Tab order the settings ask for.</summary>
+        private static List<Row> SwitcherRows()
+        {
+            var rows = TabsFeature.OpenStates().Select(s => new Row { Open = s, Text = s.Text() })
+                .Concat(TabsFeature.OtherWindows().Select(o => new Row { Other = o }))
+                .ToList();
+            var indexed = rows.Select((r, i) => (Row: r, Index: i));
+            if (TabsFeature.Settings.CtrlTabOrder == TabSwitchOrder.RecentlyUsed)
+            {
+                return indexed.OrderBy(x => TabSwitcher.RecentRank(x.Row.Frame))
+                    .ThenByDescending(x => x.Row.Record.LastWorkedUtc)
+                    .ThenBy(x => x.Index)
+                    .Select(x => x.Row).ToList();
+            }
+            var views = TabSwitcher.ViewsInTabOrder();
+            return indexed.OrderBy(x =>
+                {
+                    var key = TabSwitcher.Key(x.Row.Frame);
+                    int i = key == null ? -1 : views.FindIndex(v => ReferenceEquals(v, key));
+                    return i < 0 ? int.MaxValue : i;
+                })
+                .ThenBy(x => x.Index)
+                .Select(x => x.Row).ToList();
+        }
+
+        private static void SwitchTo(Row row)
+        {
+            if (row.Open != null) TabsFeature.Activate(row.Open);
+            else if (row.Other != null) ShowFrame(row.Other.Frame);
+        }
+
+        /// <summary>Letting go of Ctrl switches to the picked window (watched, as the key may go up anywhere).</summary>
+        private void WatchCtrl()
+        {
+            _ctrlWatch = new DispatcherTimer(DispatcherPriority.Input, Dispatcher) { Interval = TimeSpan.FromMilliseconds(25) };
+            _ctrlWatch.Tick += (s, e) =>
+            {
+                if (_closing)
+                {
+                    _ctrlWatch.Stop();
+                    return;
+                }
+                if (TabSwitcher.CtrlDown()) return;
+                _ctrlWatch.Stop();
+                if (_selected >= 0 && _selected < _rows.Count) Choose(_rows[_selected]);
+                else CloseList();
+            };
+            _ctrlWatch.Start();
+        }
+
+        private void OnSwitcherKey(KeyEventArgs e)
+        {
+            bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            switch (e.Key)
+            {
+                case Key.Tab: Move(shift ? -1 : 1, wrap: true); break;
+                case Key.Down: case Key.Right: Move(1, wrap: true); break;
+                case Key.Up: case Key.Left: Move(-1, wrap: true); break;
+                case Key.Enter:
+                    if (_selected >= 0 && _selected < _rows.Count) Choose(_rows[_selected]);
+                    break;
+                default: return;
+            }
+            e.Handled = true;
         }
 
         private void CloseList()
@@ -456,6 +590,17 @@ namespace Quill.Ssms.Features.Tabs
             _rows.Clear();
             _rowsPanel.Children.Clear();
             _hover = null;
+            if (_switcher)
+            {
+                var activeKey = TabSwitcher.Key(TabSwitcher.ActiveFrame());
+                foreach (var r in SwitcherRows()) Add(r, activeKey != null && ReferenceEquals(TabSwitcher.Key(r.Frame), activeKey));
+                _counts.Text = "";
+                _selected = _rows.Count == 0 ? -1 : Math.Max(0, _rows.FindIndex(r => r.Record.Id == selectedId));
+                Paint();
+                ShowPreview();
+                Reveal(_selected);
+                return;
+            }
 
             var open = TabsFeature.OpenStates()
                 .Select(s => new Row { Open = s, Text = s.Text() })
@@ -728,10 +873,11 @@ namespace Quill.Ssms.Features.Tabs
             e.Handled = true;
         }
 
-        private void Move(int by)
+        private void Move(int by, bool wrap = false)
         {
             if (_rows.Count == 0) return;
-            _selected = Math.Max(0, Math.Min(_rows.Count - 1, (_selected < 0 ? 0 : _selected) + by));
+            int from = _selected < 0 ? 0 : _selected;
+            _selected = wrap ? ((from + by) % _rows.Count + _rows.Count) % _rows.Count : Math.Max(0, Math.Min(_rows.Count - 1, from + by));
             _hover = null;
             Paint();
             ShowPreview();

@@ -110,6 +110,7 @@ namespace Quill.Ssms.Features.Tabs
             _ui = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
             ExecutionEvents.Started += OnExecutionStarted;
             ChromeGuard.Run("tab list command", TabListButton.Register);
+            ChromeGuard.Run("Ctrl+Tab order", TabSwitcher.Start);
             ChromeGuard.Run("close without asking to save", ExitWithoutSaving.Install);
             try
             {

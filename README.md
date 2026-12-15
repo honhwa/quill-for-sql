@@ -72,7 +72,8 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
 ### Only in SSMS
 
 - **Tabs:** untitled windows are named after their SQL. The tab list (Ctrl+K, Ctrl+T) finds any window,
-  open or closed, by its name, server or the SQL inside, with a preview of each. Ctrl+Shift+T reopens the
+  open or closed, by its name, server or the SQL inside, with a preview of each. Ctrl+Tab switches
+  windows with the same list, so you see each one's SQL as you go. Ctrl+Shift+T reopens the
   last one you closed, and if SSMS ends with windows open, Quill offers them back at the next start.
   You can also have SSMS close without asking to save untitled windows: Quill keeps their SQL and
   offers them back the same way.

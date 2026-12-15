@@ -290,9 +290,16 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     worked, other document windows, then closed ones, filters on names, connection and SQL
     (`TabSearch`), previews with matches marked, switches (`frame.Show`) or reopens (a file by path, else
     `QueryWindowOpener` with a pending adopt so the new window takes the old record). Its size and divider
-    are kept in `%LocalAppData%\Quill\tab-list.txt`. SSMS's message loop takes Esc before a modeless WPF
-    window sees it, so `EscapeHook` (a WH_GETMESSAGE hook on the UI thread, only while the list is open)
-    catches Esc on its way to the list. `TabListButton`
+    are kept in `%LocalAppData%\Quill\tab-list.txt`. SSMS's message loop runs its own shortcuts for the
+    document behind a modeless WPF window before the window sees a key (Up moved the editor's caret, Esc never
+    arrived), so `KeyHook` (a WH_GETMESSAGE hook on the UI thread, only while the list is open) takes every key
+    message meant for the list off the queue and dispatches it to the list itself. With
+    `tabs.ctrlTabSwitcher`, Ctrl+Tab / Ctrl+Shift+Tab (`cmdidNextDocumentNav` / `cmdidPrevDocumentNav`, taken
+    by the same priority command target) open the list as a switcher (`TabListWindow.ShowSwitcher`): open
+    windows only, in tab order (`TabSwitcher.ViewsInTabOrder`, the DocumentGroups of the shell's
+    `ViewManager.WindowProfile`) or most recently used (`TabSwitcher` notes each SEID_DocumentFrame change),
+    and letting go of Ctrl (polled with GetAsyncKeyState) switches; with Ctrl already up it switches straight
+    away. `TabListButton`
     registers a priority command target for `cmdidShowEzMDIFileMenu` (the shell's window list: Ctrl+Alt+Down
     and, normally, the list button at the end of the tabs) and logs the tab well's buttons once, hooking one
     whose name says it is the window list (`tabs.replaceListButton`).
