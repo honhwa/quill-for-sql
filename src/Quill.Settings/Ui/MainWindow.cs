@@ -1,17 +1,28 @@
 using System;
 using System.ComponentModel;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace Quill.Settings.Ui
 {
-    /// <summary>The window around <see cref="MainView"/>: title, size, asking about unsaved changes, and SQL handed over by a second start.</summary>
+    /// <summary>
+    /// The window around <see cref="MainView"/>: title, size, asking about unsaved changes, and SQL handed over by a second start.
+    /// It shows at once with "Loading..." and builds the view after its first paint: the view takes about a second (most of it
+    /// laying out the formatting options), and a window that appears only then looks like nothing happened.
+    /// </summary>
     internal sealed class MainWindow : Window
     {
         private const int WM_COPYDATA = 0x004A;
 
-        private readonly MainView _view;
+        private readonly AppOptions _opts;
+        private MainView _view;
+        private string[] _pendingHandOver;
 
         public MainWindow(AppOptions opts)
         {
@@ -30,9 +41,9 @@ namespace Quill.Settings.Ui
             {
                 // The default icon will do.
             }
-            _view = new MainView(opts);
-            _view.TitleChanged += t => Title = t;
-            Content = _view;
+            _opts = opts;
+            Content = Placeholder();
+            ContentRendered += OnFirstPaint;
             SourceInitialized += (s, e) =>
             {
                 Theme.DarkTitleBar(this, Theme.IsDark);
@@ -44,10 +55,57 @@ namespace Quill.Settings.Ui
             if (Height > area.Height - 40) Height = Math.Max(MinHeight, area.Height - 40);
         }
 
+        /// <summary>The logo and "Loading..." in the window's own colors, while the view is built.</summary>
+        private UIElement Placeholder()
+        {
+            var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            panel.Children.Add(new Image { Source = Logo(), Width = 48, Height = 48, Margin = new Thickness(0, 0, 0, 14) });
+            var text = new TextBlock { Text = "Loading Quill Settings...", FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center };
+            text.SetResourceReference(TextBlock.ForegroundProperty, "Fg.Muted");
+            panel.Children.Add(text);
+            return panel;
+        }
+
+        /// <summary>The icon's 64 px frame (BitmapFrame.Create would pick whichever comes first).</summary>
+        private static ImageSource Logo()
+        {
+            try
+            {
+                var decoder = BitmapDecoder.Create(new Uri("pack://application:,,,/QuillSettings;component/Quill.ico", UriKind.Absolute),
+                    BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                return decoder.Frames.OrderBy(f => Math.Abs(f.PixelWidth - 64)).FirstOrDefault();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private void OnFirstPaint(object sender, EventArgs e)
+        {
+            ContentRendered -= OnFirstPaint;
+            // After the placeholder is on screen: Background runs once the paint has gone out.
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                _view = new MainView(_opts);
+                _view.TitleChanged += t => Title = t;
+                Content = _view;
+                if (_pendingHandOver != null) HandOver(_pendingHandOver);
+                _pendingHandOver = null;
+            }));
+        }
+
+        private void HandOver(string[] parts)
+        {
+            string page = parts[0], path = parts.Length > 1 ? parts[1] : null, connections = parts.Length > 2 ? parts[2] : null;
+            string snippet = parts.Length > 3 ? parts[3] : null;
+            _view.HandOver(page, path, connections, snippet);
+        }
+
         protected override void OnClosing(CancelEventArgs e)
         {
-            if (!_view.ConfirmClose()) e.Cancel = true;
-            else _view.StopWatching();
+            if (_view != null && !_view.ConfirmClose()) e.Cancel = true;
+            else _view?.StopWatching();
             base.OnClosing(e);
         }
 
@@ -69,11 +127,11 @@ namespace Quill.Settings.Ui
                 if (cds.Data == (IntPtr)0x51554C4C && cds.Length > 0)
                 {
                     var parts = Marshal.PtrToStringUni(cds.Pointer, cds.Length / 2).TrimEnd('\0').Split(new[] { '\n' }, 4);
-                    string page = parts[0], path = parts.Length > 1 ? parts[1] : null, connections = parts.Length > 2 ? parts[2] : null;
-                    string snippet = parts.Length > 3 ? parts[3] : null;
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        _view.HandOver(page, path, connections, snippet);
+                        // Still loading: the view takes it when it is built.
+                        if (_view == null) _pendingHandOver = parts;
+                        else HandOver(parts);
                         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
                         Activate();
                     }));

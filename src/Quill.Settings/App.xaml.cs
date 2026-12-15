@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
@@ -19,6 +20,7 @@ namespace Quill.Settings
         {
             base.OnStartup(e);
             var opts = AppOptions.Parse(e.Args);
+            if (opts.Screenshot == null) StartJitProfile();
             Theme.Apply(Resources, opts.Dark(Theme.WindowsPrefersDark()));
             if (opts.Theme == "auto") Theme.FollowWindows(Resources);
 
@@ -46,6 +48,25 @@ namespace Quill.Settings
             window.Closed += (s, a) => Shutdown(0);
             MainWindow = window;
             window.Show();
+        }
+
+        /// <summary>
+        /// Multicore JIT: the first start records which methods it compiled (%LocalAppData%\Quill\QuillSettings.startup),
+        /// later starts compile them ahead on other cores while the window is built.
+        /// </summary>
+        private static void StartJitProfile()
+        {
+            try
+            {
+                string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quill");
+                Directory.CreateDirectory(folder);
+                ProfileOptimization.SetProfileRoot(folder);
+                ProfileOptimization.StartProfile("QuillSettings.startup");
+            }
+            catch (Exception)
+            {
+                // Only slower.
+            }
         }
 
         protected override void OnExit(ExitEventArgs e)
