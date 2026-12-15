@@ -76,12 +76,12 @@ Studio 17 through 22, and in VS Code and Azure Data Studio.
   You can also have SSMS close without asking to save untitled windows: Quill keeps their SQL and
   offers them back the same way.
 
-  ![Tabs named after their SQL; the tab list previewing each window's SQL under the pointer, searching open and closed windows and reopening one; Ctrl+Shift+T; and getting every window back after SSMS ended](docs/media/quill-tabs.gif)
+  https://github.com/user-attachments/assets/0ee13887-b320-4471-a408-9b0e764645dd
 
 - **Query history:** every query you run, searchable, and back in a new window with one click
   (Tools > Quill > Execution History).
 
-  ![The execution history window: searching past queries, showing one's SQL, and opening it in a new query window](docs/media/quill-history.gif)
+  https://github.com/user-attachments/assets/4ffd29d3-60e9-4ba5-8936-8f6cce9ff00d
 
 - **Results:** sum, average, min, max and count of the selected cells, and Copy Results as CSV.
 - **CRUD procedures:** select, insert, update and delete procedures for a table, from templates you can
