@@ -19,6 +19,8 @@
 
   <Extern href="stdidcmd.h" />
   <Extern href="vsshlids.h" />
+  <!-- Menu icons come from Visual Studio's image catalog (themed, and in every shell since VS 2015). -->
+  <Include href="KnownImageIds.vsct" />
 
   <Commands package="guidQuillPackage">
     <Menus>
@@ -62,6 +64,8 @@
     <Buttons>
       <Button guid="guidQuillCmdSet" id="cmdidFormatDocument" priority="0x0100" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillFormat" />
+        <Icon guid="ImageCatalogGuid" id="FormatDocument" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>Format &amp;Document</ButtonText>
           <CanonicalName>.Quill.FormatDocument</CanonicalName>
@@ -70,6 +74,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidFormatSelection" priority="0x0200" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillFormat" />
+        <Icon guid="ImageCatalogGuid" id="FormatSelection" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>Format &amp;Selection</ButtonText>
           <CanonicalName>.Quill.FormatSelection</CanonicalName>
@@ -78,6 +84,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidFormatStatement" priority="0x0300" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillFormat" />
+        <Icon guid="ImageCatalogGuid" id="IncreaseIndent" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>Format Current S&amp;tatement</ButtonText>
           <CanonicalName>.Quill.FormatCurrentStatement</CanonicalName>
@@ -86,6 +94,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidExecutionHistory" priority="0x0100" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Icon guid="ImageCatalogGuid" id="History" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>Execution &amp;History...</ButtonText>
           <CanonicalName>.Quill.ExecutionHistory</CanonicalName>
@@ -94,6 +104,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidGenerateCrud" priority="0x0200" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Icon guid="ImageCatalogGuid" id="StoredProcedureScript" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>Generate &amp;CRUD Procedures</ButtonText>
           <CanonicalName>.Quill.GenerateCrud</CanonicalName>
@@ -102,6 +114,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidOpenSnippets" priority="0x0300" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Icon guid="ImageCatalogGuid" id="Snippet" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>S&amp;nippets...</ButtonText>
           <CanonicalName>.Quill.EditSnippets</CanonicalName>
@@ -110,6 +124,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidNewSnippetFromSelection" priority="0x0310" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Icon guid="ImageCatalogGuid" id="AddSnippet" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <CommandFlag>DefaultDisabled</CommandFlag>
         <Strings>
           <ButtonText>New Snippet from Se&amp;lection...</ButtonText>
@@ -119,6 +135,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidCopyResultsAsCsv" priority="0x0400" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Icon guid="ImageCatalogGuid" id="Copy" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>Copy Results as CS&amp;V</ButtonText>
           <CanonicalName>.Quill.CopyResultsAsCsv</CanonicalName>
@@ -127,6 +145,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidTabList" priority="0x0050" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Icon guid="ImageCatalogGuid" id="DocumentCollection" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>&amp;Tabs...</ButtonText>
           <CanonicalName>.Quill.Tabs</CanonicalName>
@@ -135,6 +155,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidReopenClosedTab" priority="0x0060" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Icon guid="ImageCatalogGuid" id="Undo" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>Reopen Closed Ta&amp;b</ButtonText>
           <CanonicalName>.Quill.ReopenClosedTab</CanonicalName>
@@ -143,6 +165,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidRenameTab" priority="0x0100" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpDocTabQuill" />
+        <Icon guid="ImageCatalogGuid" id="Rename" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <CommandFlag>DynamicVisibility</CommandFlag>
         <Strings>
           <ButtonText>Rena&amp;me Tab...</ButtonText>
@@ -152,6 +176,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidKeepTabName" priority="0x0200" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpDocTabQuill" />
+        <Icon guid="ImageCatalogGuid" id="Lock" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <CommandFlag>DynamicVisibility</CommandFlag>
         <Strings>
           <ButtonText>&amp;Keep Tab Name</ButtonText>
@@ -179,6 +205,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidSettingsWindow" priority="0x0050" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
+        <Icon guid="ImageCatalogGuid" id="Settings" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>Settin&amp;gs...</ButtonText>
           <CanonicalName>.Quill.Settings</CanonicalName>
@@ -187,6 +215,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidOpenSettings" priority="0x0100" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
+        <Icon guid="ImageCatalogGuid" id="SettingsFile" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>Open Settings &amp;File</ButtonText>
           <CanonicalName>.Quill.OpenSettings</CanonicalName>
@@ -195,6 +225,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidOpenProfile" priority="0x0200" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
+        <Icon guid="ImageCatalogGuid" id="JSONScript" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>Open Active &amp;Profile</ButtonText>
           <CanonicalName>.Quill.OpenActiveProfile</CanonicalName>
@@ -203,6 +235,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidCheckForUpdates" priority="0x0500" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
+        <Icon guid="ImageCatalogGuid" id="Download" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>Check for &amp;Updates...</ButtonText>
           <CanonicalName>.Quill.CheckForUpdates</CanonicalName>
@@ -211,6 +245,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidRefreshSuggestions" priority="0x0400" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
+        <Icon guid="ImageCatalogGuid" id="DatabaseModelRefresh" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>Refresh &amp;Suggestions</ButtonText>
           <CanonicalName>.Quill.RefreshSuggestions</CanonicalName>
@@ -219,6 +255,8 @@
       </Button>
       <Button guid="guidQuillCmdSet" id="cmdidReloadSettings" priority="0x0300" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
+        <Icon guid="ImageCatalogGuid" id="Refresh" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
           <ButtonText>&amp;Reload Settings</ButtonText>
           <CanonicalName>.Quill.ReloadSettings</CanonicalName>
