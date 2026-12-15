@@ -127,6 +127,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 - Committers and reviewers: [the repository owner](https://github.com/ianwitherow)
 - Approvers: [the repository owner](https://github.com/ianwitherow)
+- Privacy: Quill sends nothing anywhere except its update check; see [Privacy](#privacy).
 
 Only the releases built from this repository by the [Release workflow](.github/workflows/release.yml)
 are signed. Signing starts once SignPath accepts the project; until then, releases are unsigned.
