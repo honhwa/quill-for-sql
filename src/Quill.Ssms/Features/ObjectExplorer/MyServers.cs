@@ -200,30 +200,118 @@ namespace Quill.Ssms.Features.ObjectExplorer
         private static readonly Guid SqlStudioPackage = new Guid("04401ff3-8b0f-4d2d-85eb-2a3542867a8b");
 
         /// <summary>
-        /// With servers to connect at startup, SSMS's own Connect dialog at startup is not wanted. SSMS 21+ skip their
-        /// startup option (Tools > Options > Environment > Startup) when started with -quiet: SqlStudio.RunStartupAction
-        /// waits for the shell, then reads the package's quietMode field on an idle moment. Quill sets that field as it
-        /// starts (it has no other use), which is before that moment. SSMS 19 has no such field: its dialog still shows,
-        /// and Quill connects once it is closed.
+        /// With servers to connect at startup, SSMS's own Connect dialog at startup (its startup option, Tools >
+        /// Options > Environment > Startup) is not wanted. Two ways, as Quill may load before or after SSMS runs it:
+        ///
+        /// Before: SSMS 21+ skip the option when started with -quiet. SqlStudio.RunStartupAction waits for the shell,
+        /// then reads the package's quietMode field on an idle moment; Quill sets that field (it has no other use).
+        ///
+        /// After (Quill loads in the background, so usually): the dialog is open. A timer, which runs inside the
+        /// dialog's modal loop, finds it and closes it, as Cancel does. A Connect dialog is SSMS's startup one only
+        /// when SSMS's startup routine is on the stack below the timer (SqlStudio's RunStartupAction in SSMS 21+, its
+        /// OnCmdUIContextChanged in SSMS 17-20), so a Connect dialog opened any other way is left alone.
         /// </summary>
         public static void SkipSsmsStartupDialog()
         {
             try
             {
                 if (ServerList.StartupRows(QuillHost.Engine?.Settings).Count == 0 || !StartingUp()) return;
-                var shell = QuillHost.Services?.Get<IVsShell>(typeof(SVsShell));
-                var guid = SqlStudioPackage;
-                if (shell == null || shell.IsPackageLoaded(ref guid, out IVsPackage package) < 0 || package == null) return;
-                var quiet = package.GetType().GetField("quietMode", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                if (quiet == null || quiet.FieldType != typeof(bool)) return;
-                if ((bool)quiet.GetValue(package)) return;
-                quiet.SetValue(package, true);
-                Log.Write("My Servers: skipping SSMS's Connect dialog at startup (servers to connect at startup)");
+                SetQuietMode();
+                WatchForStartupDialog();
             }
             catch (Exception ex)
             {
                 Log.Error("My Servers: skipping SSMS's Connect dialog at startup", ex);
             }
+        }
+
+        private static void SetQuietMode()
+        {
+            var shell = QuillHost.Services?.Get<IVsShell>(typeof(SVsShell));
+            var guid = SqlStudioPackage;
+            if (shell == null || shell.IsPackageLoaded(ref guid, out IVsPackage package) < 0 || package == null) return;
+            var quiet = package.GetType().GetField("quietMode", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (quiet == null || quiet.FieldType != typeof(bool) || (bool)quiet.GetValue(package)) return;
+            quiet.SetValue(package, true);
+            Log.Write("My Servers: set SSMS's quiet mode, so it skips its Connect dialog at startup");
+        }
+
+        private static void WatchForStartupDialog()
+        {
+            DateTime until;
+            using (var p = Process.GetCurrentProcess())
+                until = p.StartTime + TimeSpan.FromSeconds(150);
+            var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
+            timer.Tick += (s, e) =>
+            {
+                try
+                {
+                    if (DateTime.Now > until)
+                    {
+                        timer.Stop();
+                        return;
+                    }
+                    if (!DialogOpen() || !InSsmsStartupAction()) return;
+                    string closed = CloseConnectDialog();
+                    if (closed == null) return;
+                    timer.Stop();
+                    Log.Write("My Servers: closed SSMS's Connect dialog at startup (" + closed + "); connecting the servers set to connect at startup");
+                }
+                catch (Exception ex)
+                {
+                    timer.Stop();
+                    Log.Error("My Servers: closing SSMS's Connect dialog at startup", ex);
+                }
+            };
+            timer.Start();
+        }
+
+        /// <summary>SSMS's startup routine is on the stack: the open dialog is the one it opened.</summary>
+        private static bool InSsmsStartupAction()
+        {
+            foreach (var frame in new StackTrace(false).GetFrames() ?? new StackFrame[0])
+            {
+                var method = frame.GetMethod();
+                if (method == null) continue;
+                bool inSqlStudio = false;
+                for (var t = method.DeclaringType; t != null && !inSqlStudio; t = t.DeclaringType)
+                    inSqlStudio = t.Name == "SqlStudio" && (t.Namespace ?? "").StartsWith("Microsoft.SqlServer.Management", StringComparison.Ordinal);
+                if (!inSqlStudio) continue;
+                string names = method.Name + "|" + method.DeclaringType.Name;
+                if (names.Contains("RunStartupAction") || names.Contains("OnCmdUIContextChanged")) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Closes the open Connect dialog as Cancel does; returns its type's name, or null when none is open.</summary>
+        private static string CloseConnectDialog()
+        {
+            // SSMS 21+: a WPF window (Microsoft.SqlServer.ConnectionDlg.UI.ConnectionDialogFrame).
+            var app = System.Windows.Application.Current;
+            if (app != null)
+            {
+                foreach (var window in app.Windows.Cast<System.Windows.Window>().ToList())
+                {
+                    if (!window.IsVisible || !IsConnectDialog(window.GetType())) continue;
+                    window.Close();
+                    return window.GetType().Name;
+                }
+            }
+            // SSMS 17-20 (and the classic dialog): a Windows Forms dialog.
+            foreach (var form in Application.OpenForms.Cast<Form>().ToList())
+            {
+                if (!form.Visible || !form.Modal || !IsConnectDialog(form.GetType())) continue;
+                form.DialogResult = DialogResult.Cancel;
+                return form.GetType().Name;
+            }
+            return null;
+        }
+
+        private static bool IsConnectDialog(Type type)
+        {
+            for (var t = type; t != null; t = t.BaseType)
+                if (t.Name == "ConnectionDialogFrame" || t.Name == "ConnectionDialog") return true;
+            return false;
         }
 
         /// <summary>
