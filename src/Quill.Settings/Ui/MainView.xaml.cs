@@ -1526,6 +1526,10 @@ namespace Quill.Settings.Ui
             })));
         }
 
+        /// <summary>Escape with something unsaved: say why the window stays open.</summary>
+        internal void UnsavedChangesHint() =>
+            Status("You have unsaved changes. Save or Revert them, and Escape will close Quill Settings.");
+
         private void Status(string text, bool error = false)
         {
             StatusText.Text = text;

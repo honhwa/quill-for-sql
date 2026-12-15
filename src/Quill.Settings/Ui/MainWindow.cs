@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -13,7 +14,8 @@ using System.Windows.Threading;
 namespace Quill.Settings.Ui
 {
     /// <summary>
-    /// The window around <see cref="MainView"/>: title, size, asking about unsaved changes, and SQL handed over by a second start.
+    /// The window around <see cref="MainView"/>: title, size, asking about unsaved changes, Escape to close, and SQL handed
+    /// over by a second start.
     /// It shows at once with "Loading..." and builds the view after its first paint: the view takes about a second (most of it
     /// laying out the formatting options), and a window that appears only then looks like nothing happened.
     /// </summary>
@@ -125,6 +127,23 @@ namespace Quill.Settings.Ui
             string page = parts[0], path = parts.Length > 1 ? parts[1] : null, connections = parts.Length > 2 ? parts[2] : null;
             string snippet = parts.Length > 3 ? parts[3] : null;
             _view.HandOver(page, path, connections, snippet);
+        }
+
+        /// <summary>
+        /// Escape closes the window when nothing is unsaved (otherwise the status bar says why it stays). Only an Escape
+        /// no control took: closing a list, a drop-down or a suggestion popup, or clearing a search box, comes first.
+        /// </summary>
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.Handled || e.Key != Key.Escape || Keyboard.Modifiers != ModifierKeys.None) return;
+            e.Handled = true;
+            if (_view != null && _view.HasUnsavedChanges)
+            {
+                _view.UnsavedChangesHint();
+                return;
+            }
+            Close();
         }
 
         protected override void OnClosing(CancelEventArgs e)

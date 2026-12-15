@@ -22,9 +22,13 @@ namespace Quill.Ssms.Features.ObjectExplorer
     /// - connecting a registered server: Utils.ConnectToObjectExplorer(RegisteredServer, IWin32Window, IServerType)
     ///   in RegisteredServersUI (what its Connect > Object Explorer does: it asks for a password that is not saved,
     ///   then IObjectExplorerService.ConnectToServer); IServerType from ConnectionDlg's UIConnectionInfoUtil.GetServerType;
-    /// - any other server: a UIConnectionInfo with Windows sign-in, through IObjectExplorerService.
-    ///   TryConnectToServerWithDialogFallback (SSMS 21+: the Connect dialog opens, filled in, when it fails), else
-    ///   Utils.ConnectToObjectExplorer(UIConnectionInfo, ...).
+    /// - any other server: the Connect dialog's most recent entry for it, as its server list fills the dialog in.
+    ///   SSMS 21+: SqlPackageBase's ShellConnectionDialog.MatchConnectionInfoToMruEntry (what Registered Servers
+    ///   uses for central management servers) copies the whole entry: sign-in, saved password, encryption, trust
+    ///   server certificate and the other options. SSMS 19 keeps only the sign-in per server (ConnectionDlg's
+    ///   MruLoginSettingsProvider: authentication, user name, saved password). Not in the history: Windows sign-in.
+    ///   Then IObjectExplorerService.TryConnectToServerWithDialogFallback (SSMS 21+: the Connect dialog opens when
+    ///   it fails), else Utils.ConnectToObjectExplorer(UIConnectionInfo, ...), which asks for a missing password.
     /// </summary>
     internal static class RegisteredServers
     {
@@ -127,13 +131,14 @@ namespace Quill.Ssms.Features.ObjectExplorer
                 QuillHost.LogOnce("registered-servers-ui", "My Servers: could not make a UIConnectionInfo");
                 return false;
             }
+            bool fromHistory = FromConnectHistory(info, engine);
             var oe = ObjectExplorerService();
             var fallback = oe?.GetType().GetInterfaces().Select(i => i.GetMethod("TryConnectToServerWithDialogFallback")).FirstOrDefault(m => m != null)
                 ?? oe?.GetType().GetMethod("TryConnectToServerWithDialogFallback");
             if (fallback != null)
             {
                 fallback.Invoke(oe, new[] { info });
-                Log.Write("My Servers: connecting by server name (Connect dialog if it fails)");
+                Log.Write("My Servers: connecting by server name, " + (fromHistory ? "as last connected in the Connect dialog" : "Windows sign-in") + " (Connect dialog if it fails)");
                 return true;
             }
             var byInfo = connect?.FirstOrDefault(m => m.GetParameters()[0].ParameterType.IsInstanceOfType(info));
@@ -143,7 +148,92 @@ namespace Quill.Ssms.Features.ObjectExplorer
                 return false;
             }
             byInfo.Invoke(null, new[] { info, owner, engine });
-            Log.Write("My Servers: connecting by server name");
+            Log.Write("My Servers: connecting by server name, " + (fromHistory ? "with the sign-in last used in the Connect dialog" : "Windows sign-in"));
+            return true;
+        }
+
+        // ------------------------------------------------------------------ the Connect dialog's history
+
+        private static bool _historyMatched;
+
+        /// <summary>
+        /// Fills <paramref name="info"/> (server name, Windows sign-in) in from the Connect dialog's most recent entry
+        /// for its server. True when there was one.
+        /// </summary>
+        private static bool FromConnectHistory(object info, object serverType)
+        {
+            try
+            {
+                var dialogType = FindType("SqlPackageBase", "Microsoft.SqlServer.Management.UI.VSIntegration.ShellConnectionDialog");
+                var match = dialogType?.GetMethod("MatchConnectionInfoToMruEntry");
+                if (match != null) return FromHistoryEntry(dialogType, match, info, serverType);
+                return FromHistorySignIn(info, serverType);
+            }
+            catch (Exception ex)
+            {
+                QuillHost.LogOnce("registered-servers-history", "My Servers: reading the Connect dialog's history: " + Describe(ex));
+                return false;
+            }
+        }
+
+        /// <summary>SSMS 21+: the whole history entry, through ShellConnectionDialog.MatchConnectionInfoToMruEntry.</summary>
+        private static bool FromHistoryEntry(Type dialogType, MethodInfo match, object info, object serverType)
+        {
+            var dialog = Activator.CreateInstance(dialogType);
+            try
+            {
+                dialogType.GetMethod("AddServer")?.Invoke(dialog, new[] { serverType });
+                // Func<UIConnectionInfo, UIConnectionInfo, bool>: (history entry, ours).
+                var predicate = Delegate.CreateDelegate(match.GetParameters()[1].ParameterType,
+                    typeof(RegisteredServers).GetMethod(nameof(SameServerAs), BindingFlags.NonPublic | BindingFlags.Static));
+                _historyMatched = false;
+                match.Invoke(dialog, new[] { info, predicate });
+                return _historyMatched;
+            }
+            finally
+            {
+                (dialog as IDisposable)?.Dispose();
+            }
+        }
+
+        private static bool SameServerAs(object entry, object ours)
+        {
+            bool same = SameServer(SsmsConnection.Prop(entry, "ServerName") as string, SsmsConnection.Prop(ours, "ServerName") as string);
+            if (same) _historyMatched = true;
+            return same;
+        }
+
+        private static bool SameServer(string a, string b) =>
+            !string.IsNullOrWhiteSpace(a) && Quill.Core.Analysis.ServerList.Matches(new Quill.Core.Settings.ServerEntry { Server = a.Trim() }, b);
+
+        /// <summary>
+        /// SSMS 19: the sign-in the Connect dialog keeps per server (MruLoginSettingsProvider, an ILoginSettingsProvider):
+        /// authentication, its most recent user name and the saved password, if any.
+        /// </summary>
+        private static bool FromHistorySignIn(object info, object serverType)
+        {
+            var providerType = FindType("ConnectionDlg", "Microsoft.SqlServer.Management.UI.ConnectionDlg.MruLoginSettingsProvider");
+            var api = providerType?.GetInterface("ILoginSettingsProvider");
+            if (api == null) return false;
+            var provider = Activator.CreateInstance(providerType);
+            MethodInfo Method(string name, int count) => api.GetMethods().FirstOrDefault(m => m.Name == name && m.GetParameters().Length == count);
+
+            string ours = SsmsConnection.Prop(info, "ServerName") as string;
+            var names = Method("GetServerInstanceNames", 1)?.Invoke(provider, new[] { serverType }) as IEnumerable<string>;
+            string server = names?.FirstOrDefault(n => SameServer(n, ours));
+            if (server == null) return false;
+            var auth = Method("GetAuthenticationType", 2)?.Invoke(provider, new[] { serverType, server }) as int?;
+            if (auth == null) return false;
+            var type = info.GetType();
+            type.GetProperty("ServerName")?.SetValue(info, server);
+            type.GetProperty("AuthenticationType")?.SetValue(info, auth.Value);
+            if (auth.Value == 0) return true; // Windows sign-in: already set
+            var users = Method("GetServerInstanceUsernames", 3)?.Invoke(provider, new[] { serverType, server, (object)auth.Value }) as IEnumerable<string>;
+            string user = users?.FirstOrDefault();
+            if (user == null) return true;
+            type.GetProperty("UserName")?.SetValue(info, user);
+            if (Method("GetPasswordHash", 4)?.Invoke(provider, new[] { serverType, server, user, (object)auth.Value }) is System.Security.SecureString password && password.Length > 0)
+                type.GetProperty("InMemoryPassword")?.SetValue(info, password);
             return true;
         }
 
