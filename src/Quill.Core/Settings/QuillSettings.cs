@@ -17,6 +17,7 @@ namespace Quill.Core.Settings
         public NotificationSettings Notifications { get; set; } = new NotificationSettings();
         public HistorySettings History { get; set; } = new HistorySettings();
         public CaptionSettings Caption { get; set; } = new CaptionSettings();
+        public TabSettings Tabs { get; set; } = new TabSettings();
         public TabColorSettings TabColors { get; set; } = new TabColorSettings();
         public ResultGridSettings ResultGrid { get; set; } = new ResultGridSettings();
         public CsvExportSettings CsvExport { get; set; } = new CsvExportSettings();
@@ -192,6 +193,23 @@ namespace Quill.Core.Settings
         /// <summary>Empty = &lt;settings dir&gt;/history.</summary>
         public string Folder { get; set; } = "";
         public string DefaultFilter { get; set; } = "lastWeek";
+    }
+
+    /// <summary>Names for untitled query windows, Quill's tab list, and getting closed windows back.</summary>
+    public sealed class TabSettings
+    {
+        /// <summary>Name untitled query windows (SQLQuery1.sql ...) from the SQL in them.</summary>
+        public bool SmartNames { get; set; } = true;
+        /// <summary>Longer names end in an ellipsis.</summary>
+        public int MaxNameLength { get; set; } = 40;
+        /// <summary>Keep each query window's text as you work, to reopen closed windows and get them back after SSMS ends.</summary>
+        public bool KeepText { get; set; } = true;
+        /// <summary>Days to keep closed windows; 0 keeps them forever.</summary>
+        public int KeepClosedDays { get; set; } = 365;
+        /// <summary>Bigger windows are listed, but their text is not kept.</summary>
+        public int MaxTextKb { get; set; } = 4096;
+        /// <summary>Empty = &lt;settings dir&gt;/tabs.</summary>
+        public string Folder { get; set; } = "";
     }
 
     public sealed class CaptionSettings

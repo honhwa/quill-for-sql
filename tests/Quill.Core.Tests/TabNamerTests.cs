@@ -1,0 +1,99 @@
+using Quill.Core.Settings;
+using Quill.Core.Tabs;
+using Xunit;
+
+namespace Quill.Core.Tests
+{
+    public class TabNamerTests
+    {
+        [Theory]
+        [InlineData("select * from dbo.Orders", "Orders")]
+        [InlineData("select o.Id from dbo.Orders o join dbo.Customers c on c.Id = o.CustomerId", "Orders, Customers")]
+        [InlineData("select * from [Sales].[Order Lines] as l", "Order Lines")]
+        [InlineData("SELECT * FROM a JOIN b ON 1 = 1 LEFT JOIN c ON 1 = 1 CROSS JOIN d", "a, b +2")]
+        [InlineData("select * from Orders, Customers where 1 = 1", "Orders, Customers")]
+        [InlineData("select * from (select Id from Orders) x join Customers c on c.Id = x.Id", "Orders, Customers")]
+        [InlineData("with recent as (select * from Orders) select * from recent join Customers c on 1 = 1", "Orders, Customers")]
+        [InlineData(";with a (x) as (select 1 from T1), b as (select 1 from T2) select * from a, b", "T1, T2")]
+        [InlineData("select * from Orders with (nolock)", "Orders")]
+        [InlineData("select * from dbo.fnOrders(1) f join Customers c on 1 = 1", "Customers")]
+        [InlineData("select * from #work w", "#work")]
+        [InlineData("select * from Server1.Sales.dbo.Orders", "Orders")]
+        [InlineData("select * from Sales..Orders", "Orders")]
+        public void Select_NamedByItsTables(string sql, string expected) => Assert.Equal(expected, TabNamer.Suggest(sql));
+
+        [Theory]
+        [InlineData("update Customers set Name = 'x'", "UPDATE Customers")]
+        [InlineData("update c set c.Name = 'x' from dbo.Customers as c join Orders o on o.CustomerId = c.Id", "UPDATE Customers")]
+        [InlineData("update top (10) dbo.Customers set Name = ''", "UPDATE Customers")]
+        [InlineData("delete from dbo.Orders where Id = 1", "DELETE Orders")]
+        [InlineData("delete o from Orders o where o.Id = 1", "DELETE Orders")]
+        [InlineData("insert into dbo.Audit (a) values (1)", "INSERT Audit")]
+        [InlineData("insert dbo.Audit select * from Staging", "INSERT Audit")]
+        [InlineData("merge into dbo.Target as t using Source s on 1 = 1 when matched then update set a = 1;", "MERGE Target")]
+        [InlineData("truncate table dbo.Staging", "TRUNCATE Staging")]
+        [InlineData("exec dbo.GetOrders @Id = 1", "EXEC GetOrders")]
+        [InlineData("execute @rc = dbo.GetOrders", "EXEC GetOrders")]
+        [InlineData("create procedure dbo.GetOrders as select 1", "PROC GetOrders")]
+        [InlineData("create or alter proc dbo.GetOrders as begin select 1 from Orders end", "PROC GetOrders")]
+        [InlineData("alter view dbo.vOrders as select * from Orders", "VIEW vOrders")]
+        [InlineData("create table #work (Id int)", "TABLE #work")]
+        [InlineData("create nonclustered index IX_Orders_Date on dbo.Orders (OrderDate)", "INDEX IX_Orders_Date")]
+        public void OtherStatements_VerbAndTarget(string sql, string expected) => Assert.Equal(expected, TabNamer.Suggest(sql));
+
+        [Fact]
+        public void Verb_FollowsTheKeywordCase()
+        {
+            Assert.Equal("update Customers", TabNamer.Suggest("UPDATE Customers SET a = 1", CaseStyle.Lower));
+            Assert.Equal("Exec GetOrders", TabNamer.Suggest("exec GetOrders", CaseStyle.InitialCaps));
+        }
+
+        [Theory]
+        [InlineData("-- month-end totals\nselect * from Orders", "month-end totals")]
+        [InlineData("------------------\n-- Fix the dupes --\n------------------\ndelete from T", "Fix the dupes")]
+        [InlineData("/*\n  Reconcile payments\n  2026-12-01\n*/\nselect 1", "Reconcile payments")]
+        [InlineData("  \n\n-- trailing spaces   \nselect 1", "trailing spaces")]
+        public void LeadingComment_IsTheName(string sql, string expected) => Assert.Equal(expected, TabNamer.Suggest(sql.Replace("\n", "\r\n")));
+
+        [Theory]
+        [InlineData("declare @x int = 1; set @x = 2; select * from Orders", "Orders")]
+        [InlineData("use Sales\ngo\nselect * from Orders", "Orders")]
+        [InlineData("select @x = 1\nselect * from Customers", "Customers")]
+        [InlineData("set @n = (select count(*) from Orders)", "Orders")]
+        [InlineData("if exists (select 1 from Orders where Id = 1) print 'x'", "Orders")]
+        [InlineData("select * from Orders\nselect * from Customers", "Orders")]
+        [InlineData("select * from Orders union all select * from Archive", "Orders, Archive")]
+        public void FirstStatementThatDoesSomething(string sql, string expected) => Assert.Equal(expected, TabNamer.Suggest(sql));
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   \r\n  ")]
+        [InlineData("select 1")]
+        [InlineData("select getdate()")]
+        [InlineData("declare @x int")]
+        [InlineData("exec (@sql)")]
+        [InlineData("exec sp_executesql @sql")]
+        [InlineData("-- ------\n")]
+        public void NothingToNameItBy_Null(string sql)
+        {
+            var name = TabNamer.Suggest(sql);
+            if (sql.Contains("sp_executesql")) Assert.Equal("EXEC sp_executesql", name);
+            else Assert.Null(name);
+        }
+
+        [Theory]
+        [InlineData("select * from Ord", "Ord")]
+        [InlineData("select a, b from Orders o join", "Orders")]
+        [InlineData("update Customers set", "UPDATE Customers")]
+        [InlineData("select * from Orders where Name = 'unclosed", "Orders")]
+        public void HalfTyped_StillNamed(string sql, string expected) => Assert.Equal(expected, TabNamer.Suggest(sql));
+
+        [Fact]
+        public void LongNames_AreClipped()
+        {
+            var name = TabNamer.Suggest("-- " + new string('x', 100), maxLength: 20);
+            Assert.Equal(20, name.Length);
+            Assert.EndsWith("…", name);
+        }
+    }
+}
