@@ -1,0 +1,155 @@
+# Builds the shareable Quill-Setup.exe on a GitHub-hosted runner, has SignPath sign it once the
+# repository is set up for that (see docs/RELEASING.md), and publishes the GitHub
+# release for a pushed v* tag. Run it by hand (Actions > Release > Run workflow) to build and test
+# without publishing anything.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      signed: ${{ steps.pick.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Version
+        id: version
+        shell: powershell
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          $vscode = (Get-Content hosts/vscode/package.json -Raw | ConvertFrom-Json).version
+          if ($vscode -ne $version) { throw "Directory.Build.props says $version, hosts/vscode/package.json says $vscode" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "tag $env:GITHUB_REF_NAME does not match version $version" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: VS Code package
+        working-directory: hosts/vscode
+        run: |
+          npm ci
+          npm run package
+
+      - name: Build
+        run: dotnet build Quill.slnx -c Release -p:QuillPersonal=false -nologo
+
+      - name: Test
+        run: dotnet test tests/Quill.Core.Tests/Quill.Core.Tests.csproj -c Release --no-build -nologo
+
+      - name: Check the installer
+        shell: powershell
+        run: |
+          $setup = (Resolve-Path artifacts\Quill-Setup.exe).Path
+          $fileVersion = (Get-Item $setup).VersionInfo.FileVersion
+          if (-not $fileVersion.StartsWith('${{ steps.version.outputs.version }}')) { throw "Quill-Setup.exe has version $fileVersion" }
+          $names = [Reflection.Assembly]::LoadFile($setup).GetManifestResourceNames()
+          if ($names -like 'Personal/*') { throw 'Quill-Setup.exe contains personal extras' }
+          if (-not ($names -like 'Payload/vscode/*.vsix')) { throw 'Quill-Setup.exe has no VS Code package' }
+          New-Item -ItemType Directory unsigned | Out-Null
+          Copy-Item $setup unsigned\
+
+      - name: Upload the unsigned installer
+        id: upload-unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: Quill-Setup-unsigned
+          path: unsigned/Quill-Setup.exe
+          if-no-files-found: error
+
+      # Only for tags, and skipped until the repository variable SIGNPATH_ORGANIZATION_ID and the secret
+      # SIGNPATH_API_TOKEN exist. Each request waits for a manual approval in SignPath.
+      - name: Sign with SignPath
+        if: github.ref_type == 'tag' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'quill-for-sql' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 14400
+          output-artifact-directory: signed
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+
+      - name: Pick the installer to publish
+        id: pick
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory release | Out-Null
+          if (Test-Path signed\Quill-Setup.exe) {
+            $signature = Get-AuthenticodeSignature signed\Quill-Setup.exe
+            if ($signature.Status -ne 'Valid') { throw "signed Quill-Setup.exe: $($signature.Status) $($signature.StatusMessage)" }
+            Copy-Item signed\Quill-Setup.exe release\
+            "signed=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Copy-Item unsigned\Quill-Setup.exe release\
+            "signed=false" >> $env:GITHUB_OUTPUT
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Quill-Setup
+          path: release/Quill-Setup.exe
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: Quill-Setup
+          path: release
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          SIGNED: ${{ needs.build.outputs.signed }}
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)
+          {
+            echo "Close SSMS, then download **Quill-Setup.exe** and run it."
+            echo
+            if [ "$SIGNED" != true ]; then
+              echo "Windows may say it protected your PC, because the file is not code-signed: choose More info, then Run anyway."
+              echo
+            fi
+            echo "The VS Code / Azure Data Studio part needs the .NET 8 runtime or newer."
+            echo
+            echo "[Code signing policy](https://github.com/${{ github.repository }}#code-signing-policy)"
+            echo
+            if [ -n "$previous" ]; then
+              echo "## Changes since $previous"
+              echo
+              git log --no-merges --format='- %s' "$previous..$TAG" | grep -v '^- Release v' || echo "- Rebuilt"
+            else
+              echo "First release."
+            fi
+          } > notes.md
+          gh release create "$TAG" release/Quill-Setup.exe --title "Quill ${TAG#v}" --notes-file notes.md --verify-tag

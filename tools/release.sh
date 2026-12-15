@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Publishes a GitHub release of Quill with one asset, Quill-Setup.exe, which holds every part: the SSMS 17-20
-# and 21+ extensions and the VS Code / Azure Data Studio package. That asset is built without the personal
-# Advanced extras (vimrc, VsVim, fonts, SSMS look and options), so it can be shared. The personal build is
-# made too, as artifacts/release/Quill-Setup-Personal.exe, and never uploaded: some of those fonts are not
-# ours to redistribute.
+# Starts a release of Quill: sets the version, builds and tests the shareable build here first, makes the
+# personal build (artifacts/release/Quill-Setup-Personal.exe, never uploaded: some of its fonts are not ours
+# to redistribute), then commits "Release v<version>", tags it and pushes. The tag starts the Release
+# workflow (.github/workflows/release.yml), which builds Quill-Setup.exe again on GitHub, has it signed and
+# publishes the release. See docs/RELEASING.md.
 #
-#   tools/release.sh 0.2.0           build, test, commit "Release v0.2.0", tag, push, publish
-#   tools/release.sh 0.2.0 --draft   the same, but the GitHub release stays a draft
+#   tools/release.sh 0.3.0
 #
 # Runs in WSL with the Windows dotnet (dotnet.exe) and the WSL node in hosts/vscode. The version goes into
 # Directory.Build.props (every assembly, Setup included) and hosts/vscode/package.json (the .vsix, which
@@ -16,24 +15,19 @@ set -euo pipefail
 die() { echo "release: $*" >&2; exit 1; }
 
 version=${1:-}
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: tools/release.sh <major.minor.patch> [--draft]"
-draft=()
-[[ ${2:-} == --draft ]] && draft=(--draft)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: tools/release.sh <major.minor.patch>"
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 DOTNET="/mnt/c/Program Files/dotnet/dotnet.exe"
 POWERSHELL=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
 [[ -x $DOTNET ]] || die "no Windows dotnet at $DOTNET"
-command -v gh >/dev/null || die "gh (GitHub CLI) is not installed"
-gh auth status >/dev/null 2>&1 || die "gh is not signed in: run gh auth login"
 
 [[ $(git branch --show-current) == main ]] || die "release from main"
 [[ -z $(git status --porcelain) ]] || die "the working tree has changes: commit or stash them first"
 git fetch -q origin
 [[ $(git rev-parse HEAD) == $(git rev-parse origin/main) ]] || die "main and origin/main differ: push or pull first"
 git rev-parse -q --verify "refs/tags/v$version" >/dev/null && die "tag v$version already exists"
-previous=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
 
 # Until the release commit exists, a failure puts the version files back.
 committed=
@@ -88,26 +82,6 @@ committed=1
 git tag -a "v$version" -m "Quill $version"
 git push -q origin main "v$version"
 
-echo "== GitHub release"
-notes=$(mktemp)
-{
-    echo "Close SSMS, then download **Quill-Setup.exe** and run it."
-    echo
-    echo "Windows may say it protected your PC, because the file is not code-signed: choose More info, then Run anyway."
-    echo
-    echo "The VS Code / Azure Data Studio part needs the .NET 8 runtime or newer."
-    echo
-    if [[ -n $previous ]]; then
-        echo "## Changes since $previous"
-        echo
-        git log --no-merges --format='- %s' "$previous..HEAD" | grep -v '^- Release v' || echo "- Rebuilt"
-    else
-        echo "First release."
-    fi
-} > "$notes"
-# The tag must already be on GitHub, or gh would make one from main (older gh has no --verify-tag).
-git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null || die "tag v$version is not on origin"
-gh release create "v$version" "$setup" --title "Quill $version" --notes-file "$notes" "${draft[@]}"
-rm -f "$notes"
-echo "== done: $(gh release view "v$version" --json url --jq .url)"
+echo "== pushed v$version: GitHub Actions builds, signs and publishes the release"
+echo "   https://github.com/$(git remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')/actions/workflows/release.yml"
 echo "   personal build (not uploaded): $root/$personal_setup"

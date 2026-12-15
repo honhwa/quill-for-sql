@@ -5,6 +5,8 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Deterministic>true</Deterministic>
     <Version>0.2.0</Version>
+    <!-- No "+commit" suffix: SignPath checks the product version against the release version. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Quill</Product>
     <Company>Quill</Company>
     <Copyright>Copyright (c) 2026 Quill contributors</Copyright>

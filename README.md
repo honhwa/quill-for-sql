@@ -2,130 +2,137 @@
 
 [![CodeQL](https://github.com/ianwitherow/quill-for-sql/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/ianwitherow/quill-for-sql/actions/workflows/github-code-scanning/codeql)
 [![Latest release](https://img.shields.io/github/v/release/ianwitherow/quill-for-sql)](https://github.com/ianwitherow/quill-for-sql/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-T-SQL formatting and IntelliSense for SQL Server Management Studio 17 through 22, with the same engine
-in VS Code and Azure Data Studio. Inside the apps it is just called Quill.
+Quill formats T-SQL, completes it as you type, and expands snippets. It runs in SQL Server Management
+Studio 17 through 22, and in VS Code and Azure Data Studio.
 
 ![Snippets, table completion with an alias, Tab on * to the column list, Tab after ALTER PROCEDURE to the definition, and Format Document](docs/media/quill-demo.gif)
 
-<sub>Drawn from Quill's own output against a made-up database by [tools/demo](tools/demo), not recorded in SSMS.
-Also as [MP4](docs/media/quill-demo.mp4).</sub>
+<sub>Drawn from Quill's real output with a made-up database, not a screen recording
+([how](tools/demo), [MP4](docs/media/quill-demo.mp4)).</sub>
 
-## What it does
+## Features
 
 ### Formatting
 
-- **Format Document** (Ctrl+K, Ctrl+D), **Format Selection** (Ctrl+K, Ctrl+F) and **Format Current
-  Statement** (Ctrl+K, Ctrl+J). Select one piece of a statement, such as a subquery, a CASE or a WHERE
-  clause, and only that piece is formatted.
-- Can also format as you type `;` and when you paste, and fixes keyword case as you type.
-- One profile describes your style, with options for every kind of statement. Quill Settings edits it
-  with a live preview.
-- It never changes what your SQL means. Every result is read back and compared with the original, and a
-  batch that doesn't match is left as it was. Code between `-- noformat` and `-- endnoformat` is never
-  touched.
-- Works with vim: `==`, `=ip` and `gg=G` in ViEmu or VsVim format by statement.
+- Format the whole document (Ctrl+K, Ctrl+D), the selection (Ctrl+K, Ctrl+F) or the statement under the
+  cursor (Ctrl+K, Ctrl+J). Select a subquery, a CASE or a WHERE clause and only that part changes.
+- Format each statement as you finish it with `;`, and SQL as you paste it, if you like.
+- Keywords take your preferred case as you type.
+- Your style is a profile, with options for every kind of statement. Quill Settings shows each change on
+  your own query as you make it.
+- Quill checks every result against your original SQL. If anything changed besides spacing, line
+  breaks and letter case, it leaves that batch alone.
+- Anything between `-- noformat` and `-- endnoformat` stays exactly as you wrote it.
+- vim's `=` works too, in ViEmu and VsVim: `==`, `=ip`, `gg=G`.
 
-![Quill Settings: formatting options with a live preview of the query](docs/media/settings-formatting.png)
+![Quill Settings: formatting options with a live preview of a query](docs/media/settings-formatting.png)
 
 ### Completion
 
-- Tables, views, procedures, functions and columns, through aliases, CTEs, derived tables, temp tables
-  and table variables.
-- JOIN suggestions from foreign keys, or from column names when there are none.
-- Picks an alias for each table you add, by your rules.
-- Tab on `*` or `c.*` turns it into the column list.
-- Tab after `alter procedure Name` (or function, view, trigger) brings in its current definition.
-- Parameter info for procedures, your functions and about 150 built-ins (Ctrl+Shift+Space).
-- Highlights every use of the alias, column or variable under the caret. Type over an alias where it is
-  declared and Tab renames it through the statement.
+- Tables, views, procedures, functions and columns, including through aliases, CTEs, derived tables,
+  temp tables and table variables.
+- JOIN conditions from foreign keys, or from column names where there are none.
+- An alias for each table you pick, following your rules.
+- Tab after `*` or `c.*` replaces it with the column list.
+- Tab after `ALTER PROCEDURE name` (or a function, view or trigger) brings in its current definition.
+- Parameter info for procedures, functions and about 150 built-in functions (Ctrl+Shift+Space).
+- Every use of the alias, column or variable under the cursor is highlighted. To rename an alias, type
+  over it where it's declared and press Tab.
 
 ### Snippets
 
-- Type a shortcut and press Tab: `ssf` is `select * from`, `Tran` is a transaction in TRY ... CATCH, and
-  there are about 40 more.
-- Placeholders you fill in with Tab and Shift+Tab.
-- Write your own on the Snippets page of Quill Settings, or select some SQL and use Tools > Quill > New
+- Type a shortcut and press Tab: `ssf` becomes `SELECT * FROM`, and `Tran` a transaction inside
+  TRY...CATCH. About 40 come built in.
+- Tab and Shift+Tab move between the blanks to fill in.
+- Add your own on the Snippets page of Quill Settings, or select some SQL and choose Tools > Quill > New
   Snippet from Selection.
 
 ![Quill Settings: the Snippets page](docs/media/settings-snippets.png)
 
 ### Safety
 
-- Asks before running a DELETE or UPDATE without WHERE, a TRUNCATE or a DROP, on the environments you
-  choose.
-- Colors query tabs by environment, so production never looks like a sandbox, and shows server and
-  database in tab and window titles.
-- Tells you when a long query finishes, and reminds you of open transactions.
+- Quill asks before you run a DELETE or UPDATE without a WHERE clause, a TRUNCATE or a DROP, on the
+  servers you choose.
+- Query tabs take the color of their environment, so production never looks like a sandbox.
+- Tab and window titles show the server and database.
+- Quill tells you when a long query finishes, and reminds you about open transactions.
 
-![Quill Settings: environments, their colors and warnings, and which servers are which](docs/media/settings-environments.png)
+![Quill Settings: environments, their colors and warnings, and which servers belong to each](docs/media/settings-environments.png)
 
-### More in SSMS
+### Only in SSMS
 
-- **Tabs:** untitled windows get names from their SQL, a searchable tab list with a preview,
-  Ctrl+Shift+T reopens closed windows, and your windows come back after SSMS restarts.
+- **Tabs:** untitled windows are named after their SQL. A searchable tab list shows a preview of each
+  window, Ctrl+Shift+T reopens closed ones, and your windows come back after SSMS restarts.
 - **Query history:** every query you run, searchable, and back in a new window with one click.
 - **Results:** sum, average, min, max and count of the selected cells, and Copy Results as CSV.
 - **CRUD procedures:** select, insert, update and delete procedures for a table, from templates you can
-  change.
-- **vim-surround** for VsVim in SSMS 21 and 22.
-- **Updates** itself from GitHub releases.
+  edit.
+- **vim-surround** for VsVim, in SSMS 21 and 22.
+- **Updates:** Quill tells you when a new version is out, and installs it when you say so.
 
-VS Code and Azure Data Studio get formatting, completion, snippets and alias rename (F2). The rest is
-SSMS only.
+VS Code and Azure Data Studio get formatting, completion, snippets and alias rename (F2).
 
 ## Install
 
 1. Download `Quill-Setup.exe` from the [latest release](https://github.com/ianwitherow/quill-for-sql/releases/latest).
-2. Close SSMS and run it. It asks for admin rights, finds every SSMS 17-22, VS Code and Azure Data
-   Studio on the machine, and lets you pick.
-3. Setup isn't code-signed, so Windows may say it protected your PC: choose **More info**, then **Run
-   anyway**.
+2. Close SSMS and run it. Setup lists every SSMS, VS Code and Azure Data Studio on the machine; pick the
+   ones you want.
+3. If Windows says it protected your PC, choose **More info**, then **Run anyway**. That's because the
+   file isn't signed yet (see [Code signing policy](#code-signing-policy)).
 
-In SSMS everything is under **Tools > Quill**. The VS Code / Azure Data Studio part needs the .NET 8
-runtime; [hosts/vscode/README.md](hosts/vscode/README.md) shows how to make Quill the SQL formatter
-there.
+In SSMS, everything is under **Tools > Quill**. VS Code and Azure Data Studio need the .NET 8 runtime;
+[hosts/vscode/README.md](hosts/vscode/README.md) shows how to make Quill the SQL formatter there.
 
-To remove Quill, run Setup again and choose **Uninstall**.
+To uninstall, run Setup again and choose **Uninstall**.
 
 ## Settings
 
-Everything lives in `%APPDATA%\Quill`: `settings.json`, `snippets.json` and `profiles\<name>.json`.
-Every host reads the same files, and a change applies as soon as it is saved. **Tools > Quill >
-Settings...** edits all of it, with a preview of the formatter on your own query.
+**Tools > Quill > Settings** opens Quill Settings, which covers everything. The files behind it live in
+`%APPDATA%\Quill`: `settings.json`, `snippets.json` and a `profiles` folder. Every editor reads the same
+files, and changes take effect as soon as they're saved.
 
-## Build
+## Privacy
+
+Quill doesn't collect anything about you or your SQL, and doesn't send anything anywhere, with one
+exception: Quill for SSMS asks GitHub for the latest Quill release when SSMS starts and once a day. That
+request contains nothing about you beyond what any web request does (see
+[GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)).
+Turn it off in Quill Settings > Updates. Quill also reads object names from the SQL Servers you connect
+to, for completion; that stays on your machine.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [the repository owner](https://github.com/ianwitherow)
+- Approvers: [the repository owner](https://github.com/ianwitherow)
+
+Only the releases built from this repository by the [Release workflow](.github/workflows/release.yml)
+are signed. Signing starts once SignPath accepts the project; until then, releases are unsigned.
+
+## Building
+
+You need Windows, the .NET 10 SDK, the .NET 8 runtime (for the tests) and Node.js.
 
 ```
+cd hosts/vscode && npm ci && npm run package && cd ../..
 dotnet build Quill.slnx -c Release
-```
-
-This builds the SSMS extensions, the language server and `artifacts\Quill-Setup.exe`. To rebuild the
-VS Code package, run `npm run package` in `hosts/vscode` first. Tests:
-
-```
 dotnet test tests/Quill.Core.Tests -c Release
 ```
 
-`tools/demo/make-demo.sh` redraws the demo at the top of this page from the current engine.
+The build writes `artifacts\Quill-Setup.exe`, with everything in it. Run it as administrator with SSMS
+closed.
 
-`src/Quill.Cli` is a command-line front end to the same engine (`quill format`, `quill check`,
-`quill complete`, `quill crud` and more; run it without arguments for the list).
+- `src/Quill.Cli` runs the same engine from the command line: `quill format`, `quill check`,
+  `quill complete` and more. Run it with no arguments for the list.
+- `tools/demo/make-demo.sh` redraws the demo above from the current code.
+- [docs/RELEASING.md](docs/RELEASING.md) covers releases and code signing.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how Quill fits together, and
+  [docs/ROADMAP.md](docs/ROADMAP.md) lists every feature and its status.
 
-A Release build on the author's machine also embeds personal extras (vimrc, VsVim, fonts, SSMS look
-and options, from `tools/collect-personal.ps1`); `-p:QuillPersonal=false` leaves them out.
+## License
 
-## Release
-
-```
-tools/release.sh 0.3.0
-```
-
-From WSL on main: sets the version, rebuilds the VS Code package, builds and tests, tags, pushes, and
-publishes a GitHub release whose one asset is the shareable `Quill-Setup.exe`. The personal build is
-written to `artifacts/release/Quill-Setup-Personal.exe` and never uploaded.
-
-## More
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it fits together, per host
-- [docs/ROADMAP.md](docs/ROADMAP.md): features and their status
+[MIT](LICENSE)
