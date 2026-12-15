@@ -52,7 +52,7 @@ you finish them with a space, Enter, `(`, `)` or `,` (`formatWordsWhileTyping`, 
 | Quill: Reload Settings | | Reloads settings and the profile now. |
 | Quill: Show Log | | The server log (also: click an error in the status bar). |
 | Quill: Set Connection for This File | | The server and database completion reads names from (see Completion). Also: click Quill's database item in the status bar. |
-| Quill: Expand at Cursor | | `*` to the column list, `alter procedure name` to its definition (Tab in SSMS). |
+| Quill: Expand at Cursor | | `*` to the column list, `alter procedure name` to its definition, `exec name` to its parameters (Tab in SSMS). |
 | Quill: Refresh Suggestions | | Forgets the cached database objects and reloads them. |
 | Rename Symbol | F2 | On a table alias (where it is declared, or in `c.Column`): renames it and every reference to it in its statement. Subqueries and CTE bodies that declare their own alias with that name keep theirs; a name already used in the query is refused with the reason. |
 
@@ -72,9 +72,10 @@ aliases. It ranks items the Quill way (exact, prefix, camel humps such as `soh` 
 - The list opens as you type a word, after `.` (`alias.`, `schema.`), and after a space following
   FROM, JOIN, APPLY, ON, EXEC, UPDATE, INTO, USE and the like. Ctrl+Space opens it anywhere.
 - An item with parentheses (a table-valued function, a built-in function) puts the cursor inside them.
-- **Tab expansions.** With the cursor right after a `*` in a select list (`select *|`, `c.*|`), or right
-  after `alter procedure name` (also function, view, trigger), the first item of the list is
-  **Expand * to columns** or **Fill in the ALTER definition**. Picking a procedure, function, view or
+- **Tab expansions.** With the cursor right after a `*` in a select list (`select *|`, `c.*|`), right
+  after `alter procedure name` (also function, view, trigger), or right after `exec name`, the first item
+  of the list is **Expand * to columns**, **Fill in the ALTER definition** or **Insert the parameters**
+  (each parameter with its default value, laid out by your profile). Picking a procedure, function, view or
   trigger name after ALTER fills in its definition straight away (Ctrl+Z gives the bare name back).
   **Quill: Expand at Cursor** does the same without the list. Tab itself is left alone; to get the
   SSMS behavior (Tab expands, otherwise indents), add to `keybindings.json`:
