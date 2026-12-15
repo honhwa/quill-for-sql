@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -44,6 +45,7 @@ namespace Quill.Settings.Ui
             _opts = opts;
             Content = Placeholder();
             ContentRendered += OnFirstPaint;
+            if (string.Equals(opts.Host, "SSMS", StringComparison.OrdinalIgnoreCase)) FollowSsms();
             SourceInitialized += (s, e) =>
             {
                 Theme.DarkTitleBar(this, Theme.IsDark);
@@ -53,6 +55,29 @@ namespace Quill.Settings.Ui
             var area = SystemParameters.WorkArea;
             if (Width > area.Width - 40) Width = Math.Max(MinWidth, area.Width - 40);
             if (Height > area.Height - 40) Height = Math.Max(MinHeight, area.Height - 40);
+        }
+
+        /// <summary>
+        /// Opened from SSMS: closes once no SSMS is running, unless something is unsaved. Left open, it went unnoticed and
+        /// kept Quill's files in use, so installing an update failed.
+        /// </summary>
+        private void FollowSsms()
+        {
+            var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(3) };
+            timer.Tick += (s, e) =>
+            {
+                if (SsmsRunning()) return;
+                timer.Stop();
+                if (_view == null || !_view.HasUnsavedChanges) Close();
+            };
+            timer.Start();
+        }
+
+        private static bool SsmsRunning()
+        {
+            var running = Process.GetProcessesByName("Ssms");
+            foreach (var p in running) p.Dispose();
+            return running.Length > 0;
         }
 
         /// <summary>The logo and "Loading..." in the window's own colors, while the view is built.</summary>
