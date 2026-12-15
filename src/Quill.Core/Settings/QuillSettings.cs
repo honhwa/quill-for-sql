@@ -97,6 +97,8 @@ namespace Quill.Core.Settings
         public bool SortByRelevance { get; set; } = true;
         public bool CyclicNavigation { get; set; } = true;
         public bool CamelCaseFiltering { get; set; } = true;
+        /// <summary>Names that hold the typed letters in order, with gaps, are listed after closer matches.</summary>
+        public bool FuzzyFiltering { get; set; } = true;
         public bool CommitOnTab { get; set; } = true;
         public bool CommitOnSpace { get; set; }
         public string CommitCharacters { get; set; } = "";

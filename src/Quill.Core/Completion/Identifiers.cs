@@ -129,12 +129,16 @@ namespace Quill.Core.Completion
             return name;
         }
 
-        /// <summary>First letter of each word; words split on _ - space and case changes (SalesOrderHeader -> soh).</summary>
+        /// <summary>
+        /// First letter of each word; words split on _ - space and case changes (SalesOrderHeader -> soh).
+        /// Numbers are left out (efile_data_file47 -> edf, Sales2024 -> s).
+        /// </summary>
         public static string Initials(string name)
         {
             var words = Words(name);
             var sb = new StringBuilder();
-            foreach (var w in words) sb.Append(w[0]);
+            foreach (var w in words)
+                if (!char.IsDigit(w[0])) sb.Append(w[0]);
             return sb.ToString();
         }
 

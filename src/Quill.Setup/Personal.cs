@@ -71,6 +71,22 @@ namespace Quill.Setup
 
         public static string ProfilesFolder => Path.Combine(Installer.SettingsFolder, "profiles");
 
+        /// <summary>The bundled snippets.json (personal build only), or null.</summary>
+        public static string SnippetsFile => Payload.PersonalFiles.FirstOrDefault(f => string.Equals(f, "quill/snippets.json", StringComparison.OrdinalIgnoreCase));
+
+        public static int SnippetCount => SnippetsFile == null ? 0 : Regex.Matches(Payload.ReadPersonalText(SnippetsFile) ?? "", @"""shortcut""\s*:").Count;
+
+        public static string SnippetsTarget => Path.Combine(Installer.SettingsFolder, "snippets.json");
+
+        public static VimrcState SnippetsStateHere
+        {
+            get
+            {
+                if (SnippetsFile == null || !File.Exists(SnippetsTarget)) return VimrcState.Missing;
+                return File.ReadAllBytes(SnippetsTarget).SequenceEqual(Payload.ReadPersonal(SnippetsFile)) ? VimrcState.Same : VimrcState.Different;
+            }
+        }
+
         public static string QuillSettingsFile => Path.Combine(Installer.SettingsFolder, "settings.json");
 
         /// <summary>Missing when any profile is not here yet, Different when one here differs, otherwise Same.</summary>
@@ -316,6 +332,30 @@ namespace Quill.Setup
                 File.WriteAllText(file, "{\n  \"formatting\": {\n    \"activeProfile\": \"" + quoted + "\"\n  }\n}\n", new UTF8Encoding(false));
             }
             _log($"{active} is the active formatting profile");
+        }
+
+        // ---------------------------------------------------------------- snippets
+
+        /// <summary>Writes the bundled snippets.json to %APPDATA%\Quill (a different one is kept as snippets.json.before-quill).</summary>
+        public void WriteSnippets()
+        {
+            string target = Personal.SnippetsTarget;
+            var bytes = Payload.ReadPersonal(Personal.SnippetsFile);
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            if (File.Exists(target))
+            {
+                if (File.ReadAllBytes(target).SequenceEqual(bytes))
+                {
+                    _log($"{target} is already the same");
+                    return;
+                }
+                string backup = target + ".before-quill";
+                if (File.Exists(backup)) backup = target + ".before-quill-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+                File.Copy(target, backup);
+                _log($"Saved the previous snippets.json as {Path.GetFileName(backup)}");
+            }
+            File.WriteAllBytes(target, bytes);
+            _log($"Wrote {target}");
         }
 
         // ---------------------------------------------------------------- shortcuts

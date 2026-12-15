@@ -331,7 +331,11 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   - the look (`environment.visualExperience.*`, `environment.fontsAndColors.*`) and the other options
     of the newest SSMS 21+ `settings.json`, merged key by key into each ticked SSMS 21+ per-user
     `settings.json` (first saved as `settings.json.before-quill`); per-user fonts those settings name
-    are carried and installed machine-wide when missing.
+    are carried and installed machine-wide when missing;
+  - Quill formatting profiles (and the active one) and `%APPDATA%\Quill\snippets.json`, written to the
+    same place (a different file there is kept as `*.before-quill`). The snippets may hold work SQL, which
+    is one more reason the personal build is never uploaded.
+- The per-row "install just this one" link runs the ticked extras too (their SSMS parts for that SSMS).
 - `Quill.ico` / `QuillLogo.png` are drawn by `make-icon.py`.
 
 ### VS Code / Azure Data Studio (hosts/vscode + src/Quill.LanguageServer)

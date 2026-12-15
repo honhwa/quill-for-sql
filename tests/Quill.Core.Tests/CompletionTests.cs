@@ -234,6 +234,16 @@ namespace Quill.Core.Tests
             Assert.Equal("pc", AliasGenerator.Generate("ProductCategory", new AliasSettings { Rules = { new AliasRule { Mask = "Product*", Alias = "pc" } } }, null));
         }
 
+        [Theory]
+        [InlineData("efile_data_file47", "edf")]
+        [InlineData("Sales2024", "s")]
+        [InlineData("Order_2024_Archive", "oa")]
+        [InlineData("tbl_2024", "t")]
+        public void Alias_LeavesNumbersOut(string table, string alias)
+        {
+            Assert.Equal(alias, AliasGenerator.Generate(table, new AliasSettings(), null));
+        }
+
         // ---------------------------------------------------------------- joins
 
         [Fact]
@@ -650,6 +660,48 @@ namespace Quill.Core.Tests
             Assert.Equal(3, CompletionMatcher.Score("SalesOrderHeader", "Order"));
             Assert.Equal(4, CompletionMatcher.Score("SalesOrderHeader", "rder"));
             Assert.Equal(-1, CompletionMatcher.Score("SalesOrderHeader", "xyz"));
+        }
+
+        [Theory]
+        [InlineData("filelog", 3)]   // file + log, words after the first
+        [InlineData("datafile", 3)]
+        [InlineData("FILELOG", 3)]
+        [InlineData("flelog", 6)]    // the letters in order, with gaps
+        [InlineData("eata", 6)]
+        [InlineData("fi", 3)]        // a later occurrence starts a word (file)
+        [InlineData("il", 4)]        // two letters inside words: contains only
+        [InlineData("df", -1)]       // two letters: no humps from a later word, no fuzzy
+        [InlineData("logfile", -1)]  // out of order
+        public void Matcher_LaterWordsAndFuzzy(string typed, int expected)
+        {
+            Assert.Equal(expected, CompletionMatcher.Score("efile_data_file_log", typed));
+        }
+
+        [Fact]
+        public void Matcher_FuzzyCanBeTurnedOff()
+        {
+            Assert.Equal(-1, CompletionMatcher.Score("efile_data_file_log", "flelog", fuzzy: false));
+            var settings = new CompletionSettings { FuzzyFiltering = false };
+            var items = new[] { new CompletionItem { Label = "efile_data_file_log" } };
+            Assert.Empty(CompletionMatcher.FilterAndSort(items, "flelog", settings));
+            Assert.Single(CompletionMatcher.FilterAndSort(items, "filelog", settings)); // later-word humps stay
+        }
+
+        [Fact]
+        public void Matcher_FuzzyRanksAfterCloserMatches_TighterFirst()
+        {
+            var items = new[]
+            {
+                new CompletionItem { Label = "fxlxexlxoxg" },          // fuzzy, six runs
+                new CompletionItem { Label = "efile_data_file_log" },  // fuzzy, three runs (f, le, log)
+                new CompletionItem { Label = "flelogs" },              // prefix
+            };
+            var sorted = CompletionMatcher.FilterAndSort(items, "flelog", Settings);
+            Assert.Equal(new[] { "flelogs", "efile_data_file_log", "fxlxexlxoxg" }, sorted.Select(i => i.Label).ToArray());
+            Assert.Equal(2, CompletionMatcher.FuzzyCost("efile_data_file_log", "flelog"));
+            Assert.Equal(0, CompletionMatcher.FuzzyCost("xxfilelogxx", "filelog"));
+            Assert.Equal(1, CompletionMatcher.FuzzyCost("efile_data_file_log", "filelog"));
+            Assert.Equal(-1, CompletionMatcher.FuzzyCost("efile_data_file_log", "filelogx"));
         }
 
         [Theory]

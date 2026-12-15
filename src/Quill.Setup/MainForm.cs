@@ -38,7 +38,7 @@ namespace Quill.Setup
         private bool _busy;
         private HashSet<string> _running = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        private enum Extra { VsVim, Vimrc, Shortcuts, Look, Options, Profiles }
+        private enum Extra { VsVim, Vimrc, Shortcuts, Look, Options, Profiles, Snippets }
 
         /// <summary>One of the personal extras under "Also set up".</summary>
         private sealed class ExtraRow
@@ -325,6 +325,7 @@ namespace Quill.Setup
                 case Extra.Shortcuts: return "Vim keys";
                 case Extra.Look: return "your SSMS look";
                 case Extra.Profiles: return ProfilesTitle(lower: true);
+                case Extra.Snippets: return "your snippets";
                 default: return "your other SSMS options";
             }
         }
@@ -368,6 +369,7 @@ namespace Quill.Setup
             if (Personal.SsmsSettings(look: true).Count > 0) Add(Extra.Look, "Your SSMS look", true);
             if (Personal.SsmsSettings(look: false).Count > 0) Add(Extra.Options, "Your other SSMS options", true);
             if (Personal.ProfileFiles.Count > 0) Add(Extra.Profiles, ProfilesTitle(lower: false), false);
+            if (Personal.SnippetsFile != null) Add(Extra.Snippets, $"Your snippets ({Personal.SnippetCount})", false);
         }
 
         /// <summary>"Your Ian formatting profile" / "your formatting profiles (Ian, Wide)".</summary>
@@ -435,6 +437,22 @@ namespace Quill.Setup
                                 break;
                             default:
                                 note = "A different copy is here. Tick this to replace it; the current one is kept as .json.before-quill." + makeActive;
+                                byDefault = false;
+                                break;
+                        }
+                        break;
+                    case Extra.Snippets:
+                        switch (Personal.SnippetsStateHere)
+                        {
+                            case VimrcState.Missing:
+                                note = "Goes to " + Personal.SnippetsTarget + ". Yours replace Quill's built-in snippets with the same shortcut (ssf, bt ...).";
+                                break;
+                            case VimrcState.Same:
+                                note = "Already the same here.";
+                                byDefault = false;
+                                break;
+                            default:
+                                note = "Different snippets are here. Tick this to replace them; the current file is kept as snippets.json.before-quill.";
                                 byDefault = false;
                                 break;
                         }
@@ -877,6 +895,11 @@ namespace Quill.Setup
             {
                 Try("vimrc", personal.WriteVimrc);
                 done.Add($"Your {Personal.VimrcName} is in place.");
+            }
+            if (extras.Contains(Extra.Snippets))
+            {
+                Try("Snippets", personal.WriteSnippets);
+                done.Add("Your snippets are in place.");
             }
             if (extras.Contains(Extra.Profiles))
             {

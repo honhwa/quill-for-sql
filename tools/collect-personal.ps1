@@ -7,6 +7,7 @@
     vimrc\<name>                 the rc file VsVim loads from %USERPROFILE% (first of its search list)
     quill\profiles\*.json        Quill formatting profiles (not Default) from %APPDATA%\Quill\profiles, and
     quill\active-profile.txt     the active one when it is among them
+    quill\snippets.json          Quill snippets from %APPDATA%\Quill (work SQL may be in them: personal build only)
     ssms\settings.json           the newest SSMS 21+ settings.json (theme, fonts and colors, other options)
     fonts\*.ttf, fonts\fonts.txt per-user fonts named in that settings.json; fonts.txt maps each file to its
                                  registry name ("Name (TrueType)<TAB>file")
@@ -167,6 +168,20 @@ if ($profileFiles.Count -gt 0) {
     Say "Quill profiles: $names"
 } else {
     Say "no Quill formatting profiles in $quill\profiles"
+}
+
+# ---------------------------------------------------------------- Quill snippets
+
+$snippets = Join-Path $quill 'snippets.json'
+if (Test-Path -LiteralPath $snippets) {
+    $dir = Join-Path $Out 'quill'
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    Copy-Item -LiteralPath $snippets -Destination (Join-Path $dir 'snippets.json')
+    $count = ([regex]::Matches((Get-Content -LiteralPath $snippets -Raw), '"shortcut"\s*:')).Count
+    $about += "Quill snippets: $count"
+    Say "Quill snippets: $count"
+} else {
+    Say "no Quill snippets.json in $quill"
 }
 
 [System.IO.File]::WriteAllLines((Join-Path $Out 'about.txt'), [string[]]$about, (New-Object System.Text.UTF8Encoding $false))

@@ -10,11 +10,19 @@ namespace Quill.Core.Completion
     {
         public const int NoMatch = -1;
 
+        /// <summary>The score of a fuzzy match: the typed letters are in the name in order, with gaps.</summary>
+        public const int Fuzzy = 6;
+
+        /// <summary>Typed letters before word humps may start at a later word, and before fuzzy matches count.</summary>
+        private const int LooseMinLength = 3;
+
         /// <summary>
         /// How well <paramref name="typed"/> matches <paramref name="candidate"/>: 0 exact, 1 prefix,
-        /// 2 camel humps ("soh" for SalesOrderHeader), 3 word start inside, 4 contains; -1 no match.
+        /// 2 camel humps ("soh" for SalesOrderHeader), 3 word start inside (also humps from a later word once
+        /// three letters are typed: "filelog" for efile_data_file_log), 4 contains, 6 fuzzy (the letters in
+        /// order, three or more: "flelog"); -1 no match. 5 is the score of every item when nothing is typed.
         /// </summary>
-        public static int Score(string candidate, string typed, bool camelCase = true, bool contains = true)
+        public static int Score(string candidate, string typed, bool camelCase = true, bool contains = true, bool fuzzy = true)
         {
             if (string.IsNullOrEmpty(typed)) return 5;
             if (string.IsNullOrEmpty(candidate)) return NoMatch;
@@ -28,16 +36,80 @@ namespace Quill.Core.Completion
                 if (camelCase && typed.Length >= 2 && HumpCost(AliasGenerator.Words(bare), 0, typed, 0) >= 0) return 2;
             }
             if (camelCase && typed.Length >= 2 && HumpCost(AliasGenerator.Words(candidate), 0, typed, 0) >= 0) return 2;
+            // Any occurrence that starts a word counts ("fi" in efile_data_file starts file).
             int at = candidate.IndexOf(typed, StringComparison.OrdinalIgnoreCase);
-            if (at > 0)
+            for (int i = at; i > 0; i = candidate.IndexOf(typed, i + 1, StringComparison.OrdinalIgnoreCase))
             {
-                char before = candidate[at - 1];
-                bool wordStart = before == '_' || before == '.' || before == ' ' || (char.IsUpper(candidate[at]) && char.IsLower(before));
+                char before = candidate[i - 1];
+                bool wordStart = before == '_' || before == '.' || before == ' ' || (char.IsUpper(candidate[i]) && char.IsLower(before));
                 if (wordStart) return 3;
-                if (contains) return 4;
             }
+            if (camelCase && typed.Length >= LooseMinLength && LaterHumpCost(candidate, typed) >= 0) return 3;
+            if (at > 0 && contains) return 4;
+            if (fuzzy && typed.Length >= LooseMinLength && FuzzyCost(candidate, typed) >= 0) return Fuzzy;
             return NoMatch;
         }
+
+        /// <summary>
+        /// Like <see cref="HumpCost(string, string)"/>, but the first typed letter may start any word after the
+        /// first: "filelog" is file + log in efile_data_file_log. -1 when no later word fits.
+        /// </summary>
+        public static int LaterHumpCost(string candidate, string typed)
+        {
+            if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(typed)) return -1;
+            var words = AliasGenerator.Words(candidate);
+            int best = -1;
+            for (int w = 1; w < words.Count; w++)
+            {
+                int cost = HumpCost(words, w, typed, 0);
+                if (cost >= 0 && (best < 0 || cost < best)) best = cost;
+                if (best == 0) break;
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// The typed letters in order anywhere in the name, case ignored: the fewest separate runs they fall into,
+        /// less one (0 when they are together), so tighter matches rank higher. -1 when they are not all there.
+        /// </summary>
+        public static int FuzzyCost(string candidate, string typed)
+        {
+            if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(typed) || candidate.Length < typed.Length) return -1;
+            int n = candidate.Length, m = typed.Length, j = 0;
+            for (int i = 0; i < n && j < m; i++)
+                if (Same(candidate[i], typed[j])) j++;
+            if (j < m) return -1;
+
+            // runs[i]: the fewest runs that place typed[0..k] with typed[k] at candidate[i].
+            const int None = int.MaxValue / 2;
+            var prev = new int[n];
+            var cur = new int[n];
+            for (int i = 0; i < n; i++) prev[i] = Same(candidate[i], typed[0]) ? 1 : None;
+            for (int k = 1; k < m; k++)
+            {
+                int before = None; // the fewest runs ending anywhere before i
+                for (int i = 0; i < n; i++)
+                {
+                    int v = None;
+                    if (Same(candidate[i], typed[k]))
+                    {
+                        if (i > 0 && prev[i - 1] < v) v = prev[i - 1]; // the run goes on
+                        if (before + 1 < v) v = before + 1;           // a new run starts here
+                    }
+                    cur[i] = v;
+                    if (prev[i] < before) before = prev[i];
+                }
+                var swap = prev;
+                prev = cur;
+                cur = swap;
+            }
+            int runs = None;
+            foreach (int r in prev)
+                if (r < runs) runs = r;
+            return runs >= None ? -1 : runs - 1;
+        }
+
+        private static bool Same(char a, char b) => char.ToUpperInvariant(a) == char.ToUpperInvariant(b);
 
         /// <summary>
         /// How closely a camel-hump match fits, among matches of the same score (2): the number of typed letters
@@ -61,7 +133,7 @@ namespace Quill.Core.Completion
         {
             if (t == typed.Length) return 0;
             if (w >= words.Count) return -1;
-            if (t == 0 && !words[0].StartsWith(typed.Substring(0, 1), StringComparison.OrdinalIgnoreCase)) return -1;
+            if (t == 0 && !words[w].StartsWith(typed.Substring(0, 1), StringComparison.OrdinalIgnoreCase)) return -1;
             var word = words[w];
             int best = -1;
             // Take 1..n characters of the typed text from this word, then continue with a later word.
@@ -82,10 +154,11 @@ namespace Quill.Core.Completion
         public static int Score(CompletionItem item, string typed, CompletionSettings settings)
         {
             bool camel = settings?.CamelCaseFiltering ?? true;
-            int a = Score(item.Match, typed, camel);
+            bool fuzzy = settings?.FuzzyFiltering ?? true;
+            int a = Score(item.Match, typed, camel, fuzzy: fuzzy);
             if (item.FilterText != null && item.Label != item.FilterText)
             {
-                int b = Score(item.Label, typed, camel);
+                int b = Score(item.Label, typed, camel, fuzzy: fuzzy);
                 if (b >= 0 && (a < 0 || b < a)) a = b;
             }
             return a;
@@ -101,10 +174,12 @@ namespace Quill.Core.Completion
                 int s = Score(i, typed, settings);
                 if (s < 0) continue;
                 // Among camel-hump matches, word initials first (ORN: Order_ReferenceNumber before Order_Notes).
+                // Among fuzzy matches, the letters in fewer runs first.
                 int humps = 0;
-                if (s == 2)
+                if (s == 2 || s == Fuzzy)
                 {
-                    int a = HumpCost(i.Match, typed), b = i.FilterText != null ? HumpCost(i.Label, typed) : -1;
+                    Func<string, string, int> cost = s == 2 ? (Func<string, string, int>)HumpCost : FuzzyCost;
+                    int a = cost(i.Match, typed), b = i.FilterText != null ? cost(i.Label, typed) : -1;
                     humps = a < 0 ? Math.Max(b, 0) : b < 0 ? a : Math.Min(a, b);
                 }
                 scored.Add((i, s, humps));
