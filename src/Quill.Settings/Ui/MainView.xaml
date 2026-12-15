@@ -370,6 +370,8 @@
 
                 <!-- Snippets has a page of its own -->
                 <ui:SnippetsPage x:Name="SnippetsPane" Grid.ColumnSpan="3" Visibility="Collapsed" />
+                <!-- So has Match my style -->
+                <ui:MatchStylePage x:Name="MatchPane" Grid.ColumnSpan="3" Visibility="Collapsed" />
             </Grid>
         </Grid>
 

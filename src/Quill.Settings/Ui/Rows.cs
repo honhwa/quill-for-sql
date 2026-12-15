@@ -274,29 +274,7 @@ namespace Quill.Settings.Ui
         public Visibility DirtyVisibility => IsDirty ? Visibility.Visible : Visibility.Collapsed;
         public Visibility ResetVisibility => IsCustomized ? Visibility.Visible : Visibility.Collapsed;
 
-        public string DefaultText
-        {
-            get
-            {
-                var d = Def.GetValue(Session.Defaults);
-                if (Def.HasChoices) return Def.Choices.FirstOrDefault(c => Equals(c.Value, d))?.Label;
-                switch (Def.Kind)
-                {
-                    case OptionKind.Bool: return (bool)d ? "On" : "Off";
-                    case OptionKind.Indent:
-                        var i = (Indent)d;
-                        return !i.Enabled ? "Off" : i.Size > 0 ? i.Size + " columns" : "One indent";
-                    case OptionKind.Table:
-                        int n = (d as System.Collections.IList)?.Count ?? 0;
-                        return n == 0 ? "none" : n == 1 ? "1 row" : n + " rows";
-                    case OptionKind.StringList: return string.Join(", ", (d as IEnumerable<string>) ?? Enumerable.Empty<string>());
-                    case OptionKind.Code: return (d as string)?.Length > 0 ? "its own text" : "the built-in one";
-                    default:
-                        var text = Convert.ToString(d, CultureInfo.InvariantCulture);
-                        return text.Length == 0 ? "empty" : text;
-                }
-            }
-        }
+        public string DefaultText => Def.ValueText(Def.GetValue(Session.Defaults));
 
         public string ResetTooltip => "Back to Quill's default: " + DefaultText;
 

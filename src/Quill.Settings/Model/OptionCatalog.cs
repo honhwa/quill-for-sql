@@ -94,6 +94,27 @@ namespace Quill.Settings.Model
 
         public bool SameValue(object a, object b) => ToJson(a).ToJson(false) == ToJson(b).ToJson(false);
 
+        /// <summary>A value as the options list words it ("On", a choice's label, "2 columns").</summary>
+        public string ValueText(object d)
+        {
+            if (HasChoices) return Choices.FirstOrDefault(c => Equals(c.Value, d))?.Label;
+            switch (Kind)
+            {
+                case OptionKind.Bool: return (bool)d ? "On" : "Off";
+                case OptionKind.Indent:
+                    var i = (Indent)d;
+                    return !i.Enabled ? "Off" : i.Size > 0 ? i.Size + " columns" : "One indent";
+                case OptionKind.Table:
+                    int n = (d as System.Collections.IList)?.Count ?? 0;
+                    return n == 0 ? "none" : n == 1 ? "1 row" : n + " rows";
+                case OptionKind.StringList: return string.Join(", ", (d as IEnumerable<string>) ?? Enumerable.Empty<string>());
+                case OptionKind.Code: return (d as string)?.Length > 0 ? "its own text" : "the built-in one";
+                default:
+                    var text = Convert.ToString(d, System.Globalization.CultureInfo.InvariantCulture);
+                    return text.Length == 0 ? "empty" : text;
+            }
+        }
+
         /// <summary>Label of the groups above this option, outermost first ("SELECT > FROM > JOINs").</summary>
         public string Breadcrumb => Group.Breadcrumb;
 

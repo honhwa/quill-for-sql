@@ -21,10 +21,11 @@ namespace Quill.Settings.Ui
     /// for the formatter the profile bar and the live preview. Edits three files: settings.json, the profile and
     /// snippets.json; Save writes whichever changed. The window hosts it (the screenshot mode renders it alone).
     /// </summary>
-    public partial class MainView : UserControl, ITablePolicy
+    public partial class MainView : UserControl, ITablePolicy, IMatchHost
     {
         internal const string FormatterPage = "formatting";
         internal const string SnippetsPage = "snippets";
+        internal const string MatchPage = "matchStyle";
 
         private const string UserSqlPlaceholder =
             "-- Your SQL: paste some with the Paste button, or type it under Original.\n" +
@@ -102,6 +103,8 @@ namespace Quill.Settings.Ui
             EditorHost.Children.Add(_source);
             SnippetsPane.Init(font, opts.FontSize);
             SnippetsPane.Session = _snippets;
+            MatchPane.Host = this;
+            MatchPane.Init(font, opts.FontSize);
 
             _previewTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(40) };
             _previewTimer.Tick += (s, e) =>
@@ -129,6 +132,12 @@ namespace Quill.Settings.Ui
 
             LoadProfileList(opts.Profile ?? _files.ActiveName());
             ShowPage(PageKey(opts.Page), null);
+            if (ReadSample(opts.MatchPath, out var matchSql))
+            {
+                MatchPane.SetSample(matchSql);
+                MatchPane.Find();
+                if (opts.MatchView == "layout") MatchPane.ShowLayoutView();
+            }
             WatchFiles();
             Status(opts.Host != null ? "Opened from " + opts.Host + "." : "Pick an option to see what it changes.");
             if (_store.LastError != null) Status(_store.LastError, error: true);
@@ -137,7 +146,7 @@ namespace Quill.Settings.Ui
         }
 
         /// <summary>A preview or sample search is still running (the screenshot mode waits for it).</summary>
-        public bool IsBusy => _busy > 0 || _previewTimer.IsEnabled;
+        public bool IsBusy => _busy > 0 || _previewTimer.IsEnabled || MatchPane.IsBusy;
 
         private int DirtyCount =>
             (_settings?.DirtyOptions().Count ?? 0) + (_session?.DirtyOptions().Count ?? 0) + (_snippets != null && _snippets.IsDirty ? 1 : 0);
@@ -153,7 +162,8 @@ namespace Quill.Settings.Ui
             var n = name.Trim().Replace(" ", "").Replace("-", "").ToLowerInvariant();
             if (n == "format" || n == "formatter" || n == "formatting" || n == "profile") return FormatterPage;
             if (n == "snippet" || n == "snippets") return SnippetsPage;
-            var page = _nav.FirstOrDefault(p => !p.IsSub && (p.Page.ToLowerInvariant() == n || p.Label.Replace(" ", "").ToLowerInvariant() == n));
+            if (n == "match" || n == "matchstyle" || n == "matchmystyle") return MatchPage;
+            var page = _nav.FirstOrDefault(p => p.Header == null && (p.Page.ToLowerInvariant() == n || p.Label.Replace(" ", "").ToLowerInvariant() == n));
             return page?.Page ?? FormatterPage;
         }
 
@@ -165,6 +175,8 @@ namespace Quill.Settings.Ui
             var formatterNav = new SectionItem(FormatterPage, "Formatting", null, false) { HasChildren = true, Expanded = !NavState.FormattingCollapsed };
             _formatterNav = formatterNav;
             _nav.Add(formatterNav);
+            // A page of its own, listed first under Formatting.
+            _nav.Add(new SectionItem(MatchPage, "Match my style", null, true));
             foreach (var section in _formatCatalog.Sections)
             {
                 var header = new HeaderRow(section, FormatterPage);
@@ -437,7 +449,7 @@ namespace Quill.Settings.Ui
             DirtyText.Text = dirty == 0 ? "" : dirty == 1 ? "1 unsaved change" : dirty + " unsaved changes";
             SaveButton.IsEnabled = dirty > 0;
             RevertButton.IsEnabled = dirty > 0;
-            string path = _page == FormatterPage ? _files.PathOf(_profileName ?? "Default")
+            string path = UnderFormatting(_page) ? _files.PathOf(_profileName ?? "Default")
                 : _page == SnippetsPage ? _store.SnippetsPath : _store.SettingsPath;
             bool exists = File.Exists(path);
             FileLink.Content = exists ? path : "Saving creates " + path;
@@ -624,6 +636,9 @@ namespace Quill.Settings.Ui
                 item.Click += (s, a) => NewFromTemplate(t);
                 menu.Items.Add(item);
             }
+            var match = new MenuItem { Header = "New profile: match my SQL...", ToolTip = "Paste SQL laid out your way, and Quill finds the settings that lay it out the same." };
+            match.Click += (s, a) => ShowPage(MatchPage, null);
+            menu.Items.Add(match);
             menu.Items.Add(new Separator());
             var copy = new MenuItem { Header = "Copy to a new profile...", ToolTip = "A new profile with this one's options, unsaved changes included. This one stays as saved." };
             copy.Click += (s, a) => Duplicate();
@@ -707,6 +722,82 @@ namespace Quill.Settings.Ui
             {
                 Status("Could not rename the profile: " + ex.Message, error: true);
             }
+        }
+
+        // ---------------------------------------------------------------- match my style
+
+        OptionCatalog IMatchHost.FormatCatalog => _formatCatalog;
+
+        IReadOnlyList<string> IMatchHost.ProfileNames() => _files.List();
+
+        string IMatchHost.OpenProfileName => _profileName;
+
+        FormatProfile IMatchHost.ProfileFor(string name)
+        {
+            if (Same(name, _profileName)) return _session.Profile;
+            try
+            {
+                return new ProfileSession(name, _files.ReadText(name), _formatCatalog).Profile;
+            }
+            catch (Exception ex)
+            {
+                Status($"{name} could not be read ({ex.Message}). Start from another profile.", error: true);
+                return null;
+            }
+        }
+
+        QuillSettings IMatchHost.CurrentSettings() => PreviewSettings();
+
+        void IMatchHost.ShowStatus(string text, bool error) => Status(text, error);
+
+        void IMatchHost.SaveAsNewProfile(FormatProfile learned, string sql)
+        {
+            if (!ConfirmLeaveProfile()) return;
+            var name = AskName("New profile from your SQL", UniqueName("My style"));
+            if (name == null) return;
+            try
+            {
+                _files.Create(name, learned);
+                _profileName = null;
+                LoadProfileList(name);
+                ShowMatchedSql(sql);
+                Status($"Created {name} from your SQL. Use this profile to format with it in SSMS and VS Code.");
+            }
+            catch (Exception ex)
+            {
+                Status("Could not create the profile: " + ex.Message, error: true);
+            }
+        }
+
+        void IMatchHost.UpdateProfile(string name, FormatProfile learned, string sql)
+        {
+            if (!Same(name, _profileName))
+            {
+                if (!ConfirmLeaveProfile()) return;
+                LoadProfileList(name);
+                if (!Same(name, _profileName)) return;
+            }
+            int n = 0;
+            foreach (var d in _formatCatalog.Options)
+            {
+                var v = d.GetValue(learned);
+                if (d.SameValue(v, _session.Get(d))) continue;
+                _session.Set(d, d.CloneValue(v));
+                n++;
+            }
+            ShowMatchedSql(sql);
+            Status(n == 0 ? $"{name} has these settings already." : $"Changed {n} setting{(n == 1 ? "" : "s")} in {name}. Save to keep them, or Revert to undo.");
+        }
+
+        /// <summary>The formatter page, previewing the SQL the settings were found from.</summary>
+        private void ShowMatchedSql(string sql)
+        {
+            _userSql = sql;
+            FollowBox.IsChecked = false;
+            SelectSample(null);
+            ShowFormatted.IsChecked = true;
+            ShowPage(FormatterPage, null);
+            SchedulePreview(false);
         }
 
         private void OnShowInFolder(object sender, RoutedEventArgs e) => ShowInExplorer(FileLink.Tag as string ?? _store.SettingsPath);
@@ -846,9 +937,11 @@ namespace Quill.Settings.Ui
                 SearchBox.Text = "";
             }
             _page = page;
-            foreach (var n in _nav) n.Shown = !n.IsSub || (page == FormatterPage && _formatterNav.Expanded);
-            _formatterNav.ChildrenShown = page == FormatterPage && _formatterNav.Expanded;
-            var item = scrollTo != null ? _nav.FirstOrDefault(n => n.Header == scrollTo) : _nav.FirstOrDefault(n => n.Page == page && !n.IsSub);
+            if (page == MatchPage) _formatterNav.Expanded = true; // its entry is under Formatting
+            foreach (var n in _nav) n.Shown = !n.IsSub || (UnderFormatting(page) && _formatterNav.Expanded);
+            _formatterNav.ChildrenShown = UnderFormatting(page) && _formatterNav.Expanded;
+            if (page == MatchPage) MatchPane.Refresh();
+            var item = scrollTo != null ? _nav.FirstOrDefault(n => n.Header == scrollTo) : _nav.FirstOrDefault(n => n.Page == page && n.Header == null);
             _syncingNav = true;
             SectionList.SelectedItem = item;
             _syncingNav = false;
@@ -867,13 +960,18 @@ namespace Quill.Settings.Ui
             OptionsScroll.ScrollToVerticalOffset(Math.Max(0, p.Y + 10));
         }
 
-        /// <summary>Which parts show: the formatter's (profile bar, preview), the options, or the snippets page.</summary>
+        /// <summary>Pages listed under Formatting in the list: its sections show while one is open.</summary>
+        private static bool UnderFormatting(string page) => page == FormatterPage || page == MatchPage;
+
+        /// <summary>Which parts show: the formatter's (profile bar, preview), the options, or a page of its own (snippets, match my style).</summary>
         private void UpdateLayout(bool formatterVisible)
         {
             bool snippets = !_searching && _page == SnippetsPage;
+            bool match = !_searching && _page == MatchPage;
             SnippetsPane.Visibility = snippets ? Visibility.Visible : Visibility.Collapsed;
-            OptionsPane.Visibility = snippets ? Visibility.Collapsed : Visibility.Visible;
-            bool formatter = !snippets && formatterVisible;
+            MatchPane.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+            OptionsPane.Visibility = snippets || match ? Visibility.Collapsed : Visibility.Visible;
+            bool formatter = !snippets && !match && formatterVisible;
             ProfileBar.Visibility = formatter ? Visibility.Visible : Visibility.Collapsed;
             if (formatter == _formatterShown && PreviewPane.Visibility == (formatter ? Visibility.Visible : Visibility.Collapsed)) return;
             if (!formatter && _formatterShown) _optionsWidth = OptionsColumn.Width;
@@ -955,10 +1053,10 @@ namespace Quill.Settings.Ui
             {
                 _searching = searching;
                 _syncingNav = true;
-                SectionList.SelectedItem = searching ? null : _nav.FirstOrDefault(n => n.Page == _page && !n.IsSub);
+                SectionList.SelectedItem = searching ? null : _nav.FirstOrDefault(n => n.Page == _page && n.Header == null);
                 _syncingNav = false;
-                foreach (var n in _nav) n.Shown = !n.IsSub || (!searching && _page == FormatterPage && _formatterNav.Expanded);
-                _formatterNav.ChildrenShown = !searching && _page == FormatterPage && _formatterNav.Expanded;
+                foreach (var n in _nav) n.Shown = !n.IsSub || (!searching && UnderFormatting(_page) && _formatterNav.Expanded);
+                _formatterNav.ChildrenShown = !searching && UnderFormatting(_page) && _formatterNav.Expanded;
             }
             ApplyFilter();
             OptionsScroll.ScrollToTop();
@@ -1051,7 +1149,7 @@ namespace Quill.Settings.Ui
             }
             if (_searching || _page != FormatterPage) return;
             SectionItem current = null;
-            foreach (var s in _nav.Where(n => n.IsSub && _formatterNav.Expanded))
+            foreach (var s in _nav.Where(n => n.IsSub && n.Header != null && _formatterNav.Expanded))
             {
                 var c = OptionsList.ItemContainerGenerator.ContainerFromItem(s.Header) as FrameworkElement;
                 if (c == null || !s.Header.IsVisible) continue;
@@ -1072,7 +1170,7 @@ namespace Quill.Settings.Ui
         {
             e.Handled = true;
             if (!((sender as FrameworkElement)?.DataContext is SectionItem item) || !item.HasChildren) return;
-            if (_page != item.Page || _searching)
+            if (!(_page == item.Page || (item == _formatterNav && _page == MatchPage)) || _searching)
             {
                 item.Expanded = true;
                 NavState.FormattingCollapsed = false;
@@ -1081,9 +1179,14 @@ namespace Quill.Settings.Ui
             }
             item.Expanded = !item.Expanded;
             NavState.FormattingCollapsed = !item.Expanded;
-            foreach (var n in _nav.Where(n => n.IsSub && n.Page == item.Page)) n.Shown = item.Expanded;
+            foreach (var n in _nav.Where(n => n.IsSub)) n.Shown = item.Expanded;
             item.ChildrenShown = item.Expanded;
-            if (!item.Expanded && SectionList.SelectedItem is SectionItem selected && selected.IsSub)
+            if (!item.Expanded && _page == MatchPage)
+            {
+                // Its entry folded away: back to the formatter page.
+                ShowPage(FormatterPage, null);
+            }
+            else if (!item.Expanded && SectionList.SelectedItem is SectionItem selected && selected.IsSub)
             {
                 _syncingNav = true;
                 SectionList.SelectedItem = item;

@@ -10,7 +10,8 @@ namespace Quill.Settings
     ///   --connections PATH   the host's open connections, one "server TAB database" per line, offered in the rule
     ///                        tables' Server and Database cells; deleted after reading when it is in the temp folder
     ///   --page NAME          open this page: formatting (the default), whenToFormat, completion, snippets, environments,
-    ///                        executionWarnings, notifications, history, caption, resultGrid, csvExport, crud, objectExplorer
+    ///                        executionWarnings, notifications, history, caption, resultGrid, csvExport, crud, objectExplorer,
+    ///                        matchStyle
     ///   --profile NAME       open this profile instead of the active one
     ///   --theme dark|light|auto
     ///   --font FAMILY        the preview's font (hosts pass their editor font), --font-size N
@@ -18,7 +19,8 @@ namespace Quill.Settings
     ///   --settings-dir DIR   another Quill settings directory (as QUILL_HOME)
     ///   --screenshot PNG     render the window to a PNG without showing it, then exit; with --width, --height,
     ///                        --select OPTION.PATH, --search TEXT, --sample-id ID, --changed (simulate an edit of --select),
-    ///                        --edit-settings (simulate edits on the environments page)
+    ///                        --edit-settings (simulate edits on the environments page), --match SQLFILE (paste it into
+    ///                        Match my style and find the settings), --match-view layout (show it formatted with them)
     /// </summary>
     internal sealed class AppOptions
     {
@@ -39,6 +41,8 @@ namespace Quill.Settings
         public string SampleId;
         public bool SimulateChange;
         public bool SimulateSettingsEdits;
+        public string MatchPath;
+        public string MatchView;
 
         public static AppOptions Parse(string[] args)
         {
@@ -68,6 +72,8 @@ namespace Quill.Settings
                     case "--sample-id": o.SampleId = Next(); break;
                     case "--changed": o.SimulateChange = true; break;
                     case "--edit-settings": o.SimulateSettingsEdits = true; break;
+                    case "--match": o.MatchPath = Next(); break;
+                    case "--match-view": o.MatchView = (Next() ?? "").ToLowerInvariant(); break;
                 }
             }
             return o;
