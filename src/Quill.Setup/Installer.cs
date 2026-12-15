@@ -21,7 +21,7 @@ namespace Quill.Setup
             _log = log ?? (_ => { });
         }
 
-        /// <summary>Where Setup keeps a copy of itself so Installed apps can run it to uninstall.</summary>
+        /// <summary>Where Setup 0.2.0 and earlier kept a copy of itself for Installed apps (removed now).</summary>
         public static string InstallFolder =>
             Path.Combine(Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Quill");
 
@@ -202,54 +202,41 @@ namespace Quill.Setup
             if (exit != 0) throw new InvalidOperationException($"{Path.GetFileName(t.Cli)} exited with code {exit}");
         }
 
-        // ---------------------------------------------------------------- Installed apps entry
+        // ---------------------------------------------------------------- the old Installed apps entry
 
-        /// <summary>Copies Setup to Program Files\Quill and lists Quill in Installed apps, where Uninstall runs it.</summary>
-        public void Register()
+        /// <summary>
+        /// Quill is not listed in Installed apps: it is an extension, Setup itself installs and removes it, and an
+        /// unsigned entry from an unknown publisher only puzzles inventory scanners. Setup 0.2.0 and earlier added
+        /// one (HKLM\...\Uninstall\Quill, with a copy of Setup in Program Files\Quill); this removes both
+        /// when they are there.
+        /// </summary>
+        public void RemoveInstalledAppsEntry()
         {
-            string exe = Path.Combine(InstallFolder, SetupExeName);
-            string self = Process.GetCurrentProcess().MainModule.FileName;
-            DeleteInstallFolderOnExit = false;
-            Directory.CreateDirectory(InstallFolder);
-            if (!string.Equals(Path.GetFullPath(self), Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase))
-                File.Copy(self, exe, true);
-
             using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-            using (var key = hklm.CreateSubKey(UninstallKey))
             {
-                key.SetValue("DisplayName", "Quill");
-                key.SetValue("DisplayVersion", Payload.Version);
-                key.SetValue("Publisher", "Quill");
-                key.SetValue("DisplayIcon", exe + ",0");
-                key.SetValue("InstallLocation", InstallFolder);
-                key.SetValue("UninstallString", $"\"{exe}\" /uninstall");
-                key.SetValue("ModifyPath", $"\"{exe}\"");
-                key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
-                key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
-                key.SetValue("EstimatedSize", (int)((Payload.SsmsSize + new FileInfo(exe).Length) / 1024), RegistryValueKind.DWord);
-                key.SetValue("Comments", "T-SQL formatting and IntelliSense for SQL Server Management Studio");
+                bool listed;
+                using (var key = hklm.OpenSubKey(UninstallKey)) listed = key != null;
+                if (listed)
+                {
+                    hklm.DeleteSubKeyTree(UninstallKey, false);
+                    _log("Removed the Installed apps entry an earlier Setup added (Setup installs and removes Quill now)");
+                }
             }
-            _log("Listed Quill in Settings > Apps > Installed apps");
-        }
 
-        /// <summary>Removes the Installed apps entry and Setup's copy of itself.</summary>
-        public void Unregister()
-        {
-            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-                hklm.DeleteSubKeyTree(UninstallKey, false);
-            _log("Removed Quill from Installed apps");
-
-            if (!Directory.Exists(InstallFolder)) return;
+            // Only Setup's own copy goes, and the folder only when nothing else is in it.
+            string copy = Path.Combine(InstallFolder, SetupExeName);
+            if (!File.Exists(copy)) return;
             string self = Process.GetCurrentProcess().MainModule.FileName;
-            bool runningFromThere = Path.GetFullPath(self).StartsWith(Path.GetFullPath(InstallFolder) + "\\", StringComparison.OrdinalIgnoreCase);
-            if (!runningFromThere)
+            if (!string.Equals(Path.GetFullPath(self), Path.GetFullPath(copy), StringComparison.OrdinalIgnoreCase))
             {
-                DeleteFolder(InstallFolder);
+                File.Delete(copy);
+                if (!Directory.EnumerateFileSystemEntries(InstallFolder).Any()) Directory.Delete(InstallFolder);
+                _log("Removed the copy of Setup an earlier Setup kept in " + InstallFolder);
                 return;
             }
-            // This exe cannot delete itself while it runs: Program removes the folder after the window closes.
+            // This exe cannot delete itself while it runs: Program removes it after the window closes.
             DeleteInstallFolderOnExit = true;
-            _log("Setup's own copy in " + InstallFolder + " is removed when this window closes");
+            _log("The copy of Setup in " + InstallFolder + " is removed when this window closes");
         }
 
         /// <summary>Set when Setup runs from the folder it has to remove.</summary>
@@ -259,7 +246,7 @@ namespace Quill.Setup
         public static void ScheduleInstallFolderDeletion()
         {
             var psi = new ProcessStartInfo(Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe",
-                $"/d /c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{InstallFolder}\"")
+                $"/d /c ping -n 3 127.0.0.1 >nul & del /f /q \"{Path.Combine(InstallFolder, SetupExeName)}\" & rmdir \"{InstallFolder}\"")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,

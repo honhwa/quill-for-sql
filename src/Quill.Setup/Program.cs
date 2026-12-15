@@ -8,8 +8,8 @@ namespace Quill.Setup
     internal static class Program
     {
         /// <summary>
-        /// Quill Setup. With no arguments it opens ready to install; "/uninstall" (what Installed apps runs)
-        /// opens ready to remove Quill from everywhere it is installed.
+        /// Quill Setup. With no arguments it opens ready to install; "/uninstall" (what the Installed apps entry
+        /// of Setup 0.2.0 and earlier runs) opens ready to remove Quill from everywhere it is installed.
         /// </summary>
         [STAThread]
         private static int Main(string[] args)

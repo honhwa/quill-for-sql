@@ -813,8 +813,7 @@ namespace Quill.Setup
                     RunExtras(extras, rows.Select(r => r.Ssms).Where(t => t != null && t.NewShell).ToList(), extrasDone, problems);
 
                     foreach (var r in _rows) r.Target.Refresh();
-                    if (_rows.Any(r => r.Target.Quill != QuillState.NotInstalled)) installer.Register();
-                    else installer.Unregister();
+                    installer.RemoveInstalledAppsEntry();
                 });
             }
             catch (Exception ex)

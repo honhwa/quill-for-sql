@@ -309,9 +309,11 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   `--install-extension` / `--uninstall-extension`. Optionally switches SQL Complete off in the SSMS
   versions Quill goes into by renaming its `extension.vsixmanifest` and `.pkgdef` to `*.quill-disabled`
   (the suffix `SSMS19-Setup.ps1` used), then runs `Ssms.exe /setup`; uninstalling Quill renames them back.
-- Waits for the affected SSMS to close (checked every second). Copies itself to `Program Files\Quill`
-  and registers under `HKLM\...\Uninstall\Quill`, so Installed apps can run it with `/uninstall`;
-  removes both when Quill is gone from everywhere. Log: `%APPDATA%\Quill\logs\setup.log`.
+- Waits for the affected SSMS to close (checked every second). Writes nothing to the registry and is
+  not listed in Installed apps (inventory scanners flag an unsigned entry they do not know): run Setup
+  again to update or uninstall. It removes the `HKLM\...\Uninstall\Quill` entry and `Program Files\Quill`
+  copy that Setup 0.2.0 and earlier made. Log: `%APPDATA%\Quill\logs\setup.log`. (The personal fonts
+  extra registers fonts under `HKLM\...\Fonts`, which is how Windows installs a font.)
 - "Also set up": personal extras, each with its own box. The Release build runs
   `tools/collect-personal.ps1`, which gathers them from the build machine into `artifacts\personal`
   (never in git; `-p:QuillPersonal=false` leaves them out), and Setup offers whatever is there:
