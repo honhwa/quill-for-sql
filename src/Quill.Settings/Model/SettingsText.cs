@@ -257,7 +257,8 @@ namespace Quill.Settings.Model
             ["CompletionSettings.AutoListMembers"] = "Off: the list shows only when you ask for it (Ctrl+Space).",
             ["CompletionSettings.AutoParameterInfo"] = "Show a procedure's or function's parameters as you type its arguments.",
             ["CompletionSettings.HighlightOccurrences"] = "Mark the other places the name under the caret is used.",
-            ["CompletionSettings.AliasRenameHint"] = "SSMS: change an alias where it is declared (from Customer c to cu) and Tab renames c.Name and the rest of its references in the statement. In VS Code, F2 renames an alias.",
+            ["CompletionSettings.AliasRenameHint"] = "- **SSMS**: change an alias where it is declared (from Customer c to cu) and Tab renames c.Name and the rest of its references in the statement.\n" +
+                "- **VS Code**: F2 renames an alias.",
             ["CompletionSettings.TriggerDelayMs"] = "How long typing pauses before the list shows.",
             ["CompletionSettings.HoverPreviewDelayMs"] = "SSMS only: how long the mouse rests on a list item before its tooltip shows, without selecting it. 0 turns the preview off.",
             ["CompletionSettings.QualifyColumnsWithAlias"] = "Insert p.PlantName, not PlantName, when the table has an alias.",
@@ -267,8 +268,12 @@ namespace Quill.Settings.Model
             ["CompletionSettings.Bracketing"] = "When an inserted name gets [brackets].",
             ["CompletionSettings.SortByRelevance"] = "Best matches first. Off: alphabetical.",
             ["CompletionSettings.CyclicNavigation"] = "Down on the last item goes to the first one.",
-            ["CompletionSettings.CamelCaseFiltering"] = "Type the first letters of the words in a name: PN finds PlantName, ORN finds Order_ReferenceNumber. A word may give more than one letter (OrN also finds Order_Notes), but a name where each letter starts a word comes first. From three letters on, the words may start anywhere in the name: filelog finds efile_data_file_log.",
-            ["CompletionSettings.FuzzyFiltering"] = "Three or more letters also find names that hold them in order, with gaps: flelog finds efile_data_file_log. These come after closer matches and are not selected, so Tab and Enter only take one you pick.",
+            ["CompletionSettings.CamelCaseFiltering"] = "Type the first letters of the words in a name:\n" +
+                "- PN finds PlantName, ORN finds Order_ReferenceNumber.\n" +
+                "- A word may give more than one letter: OrN also finds Order_Notes. A name where each letter starts a word comes first.\n" +
+                "- From three letters on, the words may start anywhere in the name: filelog finds efile_data_file_log.",
+            ["CompletionSettings.FuzzyFiltering"] = "Three or more letters also find names that hold them in order, with gaps: flelog finds efile_data_file_log.\n" +
+                "These come after closer matches and are not selected, so Tab and Enter only take one you pick.",
             ["CompletionSettings.CommitCharacters"] = "Characters that insert the selected item and are typed after it, for example ( or .",
             ["CompletionSettings.NewLineOnEnterAfterFullWord"] = "When you typed the whole name, Enter also starts a new line.",
             ["CompletionSettings.PreselectWhenInputExpected"] = "Select the first item before you type anything, so Tab inserts it.",
@@ -278,10 +283,13 @@ namespace Quill.Settings.Model
             ["AliasSettings.GenerateOnCommit"] = "Picking a table or view adds an alias after it: dbo.Plant p.",
             ["AliasSettings.UseAsKeyword"] = "dbo.Plant AS p, not dbo.Plant p.",
             ["AliasSettings.IgnoredPrefixes"] = "Skipped when building an alias (tblPlant gets p). Separate them with commas.",
-            ["AliasSettings.Rules"] = "Always use this alias for a table or view. Give its name (Order_Notes) or a schema and name (Sales.Order); * and ? are wildcards (tbl_*). An exact name wins over a wildcard; among wildcards the highest row wins.",
+            ["AliasSettings.Rules"] = "Always use this alias for a table or view.\n" +
+                "- Give its name (Order_Notes) or a schema and name (Sales.Order); * and ? are wildcards (tbl_*).\n" +
+                "- An exact name wins over a wildcard. Among wildcards, the highest row wins.",
 
             ["QuillSettings.Environments"] = "Each environment's color, and which statements ask before they run there. (Not specified) is for servers no rule names.",
-            ["QuillSettings.EnvironmentRules"] = "The first rule that matches a query window's server and database picks its environment. A blank server or database matches any; * and ? are wildcards.",
+            ["QuillSettings.EnvironmentRules"] = "The first rule that matches a query window's server and database picks its environment.\n" +
+                "A blank server or database matches any; * and ? are wildcards.",
 
             ["ExecutionWarningSettings.Enabled"] = "Ask before running a risky statement on an environment that warns about it.",
             ["ExecutionWarningSettings.MaxScriptSizeKb"] = "Bigger scripts run without being checked.",
@@ -291,15 +299,20 @@ namespace Quill.Settings.Model
             ["NotificationSettings.LongQueryEnabled"] = "A Windows notification when a query that ran a while is done.",
             ["NotificationSettings.OpenTransactionReminder"] = "When a query leaves a transaction open, say so.",
 
-            ["UpdateSettings.CheckAutomatically"] = "Asks GitHub for Quill's latest release now and then. When there is a newer one, a notification shows what's new, and you choose: update, skip that version, or later. Off: only Tools > Quill > Check for Updates checks.",
+            ["UpdateSettings.CheckAutomatically"] = "Asks GitHub for Quill's latest release now and then. When there is a newer one, a notification shows what's new, and you choose: update, skip that version, or later.\n" +
+                "Off: only Tools > Quill > Check for Updates checks.",
             ["UpdateSettings.CheckOnStartup"] = "Checks a little after SSMS starts, however recently it last checked. A version you have not acted on is announced at most once a day.",
             ["UpdateSettings.Frequency"] = "How often to check again while SSMS stays open.",
             ["UpdateSettings.IncludePrereleases"] = "Also offer versions marked as pre-releases on GitHub.",
-            ["TabSettings.SmartNames"] = "SQLQuery1.sql becomes \"Orders, Customers\", \"UPDATE Customers\", or the comment the query starts with, and follows the SQL as you edit. Double-click a tab to keep its name; right-click it to rename it or go back to the automatic name.",
+            ["TabSettings.SmartNames"] = "SQLQuery1.sql becomes \"Orders, Customers\", \"UPDATE Customers\", or the comment the query starts with, and follows the SQL as you edit.\n" +
+                "- Double-click a tab to keep its name.\n" +
+                "- Right-click it to rename it, or to go back to the automatic name.",
             ["TabSettings.MaxNameLength"] = "Longer names end in an ellipsis.",
-            ["TabSettings.ReplaceListButton"] = "The button at the end of the tabs opens Quill's list: sorted by when you last worked in each window, filtered as you type, with a preview. Quill > Tabs (Ctrl+K, Ctrl+T) opens it either way.",
+            ["TabSettings.ReplaceListButton"] = "The button at the end of the tabs opens Quill's list: sorted by when you last worked in each window, filtered as you type, with a preview.\n" +
+                "Quill > Tabs (Ctrl+K, Ctrl+T) opens it either way.",
             ["TabSettings.KeepText"] = "Saved as you type, on this computer only, so Quill's tab list can reopen a closed window (Ctrl+Shift+T reopens the last one) and windows come back after SSMS ends unexpectedly.",
-            ["TabSettings.SkipSavePromptOnExit"] = "When SSMS closes, untitled query windows close without the \"Save changes?\" prompt: Quill keeps their SQL and offers them back the next time SSMS starts. Windows saved to a file still ask, so the file gets your changes. Needs Keep the text of query windows.",
+            ["TabSettings.SkipSavePromptOnExit"] = "When SSMS closes, untitled query windows close without the \"Save changes?\" prompt. Quill keeps their SQL and offers them back the next time SSMS starts.\n" +
+                "Windows saved to a file still ask, so the file gets your changes. Needs Keep the text of query windows.",
             ["TabSettings.KeepClosedDays"] = "Closed windows older than this are removed. 0 keeps them forever.",
             ["TabSettings.MaxTextKb"] = "Bigger windows are listed, but their text is not kept.",
             ["TabSettings.Folder"] = "Where the windows are kept. Empty: the tabs folder next to settings.json.",
@@ -324,9 +337,17 @@ namespace Quill.Settings.Model
 
             ["CrudProcedureSettings.Enabled"] = "Off: this procedure is left out of the script.",
 
-            ["VimSettings.Surround"] = "ys, yss, cs, ds and S in visual mode add, change and delete quotes and brackets around text: ysiw\" quotes a word, cs'( turns 'a' into ( a ), ds) unwraps. The . command does not repeat them.",
-            ["QuillSettings.Servers"] = "Server: a server registered in SSMS (View > Registered Servers) connects with the sign-in saved there; any other name connects with your Windows sign-in, and * and ? match several servers. "
-                + "In menu: listed under My Servers. At startup: connected when SSMS starts (SSMS 21 and later then skip their own Connect dialog). New query and Select in tree: whenever Object Explorer connects to the server, open a query window on the database and select it in the tree (a blank database is the login's default).",
+            ["VimSettings.Surround"] = "ys, yss, cs, ds and S in visual mode add, change and delete quotes and brackets around text:\n" +
+                "- ysiw\" quotes a word.\n" +
+                "- cs'( turns 'a' into ( a ).\n" +
+                "- ds) unwraps.\n" +
+                "The . command does not repeat them.",
+            ["QuillSettings.Servers"] = "- **Server**: a server registered in SSMS (View > Registered Servers) connects with the sign-in saved there. Any other name connects with your Windows sign-in; * and ? match several servers.\n" +
+                "- **Database**: the database New query and Select in tree use. Blank: the login's default database.\n" +
+                "- **In menu**: listed under My Servers on the toolbar.\n" +
+                "- **At startup**: connected when SSMS starts, instead of SSMS's own Connect dialog.\n" +
+                "- **New query**: whenever Object Explorer connects to the server, open a query window on the database.\n" +
+                "- **Select in tree**: whenever Object Explorer connects to the server, select the database in the tree.",
         };
 
         /// <summary>Strings and numbers with a fixed set of values, shown as a list.</summary>

@@ -86,7 +86,7 @@
         <DataTemplate x:Key="HeaderTemplate" DataType="{x:Type ui:HeaderRow}">
             <StackPanel x:Name="Root" Margin="22,18,18,4" Visibility="{Binding Visibility}">
                 <TextBlock x:Name="Title" Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Fg.Muted}" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding Description}" Visibility="{Binding DescriptionVisibility}" Foreground="{DynamicResource Fg.Faint}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                <ui:HelpText Text="{Binding Description}" Visibility="{Binding DescriptionVisibility}" TextElement.Foreground="{DynamicResource Fg.Faint}" Margin="0,3,0,0" />
             </StackPanel>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding IsSection}" Value="True">
@@ -125,8 +125,7 @@
                                Visibility="{Binding DirtyVisibility}" ToolTip="Changed, not saved yet" />
                     <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Description}" Visibility="{Binding DescriptionVisibility}" Foreground="{DynamicResource Fg.Muted}"
-                                   TextWrapping="Wrap" Margin="0,2,0,0" />
+                        <ui:HelpText Text="{Binding Description}" Visibility="{Binding DescriptionVisibility}" TextElement.Foreground="{DynamicResource Fg.Muted}" Margin="0,2,0,0" />
                     </StackPanel>
                     <Button Grid.Column="1" Style="{StaticResource GhostButton}" Visibility="{Binding ResetVisibility}" ToolTip="{Binding ResetTooltip}"
                             Click="OnReset" VerticalAlignment="Center" Margin="0,0,6,0" Padding="6,3">
@@ -163,8 +162,7 @@
                                Visibility="{Binding DirtyVisibility}" ToolTip="Changed, not saved yet" />
                     <StackPanel Margin="0,0,14,0" VerticalAlignment="Center" ToolTip="{Binding Tooltip}" ToolTipService.InitialShowDelay="1500">
                         <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Description}" Visibility="{Binding DescriptionVisibility}" Foreground="{DynamicResource Fg.Muted}"
-                                   TextWrapping="Wrap" Margin="0,2,0,0" />
+                        <ui:HelpText Text="{Binding Description}" Visibility="{Binding DescriptionVisibility}" TextElement.Foreground="{DynamicResource Fg.Muted}" Margin="0,2,0,0" />
                     </StackPanel>
                     <Button Grid.Column="1" Style="{StaticResource GhostButton}" Visibility="{Binding ResetVisibility}" ToolTip="{Binding ResetTooltip}"
                             Click="OnReset" VerticalAlignment="Top" Padding="6,3">

@@ -136,6 +136,12 @@ namespace Quill.Settings.Ui
 
             LoadProfileList(opts.Profile ?? _files.ActiveName());
             ShowPage(PageKey(opts.Page), null);
+            if (!NavState.Known(_formatterNav.Label) && _page != FormatterPage && NavItemFor(_page)?.Parent != _formatterNav)
+            {
+                // Formatting's long list starts unfolded only on its own pages, until it is folded or unfolded by hand.
+                _formatterNav.Expanded = false;
+                UpdateNavVisibility();
+            }
             AddSnippetFrom(opts.NewSnippetPath);
             if (ReadSample(opts.MatchPath, out var matchSql))
             {
@@ -180,7 +186,7 @@ namespace Quill.Settings.Ui
             _rows.Add(_matchLink);
             _formatterTitle = new HeaderRow("Formatting", FormatterPage);
             _rows.Add(_formatterTitle);
-            var formatterNav = new SectionItem(FormatterPage, "Formatting", null, false) { HasChildren = true, Expanded = !NavState.FormattingCollapsed };
+            var formatterNav = new SectionItem(FormatterPage, "Formatting", null, false) { HasChildren = true, Expanded = NavState.IsExpanded("Formatting", true) };
             _formatterNav = formatterNav;
             _nav.Add(formatterNav);
             // Settings pages under Formatting go here, before Match my style.
@@ -205,7 +211,7 @@ namespace Quill.Settings.Ui
                 if (g == null || g.Pages.Count(present.Contains) < 2) return null;
                 if (!groups.TryGetValue(g, out var item))
                 {
-                    item = new SectionItem(g.Pages.First(present.Contains), g.Label, null, false) { IsGroup = true, HasChildren = true };
+                    item = new SectionItem(g.Pages.First(present.Contains), g.Label, null, false) { IsGroup = true, HasChildren = true, Expanded = NavState.IsExpanded(g.Label, false) };
                     groups[g] = item;
                     _nav.Add(item);
                 }
@@ -998,13 +1004,14 @@ namespace Quill.Settings.Ui
             }
             _page = page;
             var pageItem = NavItemFor(page);
-            if (pageItem?.Parent != null) pageItem.Parent.Expanded = true; // its entry is listed under Formatting or its group
+            if (pageItem?.Parent != null) SetExpanded(pageItem.Parent, true); // its entry is listed under Formatting or its group
             UpdateNavVisibility();
             if (page == MatchPage) MatchPane.Refresh();
             var item = scrollTo != null ? _nav.FirstOrDefault(n => n.Header == scrollTo) : pageItem;
             _syncingNav = true;
             SectionList.SelectedItem = item;
             _syncingNav = false;
+            if (item != null) Dispatcher.BeginInvoke(new Action(() => SectionList.ScrollIntoView(item)), DispatcherPriority.Loaded);
             ApplyFilter();
             UpdateChrome();
             if (scrollTo != null) Dispatcher.BeginInvoke(new Action(() => ScrollTo(scrollTo)), DispatcherPriority.Loaded);
@@ -1029,23 +1036,28 @@ namespace Quill.Settings.Ui
         /// <summary>The list entry that opens a page (not a group's entry, which opens its first page too).</summary>
         private SectionItem NavItemFor(string page) => _nav.FirstOrDefault(n => n.Page == page && !n.IsGroup && !IsAnchor(n));
 
-        /// <summary>Formatting, or the group, whose entries are listed now: the open page's (none while searching).</summary>
-        private SectionItem ActiveParent()
+        /// <summary>The page's entry, or the entry it is folded under.</summary>
+        private SectionItem ListedItemFor(string page)
         {
-            if (_searching) return null;
-            if (_page == FormatterPage) return _formatterNav;
-            return NavItemFor(_page)?.Parent;
+            var item = NavItemFor(page);
+            return item?.Parent != null && !item.Parent.Expanded ? item.Parent : item;
         }
 
-        /// <summary>Entries under Formatting or a group show while one of its pages is open and it is not folded.</summary>
+        /// <summary>Entries under Formatting or a group show while it is unfolded (any number of them), except while searching.</summary>
         private void UpdateNavVisibility()
         {
-            var active = ActiveParent();
             foreach (var n in _nav)
             {
-                n.Shown = !n.IsSub || (n.Parent == active && active.Expanded);
-                if (n.HasChildren) n.ChildrenShown = n == active && n.Expanded;
+                n.Shown = !n.IsSub || (!_searching && n.Parent != null && n.Parent.Expanded);
+                if (n.HasChildren) n.ChildrenShown = !_searching && n.Expanded;
             }
+        }
+
+        /// <summary>Folds or unfolds Formatting or a group, remembered for the next time the window opens.</summary>
+        private static void SetExpanded(SectionItem item, bool expanded)
+        {
+            item.Expanded = expanded;
+            NavState.SetExpanded(item.Label, expanded);
         }
 
         /// <summary>Which parts show: the formatter's (profile bar, preview), the options, or a page of its own (snippets, match my style).</summary>
@@ -1138,7 +1150,7 @@ namespace Quill.Settings.Ui
             {
                 _searching = searching;
                 _syncingNav = true;
-                SectionList.SelectedItem = searching ? null : NavItemFor(_page);
+                SectionList.SelectedItem = searching ? null : ListedItemFor(_page);
                 _syncingNav = false;
                 UpdateNavVisibility();
             }
@@ -1251,32 +1263,28 @@ namespace Quill.Settings.Ui
         }
 
         /// <summary>
-        /// The arrow on Formatting or a group: folds or unfolds its entries (Formatting's is remembered), or opens it
-        /// when another page is open.
+        /// The arrow on Formatting or a group: folds or unfolds its entries, leaving the others as they are. The page
+        /// stays; when its entry folds away, the entry it is under is highlighted instead.
         /// </summary>
         private void OnNavChevron(object sender, RoutedEventArgs e)
         {
             e.Handled = true;
             if (!((sender as FrameworkElement)?.DataContext is SectionItem item) || !item.HasChildren) return;
-            if (item != ActiveParent())
+            if (_searching)
             {
-                item.Expanded = true;
-                if (item == _formatterNav) NavState.FormattingCollapsed = false;
+                // The list shows no entries under anything while searching: the arrow opens it instead.
+                SetExpanded(item, true);
                 SectionList.SelectedItem = item;
                 return;
             }
-            item.Expanded = !item.Expanded;
-            if (item == _formatterNav) NavState.FormattingCollapsed = !item.Expanded;
+            SetExpanded(item, !item.Expanded);
             UpdateNavVisibility();
-            if (!item.Expanded && item == _formatterNav && _page != FormatterPage)
-            {
-                // Its entry folded away: back to the formatter page.
-                ShowPage(FormatterPage, null);
-            }
-            else if (!item.Expanded && SectionList.SelectedItem is SectionItem selected && selected.IsSub)
+            // The open page's entry folded away (its parent is highlighted) or came back.
+            var listed = ListedItemFor(_page);
+            if (SectionList.SelectedItem is SectionItem selected && selected != listed && (selected == item || selected.Parent == item))
             {
                 _syncingNav = true;
-                SectionList.SelectedItem = item;
+                SectionList.SelectedItem = listed;
                 _syncingNav = false;
             }
         }

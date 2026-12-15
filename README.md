@@ -7,7 +7,7 @@
 Quill formats T-SQL, completes it as you type, and expands snippets. It runs in SQL Server Management
 Studio 17 through 22, and in VS Code and Azure Data Studio.
 
-https://github.com/user-attachments/assets/9d153578-6b8b-47f9-ac6b-ac1afed07c07
+https://github.com/user-attachments/assets/ce70de50-006a-4783-b08c-5d89ba0a0862
 
 <sub>Snippets, table completion with an alias, Tab on * for the column list, Tab after ALTER PROCEDURE for
 the definition, and Format Document. Drawn from Quill's real output with a made-up database, not a screen
@@ -47,7 +47,7 @@ recording ([how](tools/demo)).</sub>
 - Every use of the alias, column or variable under the cursor is highlighted. To rename an alias, type
   over it where it's declared and press Tab.
 
-https://github.com/user-attachments/assets/099e20b3-3df1-4b3e-873e-729b88b8cb66
+https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
 
 ### Snippets
 
@@ -77,12 +77,12 @@ https://github.com/user-attachments/assets/099e20b3-3df1-4b3e-873e-729b88b8cb66
   You can also have SSMS close without asking to save untitled windows: Quill keeps their SQL and
   offers them back the same way.
 
-  https://github.com/user-attachments/assets/0ee13887-b320-4471-a408-9b0e764645dd
+  https://github.com/user-attachments/assets/c46892e6-f4a5-473e-b8ac-881624df80db
 
 - **Query history:** every query you run, searchable, and back in a new window with one click
   (Tools > Quill > Execution History).
 
-  https://github.com/user-attachments/assets/4ffd29d3-60e9-4ba5-8936-8f6cce9ff00d
+  https://github.com/user-attachments/assets/3042063b-ffeb-47db-ab12-6229802ae0a7
 
 - **My Servers:** the servers you use most, one click away on the toolbar. Each can connect when SSMS
   starts, and open a query window on your database (and select it in Object Explorer) whenever you

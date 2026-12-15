@@ -319,7 +319,7 @@ namespace Quill.Settings.Ui
 
             var item = new Border { Padding = new Thickness(0, 8, 0, 9), BorderThickness = new Thickness(0, 0, 0, 1), Child = panel, Background = Brushes.Transparent };
             item.SetResourceReference(Border.BorderBrushProperty, "Border.Default");
-            if (!string.IsNullOrEmpty(s.Def.Description)) item.ToolTip = new TextBlock { Text = s.Def.Description, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 };
+            if (!string.IsNullOrEmpty(s.Def.Description)) item.ToolTip = new TextBlock { Text = HelpText.Plain(s.Def.Description), TextWrapping = TextWrapping.Wrap, MaxWidth = 420 };
             return item;
         }
 

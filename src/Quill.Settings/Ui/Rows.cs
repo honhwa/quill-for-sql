@@ -127,7 +127,7 @@ namespace Quill.Settings.Ui
             Def = def;
             _session = session;
             Page = page;
-            SearchText = (def.Label + " " + def.Description + " " + def.Path + " " + def.Breadcrumb + " "
+            SearchText = (def.Label + " " + HelpText.Plain(def.Description) + " " + def.Path + " " + def.Breadcrumb + " "
                 + string.Join(" ", def.Choices.Select(c => c.Label)) + " "
                 + string.Join(" ", def.Columns.Select(c => c.Label + " " + c.Description))).ToLowerInvariant();
         }
@@ -365,7 +365,7 @@ namespace Quill.Settings.Ui
         }
         public double LabelSize => IsSub ? 12 : 12.5;
 
-        /// <summary>Entries under Formatting or a group show only while one of its pages is open.</summary>
+        /// <summary>Entries under Formatting or a group show while it is unfolded.</summary>
         public bool Shown
         {
             get => _shown;

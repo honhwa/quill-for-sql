@@ -26,6 +26,8 @@ namespace Quill.Settings
 
             if (opts.Screenshot != null)
             {
+                // A picture of the window as it opens by default, which leaves the window's own state as it was.
+                Ui.NavState.Detached = true;
                 int code = Screenshot(opts);
                 Shutdown(code);
                 return;

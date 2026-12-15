@@ -12,37 +12,68 @@ namespace Quill.Settings.Ui
     internal static class NavState
     {
         private const string OldKey = @"Software\Quill";
-        private const string Collapsed = "formattingCollapsed";
+        /// <summary>An earlier build's line: Formatting was folded.</summary>
+        private const string OldCollapsed = "formattingCollapsed";
+        private static System.Collections.Generic.Dictionary<string, bool> _cache;
 
         private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quill", "settings-window.txt");
 
-        /// <summary>Formatting's sections were folded away.</summary>
-        public static bool FormattingCollapsed
+        /// <summary>Whether an entry with entries under it (Formatting, a group) was left unfolded; the default when never folded or unfolded.</summary>
+        public static bool IsExpanded(string key, bool otherwise)
         {
-            get
+            return Load().TryGetValue(key, out bool expanded) ? expanded : otherwise;
+        }
+
+        /// <summary>The entry was folded or unfolded before (its state is kept).</summary>
+        public static bool Known(string key) => Load().ContainsKey(key);
+
+        public static void SetExpanded(string key, bool expanded)
+        {
+            var state = Load();
+            if (state.TryGetValue(key, out bool was) && was == expanded) return;
+            state[key] = expanded;
+            if (Detached) return;
+            try
             {
-                try
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
+                var lines = new System.Text.StringBuilder();
+                foreach (var pair in state) lines.Append(pair.Value ? "expanded:" : "collapsed:").Append(pair.Key).Append("\r\n");
+                File.WriteAllText(FilePath, lines.ToString());
+            }
+            catch (Exception)
+            {
+                // Not remembered; the list still folds.
+            }
+        }
+
+        /// <summary>Neither read nor written (--screenshot): the list opens as it does the first time.</summary>
+        public static bool Detached { get; set; }
+
+        private static System.Collections.Generic.Dictionary<string, bool> Load()
+        {
+            if (_cache != null) return _cache;
+            _cache = new System.Collections.Generic.Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            if (Detached) return _cache;
+            try
+            {
+                if (!File.Exists(FilePath))
                 {
-                    if (File.Exists(FilePath)) return File.ReadAllText(FilePath).IndexOf(Collapsed, StringComparison.Ordinal) >= 0;
-                    return FromRegistry();
+                    if (FromRegistry()) _cache["Formatting"] = false;
+                    return _cache;
                 }
-                catch (Exception)
+                foreach (string raw in File.ReadAllLines(FilePath))
                 {
-                    return false;
+                    string line = raw.Trim();
+                    if (line == OldCollapsed) _cache["Formatting"] = false;
+                    else if (line.StartsWith("expanded:", StringComparison.Ordinal)) _cache[line.Substring(9)] = true;
+                    else if (line.StartsWith("collapsed:", StringComparison.Ordinal)) _cache[line.Substring(10)] = false;
                 }
             }
-            set
+            catch (Exception)
             {
-                try
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-                    File.WriteAllText(FilePath, value ? Collapsed + "\r\n" : "");
-                }
-                catch (Exception)
-                {
-                    // Not remembered; the list still folds.
-                }
+                // Read as never folded.
             }
+            return _cache;
         }
 
         /// <summary>The value an earlier build left in the registry, moved to the file; the key goes.</summary>
@@ -54,8 +85,8 @@ namespace Quill.Settings.Ui
                 if (key == null) return false;
                 collapsed = key.GetValue("FormattingCollapsed") is int v && v != 0;
             }
-            FormattingCollapsed = collapsed;
             Registry.CurrentUser.DeleteSubKeyTree(OldKey, false);
+            if (collapsed) SetExpanded("Formatting", false);
             return collapsed;
         }
     }
