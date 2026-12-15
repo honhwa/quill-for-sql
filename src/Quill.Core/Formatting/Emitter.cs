@@ -323,8 +323,26 @@ namespace Quill.Core.Formatting
             for (int k = 0; k < items.Count; k++)
             {
                 if (k > 0) ListSeparator(items[k - 1], items[k]);
+                else if (PadsFirstItem(items))
+                {
+                    // Lists.AlignFirstItem: only when the list breaks, as its leading commas then start the lines.
+                    MaterializeBefore(items[0].FirstTokenIndex);
+                    B.Add(new IfBreakDoc(new TextDoc(P.Lists.FirstItemPad(), lead: true), null));
+                }
                 Emit(items[k]);
             }
+        }
+
+        /// <summary>
+        /// Lists.AlignFirstItem: a list with leading commas whose first item may start a line (a break is pending
+        /// before it). Emits what comes before that item.
+        /// </summary>
+        private bool PadsFirstItem<TItem>(IList<TItem> items) where TItem : TSqlFragment
+        {
+            if (P.Lists.FirstItemPad().Length == 0 || items.Count < 2) return false;
+            if (Find(items[0].LastTokenIndex + 1, items[1].FirstTokenIndex, TSqlTokenType.Comma) < 0) return false;
+            EmitTo(items[0].FirstTokenIndex);
+            return _pending.Level >= BreakLevel.Soft || _lastEndsLine;
         }
 
         private void ListSeparator(TSqlFragment prev, TSqlFragment next)
@@ -405,9 +423,10 @@ namespace Quill.Core.Formatting
 
         private void EmitTableList<TItem>(IList<TItem> items, Func<TItem, IEnumerable<int>> cells) where TItem : TSqlFragment
         {
+            bool pad = PadsFirstItem(items);
             EmitTo(items[0].FirstTokenIndex);
             MaterializeBefore(items[0].FirstTokenIndex);
-            var table = new TableDoc();
+            var table = new TableDoc { FirstRowPad = pad ? P.Lists.FirstItemPad() : "" };
             bool leading = P.Lists.CommaBeforeItem;
             for (int k = 0; k < items.Count; k++)
             {

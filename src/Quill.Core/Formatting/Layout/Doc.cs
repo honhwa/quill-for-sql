@@ -12,15 +12,21 @@ namespace Quill.Core.Formatting.Layout
     /// <summary>Literal text. TokenIndex links it to the source token (-1 for synthetic text).</summary>
     internal sealed class TextDoc : Doc
     {
-        public TextDoc(string text, int tokenIndex = -1, bool endsLine = false)
+        public TextDoc(string text, int tokenIndex = -1, bool endsLine = false, bool lead = false)
         {
             Text = text;
             TokenIndex = tokenIndex;
             EndsLine = endsLine;
+            Lead = lead;
         }
 
         public string Text { get; }
         public int TokenIndex { get; }
+        /// <summary>
+        /// Spaces written even at the start of a line, where other made-up spaces are dropped: the pad that lines
+        /// a list's first item up with the items after its leading commas.
+        /// </summary>
+        public bool Lead { get; }
         /// <summary>True for line comments: nothing may follow on the same line.</summary>
         public bool EndsLine { get; }
         public override string ToString() => Text;
@@ -140,5 +146,7 @@ namespace Quill.Core.Formatting.Layout
     {
         public List<List<Doc>> Rows { get; } = new List<List<Doc>>();
         public List<Doc> Separators { get; } = new List<Doc>();
+        /// <summary>Spaces in front of the first row when the table is broken over lines (ListOptions.AlignFirstItem).</summary>
+        public string FirstRowPad { get; set; } = "";
     }
 }

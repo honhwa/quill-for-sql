@@ -524,6 +524,23 @@ namespace Quill.Core.Tests
                 Expand("select x.ProductID\nfrom\n\t(\n\t\tselect *| from Production.Product\n\t) as x"));
         }
 
+        [Theory]
+        [InlineData("select\n\t*| \nfrom Production.Product")]
+        [InlineData("select\n\t *| \nfrom Production.Product")]
+        [InlineData("select *| from Production.Product")]
+        public void Star_AlignFirstItem(string textWithCaret)
+        {
+            var profile = TestProfiles.LowerCaseLeadingCommas();
+            profile.Lists.AlignFirstItem = true;
+            var engine = new CompletionEngine(Settings, profile, 170);
+            int caret = textWithCaret.IndexOf('|');
+            string text = textWithCaret.Remove(caret, 1);
+            var edit = engine.TryExpand(text, caret, Md);
+            Assert.NotNull(edit);
+            string result = text.Substring(0, edit.Start) + edit.NewText + text.Substring(edit.Start + edit.Length);
+            Assert.StartsWith("select\n\t ProductID\n\t,Name", result.Replace("\r\n", "\n"));
+        }
+
         [Fact]
         public void Star_TrailingCommaProfileAndSpaces()
         {

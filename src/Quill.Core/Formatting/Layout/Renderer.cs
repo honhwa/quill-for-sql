@@ -71,7 +71,7 @@ namespace Quill.Core.Formatting.Layout
                     case null:
                         break;
                     case TextDoc t:
-                        Write(t.Text, t.TokenIndex);
+                        Write(t.Text, t.TokenIndex, t.Lead);
                         break;
                     case ConcatDoc c:
                         for (int i = c.Parts.Count - 1; i >= 0; i--) stack.Add(new Cmd(cmd.Indent, cmd.Align, cmd.Mode, c.Parts[i]));
@@ -187,6 +187,14 @@ namespace Quill.Core.Formatting.Layout
                 stack.Add(new Cmd(cmd.Indent, cmd.Align, Mode.Flat, plain));
                 return;
             }
+            Doc broken = plain;
+            if (tb.FirstRowPad.Length > 0)
+            {
+                var padded = new ConcatDoc();
+                padded.Parts.Add(new TextDoc(tb.FirstRowPad, lead: true));
+                padded.Parts.Add(plain);
+                broken = padded;
+            }
 
             // Flatten every cell; give up on alignment if any cell needs more than one line.
             var cells = new List<List<FlatText>>();
@@ -198,12 +206,20 @@ namespace Quill.Core.Formatting.Layout
                     var ft = Flatten(cell);
                     if (ft == null)
                     {
-                        stack.Add(new Cmd(cmd.Indent, cmd.Align, Mode.Break, plain));
+                        stack.Add(new Cmd(cmd.Indent, cmd.Align, Mode.Break, broken));
                         return;
                     }
                     flatRow.Add(ft);
                 }
                 cells.Add(flatRow);
+            }
+            if (tb.FirstRowPad.Length > 0 && cells.Count > 0 && cells[0].Count > 0)
+            {
+                // The pad is part of the first cell, so the columns after it still line up.
+                var first = cells[0][0];
+                var paddedCell = new FlatText { Text = tb.FirstRowPad + first.Text };
+                foreach (var t in first.Tokens) paddedCell.Tokens.Add(new KeyValuePair<int, int>(t.Key, t.Value + tb.FirstRowPad.Length));
+                cells[0][0] = paddedCell;
             }
 
             var widths = new List<int>();
@@ -413,10 +429,10 @@ namespace Quill.Core.Formatting.Layout
         private int CurrentColumn => _lineHasContent ? _col : _pendingIndent + _pendingAlign;
 
         /// <summary>Appends text (writing the line's indentation first if needed); returns where the text starts.</summary>
-        private int Write(string text, int tokenIndex)
+        private int Write(string text, int tokenIndex, bool lead = false)
         {
             if (string.IsNullOrEmpty(text)) return _sb.Length;
-            bool padding = tokenIndex < 0 && text.Trim(' ').Length == 0;
+            bool padding = tokenIndex < 0 && !lead && text.Trim(' ').Length == 0;
             if (padding)
             {
                 // Synthetic spaces are never written at the start of a line and may be trimmed at its end.

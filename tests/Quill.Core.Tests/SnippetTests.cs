@@ -295,10 +295,10 @@ namespace Quill.Core.Tests
             var list = At("ss|");
             var ssf = Snippets(list).Single(i => i.Label == "ssf");
             Assert.Equal("ssf", ssf.FilterText);
-            Assert.Equal("select * from ", ssf.InsertText);
-            Assert.Equal(14, ssf.CaretOffset);
+            Assert.Equal("select\r\n\t*\r\nfrom\r\n\t", ssf.InsertText);
+            Assert.Equal(ssf.InsertText.Length, ssf.CaretOffset);
             Assert.NotNull(ssf.Snippet);
-            Assert.StartsWith("SELECT * FROM\n\nselect * from", ssf.Description);
+            Assert.StartsWith("SELECT * FROM\n\nselect", ssf.Description);
             // Statement keywords are still there.
             Assert.Contains(list.Items, i => i.Kind == CompletionKind.Keyword && i.Label == "select");
         }
@@ -418,7 +418,7 @@ namespace Quill.Core.Tests
             var quill = new QuillEngine(new QuillSettings(), TestProfiles.LowerCaseLeadingCommas());
             var e = quill.ExpandSnippetAtCaret("ssf", 3);
             Assert.NotNull(e);
-            Assert.Equal("select * from ", e.ApplyTo("ssf"));
+            Assert.Equal("select\r\n\t*\r\nfrom\r\n\t", e.ApplyTo("ssf"));
 
             string text = "select 1;\r\nselt";
             var top = quill.ExpandSnippetAtCaret(text, text.Length);

@@ -648,6 +648,15 @@ namespace Quill.Core.Settings
         public bool CommaBeforeItem { get; set; }
         /// <summary>No space between a leading comma and its item (",col" rather than ", col").</summary>
         public bool NoSpaceAfterLeadingComma { get; set; }
+        /// <summary>
+        /// With <see cref="CommaBeforeItem"/>: when a list is stacked and its first item starts a line, put the
+        /// width of the comma (and the space after it) in front of that item, so it lines up with the items after
+        /// their commas.
+        /// </summary>
+        public bool AlignFirstItem { get; set; }
+
+        /// <summary>The spaces in front of a stacked list's first item (<see cref="AlignFirstItem"/>), or "".</summary>
+        public string FirstItemPad() => CommaBeforeItem && AlignFirstItem ? (NoSpaceAfterLeadingComma ? " " : "  ") : "";
     }
 
     public enum CaseStyle

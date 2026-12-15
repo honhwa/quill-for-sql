@@ -19,6 +19,48 @@ namespace Quill.Core.Tests
             return once;
         }
 
+        // ------------------------------------------------------------------ first item lined up with leading commas
+
+        private static FormatProfile Aligned(bool spaceAfterComma = false)
+        {
+            var p = TestProfiles.LowerCaseLeadingCommas();
+            p.Lists.AlignFirstItem = true;
+            p.Lists.NoSpaceAfterLeadingComma = !spaceAfterComma;
+            return p;
+        }
+
+        [Fact]
+        public void AlignFirstItem_PadsTheFirstItem()
+        {
+            string once = Format("select o.OrderId, o.CustomerId, o.Total from Sales.Orders as o order by o.OrderId", Aligned()).Replace("\r\n", "\n");
+            Assert.Contains("select\n\t o.OrderId\n\t,o.CustomerId\n\t,o.Total\nfrom", once);
+            // One item has no commas to line up with.
+            Assert.Contains("order by\n\to.OrderId", once);
+        }
+
+        [Fact]
+        public void AlignFirstItem_WithASpaceAfterTheComma()
+        {
+            string once = Format("select o.OrderId, o.Total from Sales.Orders as o", Aligned(spaceAfterComma: true)).Replace("\r\n", "\n");
+            Assert.Contains("select\n\t  o.OrderId\n\t, o.Total\nfrom", once);
+        }
+
+        [Fact]
+        public void AlignFirstItem_OffByDefault()
+        {
+            string once = Format("select o.OrderId, o.Total from Sales.Orders as o").Replace("\r\n", "\n");
+            Assert.Contains("select\n\to.OrderId\n\t,o.Total\nfrom", once);
+        }
+
+        [Fact]
+        public void AlignFirstItem_AlignedColumnsStillLineUp()
+        {
+            var p = Aligned();
+            p.Select.SelectList.Stack = StackMode.Table;
+            string once = Format("select o.OrderId as Id, o.Total as Amount from Sales.Orders as o", p).Replace("\r\n", "\n");
+            Assert.Contains("select\n\t o.OrderId as Id\n\t,o.Total   as Amount\nfrom", once);
+        }
+
         // ------------------------------------------------------------------ leading semicolon (";WITH")
 
         [Theory]

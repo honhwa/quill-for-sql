@@ -1316,6 +1316,17 @@ namespace Quill.Core.Completion
             bool onSelectLine = select != null && !IsLineBreakBetween(text, select.End, start);
             bool first = prev.Kind != TokKind.Comma;
             string itemIndent = onSelectLine ? baseIndent + (selectList.IndentList?.Enabled != false ? unit : "") : LineIndent(text, start);
+
+            // Lists.AlignFirstItem: a first column on a line of its own lines up with the ones after the commas.
+            string lead = "";
+            string pad = lists.FirstItemPad();
+            bool startsLine = onSelectLine ? selectList.BreakBeforeFirstColumn : AtLineStart(text, start);
+            if (first && pad.Length > 0 && startsLine && (names.Count > 1 || CommaFollows(text, c.Caret)))
+            {
+                // A star already padded (formatted that way): the commas go a pad to its left.
+                if (!onSelectLine && Padded(itemIndent, pad, textOptions)) itemIndent = itemIndent.Substring(0, itemIndent.Length - pad.Length);
+                else lead = pad;
+            }
             string separator = lists.CommaBeforeItem
                 ? eol + itemIndent + "," + (lists.NoSpaceAfterLeadingComma ? "" : " ")
                 : "," + eol + itemIndent;
@@ -1328,7 +1339,7 @@ namespace Quill.Core.Completion
                 editStart = prev.End;
                 sb.Append(eol).Append(itemIndent);
             }
-            sb.Append(string.Join(separator, names));
+            sb.Append(lead).Append(string.Join(separator, names));
             int caret = editStart + sb.Length;
 
             // Text after the star on the same line.
@@ -1361,6 +1372,34 @@ namespace Quill.Core.Completion
         }
 
         private static string DocEol(string text) => text.Contains("\r\n") || !text.Contains("\n") ? "\r\n" : "\n";
+
+        /// <summary>Only spaces and tabs between the start of the line and <paramref name="pos"/>.</summary>
+        private static bool AtLineStart(string text, int pos)
+        {
+            for (int i = Math.Min(pos, text.Length) - 1; i >= 0 && text[i] != '\n' && text[i] != '\r'; i--)
+                if (text[i] != ' ' && text[i] != '\t') return false;
+            return true;
+        }
+
+        /// <summary>The next thing after <paramref name="pos"/> on its line is a comma.</summary>
+        private static bool CommaFollows(string text, int pos)
+        {
+            int k = pos;
+            while (k < text.Length && (text[k] == ' ' || text[k] == '\t')) k++;
+            return k < text.Length && text[k] == ',';
+        }
+
+        /// <summary>
+        /// <paramref name="indent"/> is a whole number of indent levels plus <paramref name="pad"/> (a first item
+        /// already lined up with the leading commas under it).
+        /// </summary>
+        private static bool Padded(string indent, string pad, TextOptions t)
+        {
+            if (!indent.EndsWith(pad, StringComparison.Ordinal)) return false;
+            int tab = Math.Max(1, t.TabSize), columns = 0;
+            for (int i = 0; i < indent.Length - pad.Length; i++) columns = indent[i] == '\t' ? (columns / tab + 1) * tab : columns + 1;
+            return columns % Math.Max(1, t.IndentSize) == 0;
+        }
 
         private static string LineIndent(string text, int pos)
         {
@@ -1483,7 +1522,9 @@ namespace Quill.Core.Completion
                 string separator = lists.CommaBeforeItem
                     ? eol + indent + "," + (lists.NoSpaceAfterLeadingComma ? "" : " ")
                     : "," + eol + indent;
-                newText = (exec.BreakBeforeParameters ? eol + indent : " ") + string.Join(separator, items);
+                // Lists.AlignFirstItem: the first parameter, on a line of its own, lines up with the ones after the commas.
+                string lead = items.Count > 1 ? lists.FirstItemPad() : "";
+                newText = (exec.BreakBeforeParameters ? eol + indent + lead : " ") + string.Join(separator, items);
             }
             return new ExpansionEdit { Start = c.Caret, Length = 0, NewText = newText, Caret = c.Caret + newText.Length };
         }
