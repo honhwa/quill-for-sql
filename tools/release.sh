@@ -91,11 +91,11 @@ git push -q origin main "v$version"
 echo "== GitHub release"
 notes=$(mktemp)
 {
-    echo "Download **Quill-Setup.exe** and run it. It asks for admin rights and holds everything: Quill for SSMS 17-20 and 21/22 and the VS Code / Azure Data Studio package."
+    echo "Close SSMS, then download **Quill-Setup.exe** and run it."
     echo
-    echo "Windows may say it protected your PC, because the file is not code-signed: choose More info, then Run anyway. Close SSMS before installing."
+    echo "Windows may say it protected your PC, because the file is not code-signed: choose More info, then Run anyway."
     echo
-    echo "The VS Code / Azure Data Studio package needs the .NET 8 runtime (or newer) on that machine."
+    echo "The VS Code / Azure Data Studio part needs the .NET 8 runtime or newer."
     echo
     if [[ -n $previous ]]; then
         echo "## Changes since $previous"
