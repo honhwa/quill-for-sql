@@ -73,6 +73,8 @@ Studio 17 through 22, and in VS Code and Azure Data Studio.
 - **Tabs:** untitled windows are named after their SQL. The tab list (Ctrl+K, Ctrl+T) finds any window,
   open or closed, by its name, server or the SQL inside, with a preview of each. Ctrl+Shift+T reopens the
   last one you closed, and if SSMS ends with windows open, Quill offers them back at the next start.
+  You can also have SSMS close without asking to save untitled windows: Quill keeps their SQL and
+  offers them back the same way.
 
   ![Tabs named after their SQL; the tab list previewing each window's SQL under the pointer, searching open and closed windows and reopening one; Ctrl+Shift+T; and getting every window back after SSMS ended](docs/media/quill-tabs.gif)
 

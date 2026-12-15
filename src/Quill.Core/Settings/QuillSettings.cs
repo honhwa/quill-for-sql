@@ -226,6 +226,11 @@ namespace Quill.Core.Settings
         public bool ReplaceListButton { get; set; } = true;
         /// <summary>Keep each query window's text as you work, to reopen closed windows and get them back after SSMS ends.</summary>
         public bool KeepText { get; set; } = true;
+        /// <summary>
+        /// Closing SSMS doesn't ask to save untitled query windows: Quill keeps their SQL (KeepText) and offers them
+        /// back at the next start. Windows with a file of their own still ask.
+        /// </summary>
+        public bool SkipSavePromptOnExit { get; set; }
         /// <summary>Days to keep closed windows; 0 keeps them forever.</summary>
         public int KeepClosedDays { get; set; } = 365;
         /// <summary>Bigger windows are listed, but their text is not kept.</summary>

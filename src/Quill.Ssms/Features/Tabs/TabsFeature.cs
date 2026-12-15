@@ -39,6 +39,11 @@ namespace Quill.Ssms.Features.Tabs
         /// <summary>Written to the store at least once (empty windows are not kept).</summary>
         public bool Kept { get; set; }
         public bool Closed { get; set; }
+        /// <summary>
+        /// SSMS is closing and the window was marked saved without asking (ExitWithoutSaving): its record stays open
+        /// as it closes, so the next start offers it back.
+        /// </summary>
+        public bool KeepAtExit { get; set; }
         public DispatcherTimer Timer { get; set; }
         /// <summary>The text version last written to the store (-1: none), so a pause without edits writes only the record.</summary>
         public int SavedVersion { get; set; } = -1;
@@ -105,6 +110,7 @@ namespace Quill.Ssms.Features.Tabs
             _ui = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
             ExecutionEvents.Started += OnExecutionStarted;
             ChromeGuard.Run("tab list command", TabListButton.Register);
+            ChromeGuard.Run("close without asking to save", ExitWithoutSaving.Install);
             try
             {
                 _store = new TabStore(TabStore.ResolveFolder(Settings.Folder, QuillHost.Store.Directory));
@@ -146,17 +152,19 @@ namespace Quill.Ssms.Features.Tabs
             _session = null;
         }
 
-        private static void WaitForWrites(TimeSpan most)
+        /// <summary>Waits for the store writes so far; false when they took longer than <paramref name="most"/>.</summary>
+        private static bool WaitForWrites(TimeSpan most)
         {
             Task pending;
             lock (Gate) pending = _writes;
             try
             {
-                pending.Wait(most);
+                return pending.Wait(most);
             }
             catch (Exception)
             {
                 // Logged by the write itself.
+                return true;
             }
         }
 
@@ -191,6 +199,7 @@ namespace Quill.Ssms.Features.Tabs
         public static TabState Attach(QueryWindow window)
         {
             EnsureStarted();
+            ChromeGuard.Run("close without asking to save", ExitWithoutSaving.Install);
             var state = new TabState(window);
             state.Record.Session = SessionId;
             lock (Gate)
@@ -228,7 +237,9 @@ namespace Quill.Ssms.Features.Tabs
             lock (Gate) States.Remove(state);
             string text = state.Text();
             Fill(state);
-            state.Record.ClosedUtc = DateTime.UtcNow;
+            // Closed as SSMS closes without asking to save: still open as far as the store knows, so the next start
+            // offers it back with the windows of an SSMS that ended.
+            if (!state.KeepAtExit) state.Record.ClosedUtc = DateTime.UtcNow;
             var record = state.Record.Clone();
             var store = _store;
             if (store == null) return;
@@ -247,6 +258,7 @@ namespace Quill.Ssms.Features.Tabs
         private static void OnEdited(TabState state)
         {
             if (state.Closed) return;
+            state.KeepAtExit = false; // SSMS stayed open, and the edit marks the window unsaved again
             state.Record.LastEditUtc = DateTime.UtcNow;
             state.Timer.Stop();
             state.Timer.Start();
@@ -259,6 +271,19 @@ namespace Quill.Ssms.Features.Tabs
             if (state == null || state.Closed) return;
             state.Record.LastExecUtc = DateTime.UtcNow;
             ChromeGuard.Run("tab save", () => Flush(state));
+        }
+
+        /// <summary>
+        /// Writes the window's text and record now and waits for it (SSMS is about to close). False when its text
+        /// is not kept: the setting is off, there is no store, or it is too big.
+        /// </summary>
+        public static bool KeepNow(TabState state)
+        {
+            if (state.Closed || _store == null || !Settings.KeepText) return false;
+            string text = state.Text();
+            if (text.Trim().Length == 0 || Limit(text).Length == 0) return false;
+            Flush(state);
+            return WaitForWrites(TimeSpan.FromSeconds(3)) && state.Kept;
         }
 
         /// <summary>Names the window from its SQL, and keeps its text and record.</summary>

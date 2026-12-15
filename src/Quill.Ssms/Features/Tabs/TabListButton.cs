@@ -26,6 +26,8 @@ namespace Quill.Ssms.Features.Tabs
     {
         /// <summary>stdidcmd.h cmdidShowEzMDIFileMenu, in the standard command set (guidVSStd97).</summary>
         private const uint ShowEzMdiFileMenu = 1643;
+        /// <summary>stdidcmd.h cmdidExit (File > Exit): watched, not handled, for ExitWithoutSaving.</summary>
+        private const uint Exit = 229;
         private static readonly Guid Std97 = new Guid("5EFC7975-14BC-11CF-9B2B-00AA00573819");
         /// <summary>
         /// Names that mark the window list button. The shell's is PART_TabPopupButton, a DropDownButton in the
@@ -70,6 +72,11 @@ namespace Quill.Ssms.Features.Tabs
 
             public int Exec(ref Guid pguidCmdGroup, uint nCmdID, uint nCmdexecopt, IntPtr pvaIn, IntPtr pvaOut)
             {
+                if (nCmdID == Exit && pguidCmdGroup == Std97 && !OleCmdExecOpt.IsQueryParameterList(nCmdexecopt))
+                {
+                    ChromeGuard.Run("close without asking to save", ExitWithoutSaving.Prepare);
+                    return HResult.OLECMDERR_E_NOTSUPPORTED; // the shell exits as usual
+                }
                 if (nCmdID != ShowEzMdiFileMenu || pguidCmdGroup != Std97 || !Enabled) return HResult.OLECMDERR_E_NOTSUPPORTED;
                 if (OleCmdExecOpt.IsQueryParameterList(nCmdexecopt)) return HResult.OLECMDERR_E_NOTSUPPORTED;
                 TabListWindow.ShowOrActivate();

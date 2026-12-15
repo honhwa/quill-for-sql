@@ -277,7 +277,13 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     record as closed (or deletes it when empty) before returning, so a normal SSMS exit is not taken for a
     crash. Each SSMS run holds `tabs/sessions/<id>.lock`; at start, records still open under a run whose
     lock is free are marked `Ended` and offered in a toast, and old closed records are removed
-    (`tabs.keepClosedDays`). `TabListWindow` (Quill > Tabs, Ctrl+K Ctrl+T) lists open windows by last
+    (`tabs.keepClosedDays`). With `tabs.skipSavePromptOnExit`, `ExitWithoutSaving` sees SSMS about to
+    close before its "Save changes?" prompt (a hook on the main window for WM_CLOSE, SC_CLOSE and
+    WM_QUERYENDSESSION, and File > Exit through the priority command target): each untitled window with
+    unsaved SQL is written to the store and its doc data marked clean (`IVsPersistDocData2.SetDocDataDirty`,
+    declared in `Interop/PersistDocData2.cs`), and its record stays open as it closes, so the next start
+    offers it back like a window of an SSMS that ended. If SSMS is still usable a few seconds later (the
+    prompt for a file was cancelled), they are marked unsaved again. `TabListWindow` (Quill > Tabs, Ctrl+K Ctrl+T) lists open windows by last
     worked, other document windows, then closed ones, filters on names, connection and SQL
     (`TabSearch`), previews with matches marked, switches (`frame.Show`) or reopens (a file by path, else
     `QueryWindowOpener` with a pending adopt so the new window takes the old record). Its size and divider
