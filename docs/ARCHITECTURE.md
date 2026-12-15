@@ -268,6 +268,16 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     registers a priority command target for `cmdidShowEzMDIFileMenu` (the shell's window list: Ctrl+Alt+Down
     and, normally, the list button at the end of the tabs) and logs the tab well's buttons once, hooking one
     whose name says it is the window list (`tabs.replaceListButton`).
+  - `Updates` (`updates.*`): `UpdateFeature` starts with the other global features; 40 s after SSMS starts,
+    then hourly, it asks `Core/Updates/Releases.IsDue` (on start when `checkOnStartup`, else once the last
+    check is a day or a week old) and fetches `api.github.com/repos/<repo>/releases` on a worker thread
+    (HttpWebRequest, a generic User-Agent; a private repository answers 404, logged once). A release newer
+    than this assembly's version (prereleases with `includePrereleases`) gets a toast, at most once a day per
+    version and never for a skipped one; what it remembers is in `%LocalAppData%\Quill\updates\state.txt`.
+    `UpdateWindow` (the toast's click, or Quill > Check for Updates) shows the notes from their first `##`
+    heading, then Update downloads the release's `Quill-Setup.exe` to `%LocalAppData%\Quill\updates`,
+    checks its size and the SHA-256 GitHub lists for the asset, and starts it elevated with `/update`. Close
+    SSMS Now quits through DTE, so SSMS still asks about unsaved windows.
   - `ObjectExplorer`: in a dark theme, Object Explorer's WinForms tree gets `SetWindowTheme
     ("DarkMode_Explorer")` (arrows, dark selection when unfocused); found by scanning the UI thread's
     windows, as nothing hooks its creation.
@@ -320,6 +330,9 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   again to update or uninstall. It removes the `HKLM\...\Uninstall\Quill` entry and `Program Files\Quill`
   copy that Setup 0.2.0 and earlier made. Log: `%APPDATA%\Quill\logs\setup.log`. (The personal fonts
   extra registers fonts under `HKLM\...\Fonts`, which is how Windows installs a font.)
+- `/update` (Quill's Update in SSMS): ticks only what has Quill, offers no SQL Complete switch or extras,
+  says it is waiting for SSMS, and installs by itself once nothing ticked is open. It then offers to open
+  the newest SSMS that was open while it waited, through `explorer.exe` so SSMS is not started elevated.
 - "Also set up": personal extras, each with its own box. The Release build runs
   `tools/collect-personal.ps1`, which gathers them from the build machine into `artifacts\personal`
   (never in git; `-p:QuillPersonal=false` leaves them out), and Setup offers whatever is there:

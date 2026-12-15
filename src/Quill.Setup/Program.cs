@@ -9,12 +9,14 @@ namespace Quill.Setup
     {
         /// <summary>
         /// Quill Setup. With no arguments it opens ready to install; "/uninstall" (what the Installed apps entry
-        /// of Setup 0.2.0 and earlier runs) opens ready to remove Quill from everywhere it is installed.
+        /// of Setup 0.2.0 and earlier runs) opens ready to remove Quill from everywhere it is installed; "/update"
+        /// (Quill's Update in SSMS) waits for SSMS to close, then updates Quill wherever it is installed.
         /// </summary>
         [STAThread]
         private static int Main(string[] args)
         {
             bool uninstall = args.Any(a => a.TrimStart('/', '-').Equals("uninstall", StringComparison.OrdinalIgnoreCase));
+            bool update = args.Any(a => a.TrimStart('/', '-').Equals("update", StringComparison.OrdinalIgnoreCase));
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -29,7 +31,7 @@ namespace Quill.Setup
                     MessageBox.Show("Quill Setup is already running.", "Quill Setup", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return 1;
                 }
-                Application.Run(new MainForm(uninstall));
+                Application.Run(new MainForm(uninstall, update));
             }
             if (Installer.DeleteInstallFolderOnExit) Installer.ScheduleInstallFolderDeletion();
             return 0;

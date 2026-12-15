@@ -1,0 +1,265 @@
+using System;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using Quill.Core.Updates;
+using Quill.Ssms.Features.Tabs;
+
+namespace Quill.Ssms.Features.Updates
+{
+    /// <summary>
+    /// Quill's update dialog (modal, in SSMS's light or dark look). It moves through: checking (Check for
+    /// Updates), up to date or failed, a release on offer (notes; Update, Skip this version, Later), downloading,
+    /// and Setup started (it waits for SSMS to close; Close SSMS now).
+    /// </summary>
+    internal sealed class UpdateWindow : Window
+    {
+        private static UpdateWindow _open;
+
+        private readonly TabTheme _t;
+        private readonly StackPanel _body = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
+        private CancellationTokenSource _download;
+
+        private UpdateWindow()
+        {
+            _t = TabTheme.Current();
+            Title = "Quill Updates";
+            Width = 600;
+            SizeToContent = SizeToContent.Height;
+            ResizeMode = ResizeMode.NoResize;
+            ShowInTaskbar = false;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Background = _t.Window;
+            Foreground = _t.Text;
+            FontFamily = new FontFamily("Segoe UI");
+            FontSize = 12.5;
+            Content = _body;
+            Closing += (s, e) => _download?.Cancel();
+            Closed += (s, e) =>
+            {
+                if (ReferenceEquals(_open, this)) _open = null;
+            };
+        }
+
+        /// <summary>Quill > Check for Updates: checks now and shows what it found.</summary>
+        public static void ShowChecking() => Open(w => w.Check());
+
+        /// <summary>The notification was clicked: the release on offer.</summary>
+        public static void ShowOffer(ReleaseInfo release) => Open(w => w.Offer(release));
+
+        private static void Open(Action<UpdateWindow> start)
+        {
+            try
+            {
+                QuillHost.EnsureInitialized();
+                if (_open != null)
+                {
+                    _open.Activate();
+                    return;
+                }
+                var w = new UpdateWindow();
+                _open = w;
+                TabTheme.OwnBySsms(w);
+                start(w);
+                w.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                _open = null;
+                Log.Error("Updates: window", ex);
+                QuillHost.SetStatus("Quill: could not open the update window - " + ex.Message);
+            }
+        }
+
+        // ---------------------------------------------------------------- states
+
+        private void Check()
+        {
+            Show("Checking for updates...", $"You have Quill {UpdateFeature.Installed}.", null, ("Cancel", false, Close));
+            var ui = Dispatcher;
+            Task.Run(() => UpdateFeature.FetchReleases()).ContinueWith(t => ui.BeginInvoke(new Action(() =>
+            {
+                if (!IsVisible) return;
+                if (t.IsFaulted)
+                {
+                    var error = t.Exception?.GetBaseException();
+                    Log.Write("Updates: Check for Updates failed - " + UpdateFeature.Describe(error));
+                    Show("Could not check for updates", UpdateFeature.Describe(error), null, ("OK", true, Close));
+                    AddLink("Open the releases page", Releases.PageUrl);
+                    return;
+                }
+                UpdateFeature.RememberCheck();
+                var newer = Releases.NewerThan(t.Result, UpdateFeature.Installed, UpdateFeature.Settings.IncludePrereleases);
+                Log.Write($"Updates: Check for Updates, installed {UpdateFeature.Installed}, " + (newer == null ? "no newer release" : $"{newer.Version} available"));
+                if (newer != null)
+                {
+                    Offer(newer);
+                    return;
+                }
+                Show("Quill is up to date", $"You have Quill {UpdateFeature.Installed}, the latest release.", null, ("OK", true, Close));
+            })));
+        }
+
+        private void Offer(ReleaseInfo release)
+        {
+            string when = release.PublishedUtc != null ? "Released " + release.PublishedUtc.Value.ToLocalTime().ToString("MMM d, yyyy") + ". " : "";
+            Show($"Quill {release.Version} is available" + (release.Prerelease ? " (pre-release)" : ""),
+                $"{when}You have {UpdateFeature.Installed}.",
+                PlainText(release.WhatsNew),
+                ("Later", false, Close),
+                ("Skip this version", false, () =>
+                {
+                    UpdateFeature.Skip(release);
+                    Close();
+                }),
+                ("Update", true, () => Download(release)));
+            AddLink("Release page", release.PageUrl);
+            AddNote("Update downloads Setup from GitHub and starts it (it asks for admin rights). Setup waits for SSMS to close, " +
+                    "since SSMS only loads Quill when it starts, then updates Quill and can open SSMS again.");
+        }
+
+        private void Download(ReleaseInfo release)
+        {
+            _download = new CancellationTokenSource();
+            var cancel = _download.Token;
+            var status = Show("Downloading Quill " + release.Version + "...", "Starting...", null, ("Cancel", false, Close));
+            var ui = Dispatcher;
+            Task.Run(() => UpdateFeature.Download(release, (read, total) => ui.BeginInvoke(new Action(() =>
+            {
+                status.Text = total > 0 ? $"{read / 1048576.0:0.0} of {total / 1048576.0:0.0} MB" : $"{read / 1048576.0:0.0} MB";
+            })), cancel), cancel).ContinueWith(t => ui.BeginInvoke(new Action(() =>
+            {
+                if (!IsVisible || cancel.IsCancellationRequested) return;
+                if (t.IsFaulted)
+                {
+                    var error = t.Exception?.GetBaseException();
+                    Log.Write("Updates: download failed - " + UpdateFeature.Describe(error));
+                    Show("The download did not work", UpdateFeature.Describe(error), null, ("Close", false, Close), ("Try again", true, () => Download(release)));
+                    AddLink("Release page", release.PageUrl);
+                    return;
+                }
+                if (!UpdateFeature.StartSetup(t.Result))
+                {
+                    Show("Setup did not start", "Windows asks for admin rights to update Quill, and the request was declined.", null,
+                        ("Close", false, Close), ("Try again", true, () => Started(release, t.Result)));
+                    return;
+                }
+                Started(release, null);
+            })));
+        }
+
+        /// <summary>Setup runs (or, with <paramref name="retryPath"/>, is started again first).</summary>
+        private void Started(ReleaseInfo release, string retryPath)
+        {
+            if (retryPath != null && !UpdateFeature.StartSetup(retryPath)) return;
+            Show("Close SSMS to finish the update",
+                $"Quill Setup {release.Version} is waiting for SSMS to close. It updates Quill as soon as SSMS has closed, then offers to open SSMS again.",
+                null,
+                ("Later", false, Close),
+                ("Close SSMS now", true, () =>
+                {
+                    Close();
+                    // After this dialog is gone: SSMS asks about unsaved windows, and may stay open.
+                    Dispatcher.BeginInvoke(new Action(UpdateFeature.CloseSsms));
+                }));
+            AddNote("Close SSMS now asks about unsaved windows the usual way.");
+        }
+
+        /// <summary>Release notes without Markdown's heading marks and bold stars.</summary>
+        private static string PlainText(string markdown)
+        {
+            var lines = (markdown ?? "").Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i].TrimEnd();
+                if (line.StartsWith("#", StringComparison.Ordinal)) line = line.TrimStart('#').TrimStart();
+                lines[i] = line.Replace("**", "");
+            }
+            return string.Join(Environment.NewLine, lines);
+        }
+
+        // ---------------------------------------------------------------- layout
+
+        /// <summary>Puts up a state: title, a line under it, optional notes, and buttons (the last one is the default). Returns the line, for progress.</summary>
+        private TextBlock Show(string title, string line, string notes, params (string Text, bool Accent, Action Click)[] buttons)
+        {
+            _body.Children.Clear();
+            _body.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = _t.Strong, TextWrapping = TextWrapping.Wrap });
+            var sub = new TextBlock { Text = line, Foreground = _t.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+            _body.Children.Add(sub);
+            if (!string.IsNullOrWhiteSpace(notes))
+            {
+                _body.Children.Add(new TextBox
+                {
+                    Text = notes,
+                    IsReadOnly = true,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    MaxHeight = 320,
+                    MinHeight = 60,
+                    Padding = new Thickness(8, 6, 8, 6),
+                    Margin = new Thickness(0, 12, 0, 0),
+                    Background = _t.Editor,
+                    Foreground = _t.Text,
+                    BorderBrush = _t.Border,
+                    SelectionBrush = _t.Selected,
+                    CaretBrush = _t.Text,
+                });
+            }
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+            Button last = null;
+            foreach (var b in buttons)
+            {
+                var button = _t.Button(b.Text, b.Accent);
+                button.Margin = new Thickness(8, 0, 0, 0);
+                var click = b.Click;
+                button.Click += (s, e) => click();
+                if (b.Text == "Cancel" || b.Text == "Later" || b.Text == "Close") button.IsCancel = true;
+                row.Children.Add(button);
+                last = button;
+            }
+            if (last != null) last.IsDefault = true;
+            _body.Children.Add(row);
+            if (last != null) Dispatcher.BeginInvoke(new Action(() => last.Focus()));
+            return sub;
+        }
+
+        /// <summary>A link under the line (before the notes and buttons).</summary>
+        private void AddLink(string text, string url)
+        {
+            if (string.IsNullOrEmpty(url)) return;
+            var link = new Hyperlink(new Run(text)) { Foreground = _t.Accent, TextDecorations = null, Cursor = Cursors.Hand };
+            link.Click += (s, e) =>
+            {
+                try
+                {
+                    using (Process.Start(url))
+                    {
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Updates: opening " + url, ex);
+                }
+            };
+            _body.Children.Insert(2, new TextBlock(link) { Margin = new Thickness(0, 4, 0, 0) });
+        }
+
+        /// <summary>A faint note above the buttons.</summary>
+        private void AddNote(string text)
+        {
+            _body.Children.Insert(_body.Children.Count - 1, new TextBlock
+            {
+                Text = text,
+                Foreground = _t.Faint,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 12, 0, 0),
+            });
+        }
+    }
+}

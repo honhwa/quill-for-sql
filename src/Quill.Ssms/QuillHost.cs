@@ -137,6 +137,7 @@ namespace Quill.Ssms
             try
             {
                 Features.Tabs.TabsFeature.Stop();
+                Features.Updates.UpdateFeature.Stop();
                 _store?.Dispose();
             }
             catch (Exception ex)

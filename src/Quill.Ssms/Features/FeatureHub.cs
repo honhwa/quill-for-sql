@@ -26,6 +26,7 @@ namespace Quill.Ssms.Features
             Run("Object Explorer dark tree", ObjectExplorer.DarkTreeFeature.Start);
             Run("open a query window on connect", ObjectExplorer.OpenQueryOnConnect.Start);
             Run("SSMS 17-style shortcuts", SsmsShortcuts.Run);
+            Run("update checks", Updates.UpdateFeature.Start);
         }
 
         public static void AttachView(IWpfTextView view, IVsTextView adapter, string file, SqlCommandFilter filter)

@@ -51,6 +51,7 @@ namespace Quill.Settings.Model
             new Page("crud", "CRUD procedures", "Script select, insert, update and delete procedures for a table.", "Crud"),
             new Page("objectExplorer", "Object Explorer", "The server tree, and a query window opened for you when you connect.", "ObjectExplorer"),
             new Page("vim", "Vim", "Extras for VsVim in SSMS 21 and later.", "Vim"),
+            new Page("updates", "Updates", "Check GitHub for new versions of Quill. Tools > Quill > Check for Updates checks right away.", "Updates"),
         };
 
         /// <summary>Not shown as an option: the formatter page's profile picker sets it.</summary>
@@ -152,6 +153,10 @@ namespace Quill.Settings.Model
             ["NotificationSettings.DurationSeconds"] = "Notifications stay for (seconds)",
 
             // History
+            ["UpdateSettings.CheckAutomatically"] = "Check for updates automatically",
+            ["UpdateSettings.CheckOnStartup"] = "Check when SSMS starts",
+            ["UpdateSettings.Frequency"] = "Check while SSMS is open",
+            ["UpdateSettings.IncludePrereleases"] = "Include pre-releases",
             ["TabSettings.SmartNames"] = "Name untitled query windows from their SQL",
             ["TabSettings.MaxNameLength"] = "Longest name (characters)",
             ["TabSettings.ReplaceListButton"] = "Use Quill's tab list for the list button",
@@ -251,6 +256,10 @@ namespace Quill.Settings.Model
             ["NotificationSettings.LongQueryEnabled"] = "A Windows notification when a query that ran a while is done.",
             ["NotificationSettings.OpenTransactionReminder"] = "When a query leaves a transaction open, say so.",
 
+            ["UpdateSettings.CheckAutomatically"] = "Asks GitHub for Quill's latest release now and then. When there is a newer one, a notification shows what's new, and you choose: update, skip that version, or later. Off: only Tools > Quill > Check for Updates checks.",
+            ["UpdateSettings.CheckOnStartup"] = "Checks a little after SSMS starts, however recently it last checked. A version you have not acted on is announced at most once a day.",
+            ["UpdateSettings.Frequency"] = "How often to check again while SSMS stays open.",
+            ["UpdateSettings.IncludePrereleases"] = "Also offer versions marked as pre-releases on GitHub.",
             ["TabSettings.SmartNames"] = "SQLQuery1.sql becomes \"Orders, Customers\", \"UPDATE Customers\", or the comment the query starts with, and follows the SQL as you edit. Double-click a tab to keep its name; right-click it to rename it or go back to the automatic name.",
             ["TabSettings.MaxNameLength"] = "Longer names end in an ellipsis.",
             ["TabSettings.ReplaceListButton"] = "The button at the end of the tabs opens Quill's list: sorted by when you last worked in each window, filtered as you type, with a preview. Quill > Tabs (Ctrl+K, Ctrl+T) opens it either way.",
@@ -330,6 +339,7 @@ namespace Quill.Settings.Model
             [typeof(EnvironmentBarMode)] = new Dictionary<string, string> { ["Never"] = "Never", ["WhenTabNotColored"] = "If the tab can't be colored", ["Always"] = "Always" },
             [typeof(SummaryPanelVisibility)] = new Dictionary<string, string> { ["Never"] = "Never", ["Always"] = "Always", ["WhenMultipleCellsSelected"] = "When several cells are selected" },
             [typeof(CrudColumnOrder)] = new Dictionary<string, string> { ["OrdinalNumber"] = "Table order", ["Alphabetical"] = "Alphabetical" },
+            [typeof(UpdateFrequency)] = new Dictionary<string, string> { ["Daily"] = "Once a day", ["Weekly"] = "Once a week" },
         };
 
         private static readonly HashSet<string> WideText = new HashSet<string> { "MainWindowTemplate", "TabTemplate", "Folder", "Name" };

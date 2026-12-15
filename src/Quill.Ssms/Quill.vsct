@@ -201,6 +201,14 @@
           <LocCanonicalName>.Quill.OpenActiveProfile</LocCanonicalName>
         </Strings>
       </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidCheckForUpdates" priority="0x0500" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
+        <Strings>
+          <ButtonText>Check for &amp;Updates...</ButtonText>
+          <CanonicalName>.Quill.CheckForUpdates</CanonicalName>
+          <LocCanonicalName>.Quill.CheckForUpdates</LocCanonicalName>
+        </Strings>
+      </Button>
       <Button guid="guidQuillCmdSet" id="cmdidRefreshSuggestions" priority="0x0400" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
         <Strings>
@@ -274,6 +282,7 @@
       <IDSymbol name="cmdidAutomaticTabName" value="0x020D" />
       <IDSymbol name="cmdidSsmsTabName" value="0x020E" />
       <IDSymbol name="cmdidNewSnippetFromSelection" value="0x020F" />
+      <IDSymbol name="cmdidCheckForUpdates" value="0x0210" />
     </GuidSymbol>
 
     <!-- SSMS: context menu of the SQL query editor window. -->

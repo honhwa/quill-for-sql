@@ -45,6 +45,7 @@ in `tests/golden/private/` (git-ignored) must come back unchanged from Quill.
 | Tab colors per environment (tab tint and stripe, query status bar, editor bar fallback) | SSMS written, not yet run there |
 | Tabs: names for untitled windows from their SQL (keep with a double-click, rename, SSMS's name), Quill's tab list (last worked, filter on SQL, preview, other windows, replaces the window list button), reopen closed windows (Ctrl+Shift+T), windows back after SSMS ends | Core done (tests); SSMS written, **not yet run inside SSMS** |
 | Result grid summary bar, Copy Results as CSV (Quill menu and grid context menu) | Done in Core (tests); grid access checked against SSMS 17's and 19's grid control outside SSMS; not yet run inside SSMS |
+| Updates from GitHub releases (check on start and daily or weekly, notification, Check for Updates, download with SHA-256 check, Setup `/update` waits for SSMS to close) | Core done (tests); SSMS and Setup written, not yet run (the repository is private, so GitHub answers 404 until it is public) |
 | CRUD procedure generation (Quill > Generate CRUD Procedures, `quill crud`) | Done in Core (tests; all tables of a real database generate and parse); SSMS command not yet run there |
 | vim-surround for VsVim in SSMS 21/22 (`ys{motion}{char}`, `yss`, `ds`, `cs`, visual `S`; `vim.surround`) | Done in Core (`Quill.Core.Vim`, tests); the VsVim members it uses were checked against VsVim 2.11's Vim.Core; not yet run inside SSMS. `.` does not repeat a surround |
 

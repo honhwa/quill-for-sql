@@ -24,6 +24,7 @@ namespace Quill.Core.Settings
         public CrudSettings Crud { get; set; } = new CrudSettings();
         public ObjectExplorerSettings ObjectExplorer { get; set; } = new ObjectExplorerSettings();
         public VimSettings Vim { get; set; } = new VimSettings();
+        public UpdateSettings Updates { get; set; } = new UpdateSettings();
     }
 
     public enum SyntaxErrorBehavior
@@ -195,6 +196,23 @@ namespace Quill.Core.Settings
         /// <summary>Empty = &lt;settings dir&gt;/history.</summary>
         public string Folder { get; set; } = "";
         public string DefaultFilter { get; set; } = "lastWeek";
+    }
+
+    /// <summary>Checking GitHub for new Quill releases (Quill > Check for Updates checks whenever asked).</summary>
+    public sealed class UpdateSettings
+    {
+        public bool CheckAutomatically { get; set; } = true;
+        /// <summary>Check each time SSMS starts, however recently the last check was.</summary>
+        public bool CheckOnStartup { get; set; } = true;
+        /// <summary>How often to check while SSMS stays open (and at its start when CheckOnStartup is off).</summary>
+        public UpdateFrequency Frequency { get; set; } = UpdateFrequency.Daily;
+        public bool IncludePrereleases { get; set; }
+    }
+
+    public enum UpdateFrequency
+    {
+        Daily,
+        Weekly,
     }
 
     /// <summary>Names for untitled query windows, Quill's tab list, and getting closed windows back.</summary>

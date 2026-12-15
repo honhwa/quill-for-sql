@@ -128,6 +128,9 @@ namespace Quill.Ssms
                     case QuillCmd.NewSnippetFromSelection:
                         Features.Snippets.SnippetCommands.NewFromSelection();
                         break;
+                    case QuillCmd.CheckForUpdates:
+                        Features.Updates.UpdateFeature.CheckNow();
+                        break;
                     case QuillCmd.CopyResultsAsCsv:
                         Features.ResultGrid.ResultGridCommands.CopyAsCsv();
                         break;
@@ -161,7 +164,7 @@ namespace Quill.Ssms
             id == QuillCmd.OpenSettings || id == QuillCmd.OpenProfile || id == QuillCmd.ReloadSettings ||
             id == QuillCmd.RefreshSuggestions || id == QuillCmd.ExecutionHistory || id == QuillCmd.GenerateCrud ||
             id == QuillCmd.OpenSnippets || id == QuillCmd.CopyResultsAsCsv || id == Features.SettingsWindow.CommandId ||
-            id == QuillCmd.TabList || id == QuillCmd.ReopenClosedTab || id == QuillCmd.NewSnippetFromSelection || IsTabNameCommand(id);
+            id == QuillCmd.TabList || id == QuillCmd.ReopenClosedTab || id == QuillCmd.NewSnippetFromSelection || id == QuillCmd.CheckForUpdates || IsTabNameCommand(id);
 
         private static bool IsTabNameCommand(uint id) =>
             id == QuillCmd.RenameTab || id == QuillCmd.KeepTabName || id == QuillCmd.AutomaticTabName || id == QuillCmd.SsmsTabName;

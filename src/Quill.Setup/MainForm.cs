@@ -20,6 +20,12 @@ namespace Quill.Setup
         private static readonly Color FooterBack = Color.FromArgb(243, 243, 243);
 
         private readonly bool _uninstallMode;
+        /// <summary>Started by Quill's Update (/update): updates what has Quill once SSMS has closed, by itself.</summary>
+        private readonly bool _updateMode;
+        private bool _updateStarted;
+        /// <summary>Update mode: the SSMS folders seen open while waiting, offered to open again afterwards.</summary>
+        private readonly HashSet<string> _seenRunning = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private Button _reopen;
         private readonly List<Row> _rows = new List<Row>();
         private readonly Timer _timer = new Timer { Interval = 1000 };
         private readonly ToolTip _tips = new ToolTip();
@@ -62,7 +68,7 @@ namespace Quill.Setup
         private bool _advancedOpen;
         // What is offered, kept apart from Control.Visible, which also reads false while Advanced is folded.
         private bool _offerSqlComplete;
-        private bool OfferExtras => !_uninstallMode && _extras.Count > 0;
+        private bool OfferExtras => !_uninstallMode && !_updateMode && _extras.Count > 0;
         private const int CollapsedHeight = 600;
 
         private sealed class Row
@@ -75,9 +81,10 @@ namespace Quill.Setup
             public SsmsTarget Ssms => Target as SsmsTarget;
         }
 
-        public MainForm(bool uninstallMode)
+        public MainForm(bool uninstallMode, bool updateMode = false)
         {
             _uninstallMode = uninstallMode;
+            _updateMode = updateMode && !uninstallMode;
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -143,7 +150,7 @@ namespace Quill.Setup
             };
             var title = new Label
             {
-                Text = _uninstallMode ? "Remove Quill" : "Quill",
+                Text = _uninstallMode ? "Remove Quill" : _updateMode ? "Update Quill" : "Quill",
                 Font = new Font("Segoe UI Semibold", 17F),
                 ForeColor = Color.White,
                 BackColor = Color.Transparent,
@@ -178,7 +185,7 @@ namespace Quill.Setup
 
             var intro = new Label
             {
-                Text = _uninstallMode ? "Remove Quill from:" : "Install Quill into:",
+                Text = _uninstallMode ? "Remove Quill from:" : _updateMode ? "Update Quill in:" : "Install Quill into:",
                 Font = new Font("Segoe UI Semibold", 10F),
                 AutoSize = true,
                 Margin = new Padding(0, 0, 0, 6),
@@ -510,10 +517,14 @@ namespace Quill.Setup
             _uninstall.Click += async (s, e) => await RunAsync(install: false);
             _install = MakeButton("Install", primary: !_uninstallMode);
             _install.Click += async (s, e) => await RunAsync(install: true);
-            // Right to left: Close at the far right, then Uninstall, then Install.
+            _reopen = MakeButton("Open SSMS", primary: true);
+            _reopen.Visible = false;
+            _reopen.Click += (s, e) => ReopenSsms();
+            // Right to left: Close at the far right, then Uninstall, then Install (Open SSMS after an update).
             buttons.Controls.Add(_close);
             buttons.Controls.Add(_uninstall);
             buttons.Controls.Add(_install);
+            buttons.Controls.Add(_reopen);
             AcceptButton = _uninstallMode ? _uninstall : _install;
             CancelButton = _close;
 
@@ -660,7 +671,7 @@ namespace Quill.Setup
             _list.ResumeLayout();
 
             bool anySqlComplete = _rows.Any(r => r.Ssms != null && r.Ssms.SqlComplete != SqlCompleteState.None);
-            _offerSqlComplete = anySqlComplete && !_uninstallMode;
+            _offerSqlComplete = anySqlComplete && !_uninstallMode && !_updateMode;
             _sqlComplete.Visible = _offerSqlComplete;
             _sqlCompleteNote.Visible = _offerSqlComplete;
             UpdateStatuses();
@@ -676,6 +687,7 @@ namespace Quill.Setup
         private bool DefaultChecked(Target t)
         {
             var ssms = t as SsmsTarget;
+            if (_updateMode) return t.Quill != QuillState.NotInstalled;
             if (_uninstallMode) return t.Quill != QuillState.NotInstalled || (ssms != null && ssms.SqlComplete == SqlCompleteState.OffByQuill);
             if (ssms != null) return ssms.SqlComplete != SqlCompleteState.On;
             return t.Quill != QuillState.NotInstalled;
@@ -727,11 +739,16 @@ namespace Quill.Setup
         private void UpdateButtons()
         {
             var open = Checked.Where(r => r.Ssms != null && r.Ssms.IsRunning(_running)).Select(r => "SSMS " + r.Ssms.Major).ToList();
+            if (_updateMode)
+                foreach (var r in Checked.Where(r => r.Ssms != null && r.Ssms.IsRunning(_running))) _seenRunning.Add(r.Ssms.Ide);
             if (open.Count > 0)
             {
-                _warning.Text = $"{Join(open)} {(open.Count == 1 ? "is" : "are")} open. Close {(open.Count == 1 ? "it" : "them")} to continue; "
-                    + "SSMS only loads extensions when it starts, and it locks Quill's files while it runs. "
-                    + "This clears by itself once SSMS has closed.";
+                _warning.Text = _updateMode
+                    ? $"Waiting for {Join(open)} to close. Quill updates as soon as {(open.Count == 1 ? "it has" : "they have")}: "
+                      + "SSMS only loads extensions when it starts, and it locks Quill's files while it runs."
+                    : $"{Join(open)} {(open.Count == 1 ? "is" : "are")} open. Close {(open.Count == 1 ? "it" : "them")} to continue; "
+                      + "SSMS only loads extensions when it starts, and it locks Quill's files while it runs. "
+                      + "This clears by itself once SSMS has closed.";
                 _warning.Visible = true;
             }
             else _warning.Visible = false;
@@ -759,6 +776,32 @@ namespace Quill.Setup
             _sqlComplete.Enabled = !_busy;
             if (_busy) foreach (var x in _extras) x.Check.Enabled = false;
             UpdateAdvanced();
+
+            // Update mode: go as soon as nothing ticked is open (once; afterwards the buttons work as usual).
+            if (_updateMode && !_updateStarted && !_busy && Checked.Any() && open.Count == 0)
+            {
+                _updateStarted = true;
+                BeginInvoke(new Action(async () => await RunAsync(install: true)));
+            }
+        }
+
+        /// <summary>After an update: the SSMS that was open while Setup waited, started as the signed-in user (not elevated, as Setup is).</summary>
+        private void ReopenSsms()
+        {
+            var target = _rows.Select(r => r.Ssms).Where(t => t != null && _seenRunning.Contains(t.Ide) && File.Exists(t.Exe))
+                .OrderByDescending(t => t.Major).FirstOrDefault();
+            if (target == null) return;
+            try
+            {
+                // Explorer starts it in the user's own, unelevated session.
+                Process.Start("explorer.exe", "\"" + target.Exe + "\"")?.Dispose();
+                Log("Opened SSMS " + target.Major + " after the update");
+            }
+            catch (Exception ex)
+            {
+                Log("Could not open SSMS " + target.Major + ": " + ex.Message);
+            }
+            Close();
         }
 
         private IEnumerable<Extra> CheckedExtras =>
@@ -848,6 +891,19 @@ namespace Quill.Setup
 
             Detect(firstTime: false);
             ShowResult(install, done, error, extrasDone, problems);
+            if (_updateMode && install && error == null)
+            {
+                var reopen = _rows.Select(r => r.Ssms).Where(t => t != null && _seenRunning.Contains(t.Ide)).OrderByDescending(t => t.Major).FirstOrDefault();
+                if (reopen != null)
+                {
+                    _reopen.Text = "Open SSMS " + reopen.Major;
+                    _reopen.Visible = true;
+                    _install.Visible = false;
+                    _uninstall.Visible = false;
+                    AcceptButton = _reopen;
+                    _reopen.Focus();
+                }
+            }
         }
 
         /// <summary>The ticked extras, each on its own: one that fails is reported and the others still run.</summary>
@@ -923,10 +979,12 @@ namespace Quill.Setup
             {
                 _result.ForeColor = problems.Count > 0 ? Warn : Good;
                 var lines = new List<string>();
-                lines.Add(done.Count > 0 ? $"Done. Quill is installed in {Join(done)}." : "Done.");
+                lines.Add(done.Count > 0 ? $"Done. Quill {Payload.Version} is {(_updateMode ? "updated" : "installed")} in {Join(done)}." : "Done.");
                 var ssms = done.Where(d => d.StartsWith("SSMS ", StringComparison.Ordinal)).ToList();
                 if (ssms.Count > 0)
-                    lines.Add($"Start {Join(ssms)} and look for Quill in the Tools menu. The first start takes a little longer while SSMS rebuilds its caches.");
+                    lines.Add(_updateMode
+                        ? $"Open {Join(ssms)} to use it. The first start takes a little longer while SSMS rebuilds its caches."
+                        : $"Start {Join(ssms)} and look for Quill in the Tools menu. The first start takes a little longer while SSMS rebuilds its caches.");
                 if (done.Any(d => !d.StartsWith("SSMS ", StringComparison.Ordinal)))
                     lines.Add("Reload any open VS Code or Azure Data Studio windows to start Quill there.");
                 lines.AddRange(extrasDone);
