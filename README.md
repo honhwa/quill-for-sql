@@ -70,9 +70,17 @@ Studio 17 through 22, and in VS Code and Azure Data Studio.
 
 ### Only in SSMS
 
-- **Tabs:** untitled windows are named after their SQL. A searchable tab list shows a preview of each
-  window, Ctrl+Shift+T reopens closed ones, and your windows come back after SSMS restarts.
-- **Query history:** every query you run, searchable, and back in a new window with one click.
+- **Tabs:** untitled windows are named after their SQL. The tab list (Ctrl+K, Ctrl+T) finds any window,
+  open or closed, by its name, server or the SQL inside, with a preview of each. Ctrl+Shift+T reopens the
+  last one you closed, and if SSMS ends with windows open, Quill offers them back at the next start.
+
+  ![Tabs named after their SQL; the tab list searching open and closed windows and reopening one; Ctrl+Shift+T; and getting every window back after SSMS ended](docs/media/quill-tabs.gif)
+
+- **Query history:** every query you run, searchable, and back in a new window with one click
+  (Tools > Quill > Execution History).
+
+  ![The execution history window: searching past queries, showing one's SQL, and opening it in a new query window](docs/media/quill-history.gif)
+
 - **Results:** sum, average, min, max and count of the selected cells, and Copy Results as CSV.
 - **CRUD procedures:** select, insert, update and delete procedures for a table, from templates you can
   edit.

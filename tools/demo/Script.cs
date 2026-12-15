@@ -31,6 +31,30 @@ sealed class Frame
     public IReadOnlyList<TextSpan> Highlights;
     /// <summary>The alias rename hint beside the declaration, or null.</summary>
     public RenameHint Rename;
+
+    // The SSMS demos (SsmsDemos.cs)
+    /// <summary>The query tabs, or null for the single "Query 1" tab.</summary>
+    public List<DemoTab> Tabs;
+    public int ActiveTab;
+    /// <summary>One of Quill's windows over SSMS, rendered from its real code (2x), and where it goes.</summary>
+    public System.Windows.Media.Imaging.BitmapSource Overlay;
+    public System.Windows.Rect OverlayRect;
+    /// <summary>A title bar drawn above the overlay (for a window with normal chrome), or null.</summary>
+    public string OverlayTitle;
+    public System.Windows.Media.Imaging.BitmapSource Toast;
+    public System.Windows.Rect ToastRect;
+    /// <summary>SSMS is not running: the desktop instead of its window.</summary>
+    public bool Ended;
+    public System.Windows.Point? Pointer;
+}
+
+/// <summary>A query tab in the strip: its name and the environment its connection belongs to.</summary>
+sealed class DemoTab
+{
+    public string Name;
+    public string Server, Database, Environment;
+    public string Color;
+    public string Sql = "";
 }
 
 sealed class RenameHint
@@ -50,9 +74,22 @@ sealed class Recorder
     public string Caption = "";
     public int Scene;
 
+    // What the SSMS demos show around the editor; copied into every frame.
+    public List<DemoTab> Tabs;
+    public int ActiveTab;
+    public System.Windows.Media.Imaging.BitmapSource Overlay;
+    public System.Windows.Rect OverlayRect;
+    public string OverlayTitle;
+    public System.Windows.Media.Imaging.BitmapSource Toast;
+    public System.Windows.Rect ToastRect;
+    public bool Ended;
+    public System.Windows.Point? Pointer;
+
     public Frame Add(double seconds, Popup popup = null, string key = null, ExpansionKind hint = ExpansionKind.None)
     {
-        var f = new Frame { Text = Text, Caret = Caret, Popup = popup, Hint = hint, Caption = Caption, Key = key, Seconds = seconds, Scene = Scene };
+        var f = new Frame { Text = Text, Caret = Caret, Popup = popup, Hint = hint, Caption = Caption, Key = key, Seconds = seconds, Scene = Scene,
+            Tabs = Tabs?.ToList(), ActiveTab = ActiveTab, Overlay = Overlay, OverlayRect = OverlayRect, OverlayTitle = OverlayTitle,
+            Toast = Toast, ToastRect = ToastRect, Ended = Ended, Pointer = Pointer };
         Frames.Add(f);
         return f;
     }
@@ -188,9 +225,18 @@ static class Script
 "from Sales.Customers c join Sales.Orders o on o.CustomerId=c.CustomerId\n" +
 "  where o.OrderDate >= '2026-01-01' and c.IsActive = 1 group by c.Name order by Spent desc";
 
-    public static List<Frame> Build(string demo) => demo == "rename" ? RenameDemo.Build() : Main();
+    public static List<Frame> Build(string demo)
+    {
+        switch (demo)
+        {
+            case "rename": return RenameDemo.Build();
+            case "tabs": return SsmsDemos.Tabs();
+            case "history": return SsmsDemos.History();
+            default: return Readme();
+        }
+    }
 
-    static List<Frame> Main()
+    static List<Frame> Readme()
     {
         var r = new Recorder();
 

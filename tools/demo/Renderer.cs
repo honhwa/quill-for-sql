@@ -68,7 +68,7 @@ static class Renderer
         return 0;
     }
 
-    static string RepoRoot()
+    internal static string RepoRoot()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
             if (File.Exists(Path.Combine(d.FullName, "Quill.slnx"))) return d.FullName;
@@ -102,8 +102,19 @@ static class Renderer
         using (var dc = v.RenderOpen())
         {
             dc.DrawRectangle(EditorBg, null, new Rect(0, 0, W, H));
-            DrawStrip(dc);
-            DrawEditor(dc, f);
+            if (f.Ended)
+            {
+                DrawDesktop(dc);
+            }
+            else
+            {
+                if (f.Tabs != null) DrawTabs(dc, f); else DrawStrip(dc);
+                if (f.Tabs != null && f.ActiveTab < 0) DrawEmptyWell(dc);
+                else DrawEditor(dc, f);
+                if (f.Toast != null) DrawWindow(dc, f.Toast, f.ToastRect, null);
+                if (f.Overlay != null) DrawWindow(dc, f.Overlay, f.OverlayRect, f.OverlayTitle);
+            }
+            if (f.Pointer != null) DrawPointer(dc, f.Pointer.Value);
             DrawBar(dc, f, all);
         }
         var bmp = new RenderTargetBitmap((int)(W * Scale), (int)(H * Scale), 96 * Scale, 96 * Scale, PixelFormats.Pbgra32);
@@ -126,6 +137,94 @@ static class Renderer
         var where = Text("localhost  ·  Shop  ·  Development", Ui, 12, Dim);
         dc.DrawEllipse(EnvGreen, null, new Point(W - where.Width - 26, TabH / 2 + 1), 4, 4);
         dc.DrawText(where, new Point(W - where.Width - 14, TabH / 2 - where.Height / 2 + 1));
+    }
+
+    /// <summary>The query tabs, each with its environment's color as Quill for SSMS paints it (a tint and a stripe).</summary>
+    static void DrawTabs(DrawingContext dc, Frame f)
+    {
+        dc.DrawRectangle(StripBg, null, new Rect(0, 0, W, TabH));
+        double x = 10;
+        for (int i = 0; i < f.Tabs.Count; i++)
+        {
+            var t = f.Tabs[i];
+            bool active = i == f.ActiveTab;
+            var title = Text(t.Name, active ? UiSemi : Ui, 12.5, active ? White : Dim);
+            double tw = title.Width + 44;
+            var tab = new Rect(x, 7, tw, TabH - 7);
+            dc.DrawRectangle(active ? EditorBg : B("#2D2D30"), null, tab);
+            var color = string.IsNullOrEmpty(t.Color) ? null : Quill.Ssms.Features.Chrome.ChromeGuard.ParseColor(t.Color);
+            if (color != null)
+            {
+                var c = color.Value;
+                dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x55, c.R, c.G, c.B)), null, tab);
+                dc.DrawRectangle(new SolidColorBrush(c), null, new Rect(tab.X, tab.Y, tab.Width, 3));
+            }
+            dc.DrawText(title, new Point(tab.X + 12, tab.Y + 7));
+            if (active) dc.DrawText(Text("×", Ui, 13, Dim), new Point(tab.Right - 19, tab.Y + 5));
+            x = tab.Right + 2;
+        }
+        if (f.ActiveTab < 0 || f.ActiveTab >= f.Tabs.Count) return;
+        var a = f.Tabs[f.ActiveTab];
+        if (string.IsNullOrEmpty(a.Server)) return;
+        var where = Text(a.Server + "  ·  " + a.Database + (string.IsNullOrEmpty(a.Environment) ? "" : "  ·  " + a.Environment), Ui, 12, Dim);
+        if (x + where.Width + 40 > W) return;
+        var dot = string.IsNullOrEmpty(a.Color) ? null : Quill.Ssms.Features.Chrome.ChromeGuard.ParseColor(a.Color);
+        if (dot != null) dc.DrawEllipse(new SolidColorBrush(dot.Value), null, new Point(W - where.Width - 26, TabH / 2 + 1), 4, 4);
+        dc.DrawText(where, new Point(W - where.Width - 14, TabH / 2 - where.Height / 2 + 1));
+    }
+
+    /// <summary>SSMS with no query window open.</summary>
+    static void DrawEmptyWell(DrawingContext dc)
+    {
+        dc.DrawRectangle(B("#252526"), null, new Rect(0, TabH, W, H - TabH - BarH));
+    }
+
+    /// <summary>SSMS is not running: a plain desktop.</summary>
+    static void DrawDesktop(DrawingContext dc)
+    {
+        var g = new LinearGradientBrush(Color.FromRgb(0x0E, 0x22, 0x38), Color.FromRgb(0x1B, 0x3B, 0x5A), 45);
+        dc.DrawRectangle(g, null, new Rect(0, 0, W, H - BarH));
+        var t = Text("SSMS is not running", Ui, 15, B("#8FA6BF"));
+        dc.DrawText(t, new Point(W / 2 - t.Width / 2, (H - BarH) / 2 - t.Height / 2));
+    }
+
+    /// <summary>One of Quill's windows, rendered from its own code, with a shadow and (for normal chrome) a title bar.</summary>
+    static void DrawWindow(DrawingContext dc, BitmapSource image, Rect r, string title)
+    {
+        var outer = title == null ? r : new Rect(r.X, r.Y - 30, r.Width, r.Height + 30);
+        for (int i = 1; i <= 6; i++)
+            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)(26 - i * 3), 0, 0, 0)), null, new Rect(outer.X - i + 2, outer.Y - i + 5, outer.Width + 2 * i, outer.Height + 2 * i));
+        if (title != null)
+        {
+            var bar = new Rect(outer.X, outer.Y, outer.Width, 30);
+            dc.DrawRectangle(B("#F3F3F3"), null, bar);
+            var t = Text(title, Ui, 12, B("#1A1A1A"));
+            dc.DrawText(t, new Point(bar.X + 12, bar.Y + 15 - t.Height / 2));
+            var close = Text("✕", Ui, 11, B("#1A1A1A"));
+            dc.DrawText(close, new Point(bar.Right - 26, bar.Y + 15 - close.Height / 2));
+            var min = new Rect(bar.Right - 120, bar.Y + 15, 10, 1);
+            dc.DrawRectangle(B("#1A1A1A"), null, min);
+            dc.DrawRectangle(null, new Pen(B("#1A1A1A"), 1), new Rect(bar.Right - 74, bar.Y + 10, 10, 10));
+            dc.DrawRectangle(null, new Pen(B("#A0A0A0"), 1), outer);
+        }
+        dc.DrawImage(image, r);
+    }
+
+    /// <summary>The mouse pointer (an arrow), its tip at <paramref name="p"/>.</summary>
+    static void DrawPointer(DrawingContext dc, Point p)
+    {
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            c.BeginFigure(p, true, true);
+            c.PolyLineTo(new[]
+            {
+                new Point(p.X, p.Y + 17), new Point(p.X + 4.2, p.Y + 13.2), new Point(p.X + 7, p.Y + 19.5), new Point(p.X + 9.6, p.Y + 18.4),
+                new Point(p.X + 6.9, p.Y + 12.2), new Point(p.X + 12.2, p.Y + 12.2),
+            }, true, true);
+        }
+        g.Freeze();
+        dc.DrawGeometry(Brushes.White, new Pen(Brushes.Black, 1.1), g);
     }
 
     static void DrawEditor(DrawingContext dc, Frame f)
@@ -172,9 +271,9 @@ static class Renderer
             offset += s.Length + 1;
         }
 
-        // caret
+        // caret (not while one of Quill's windows has the focus)
         double cx = TextLeft + cc * CharW, cy = top + cl * LineH;
-        dc.DrawRectangle(Plain, null, new Rect(cx - 0.5, cy + 1, 1.6, LineH - 2));
+        if (f.Overlay == null) dc.DrawRectangle(Plain, null, new Rect(cx - 0.5, cy + 1, 1.6, LineH - 2));
 
         if (f.Hint != ExpansionKind.None) DrawHint(dc, f, cx, cy);
         if (f.Rename != null) DrawRenameHint(dc, f, top);

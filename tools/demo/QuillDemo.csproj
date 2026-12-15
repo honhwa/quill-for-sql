@@ -1,11 +1,36 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Renders the README demo from Quill.Core against a made-up database. Run tools/demo/make-demo.sh. -->
+  <!-- Renders the README demos from Quill's own code against a made-up database. Run tools/demo/make-demo.sh. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <SsmsSource>..\..\src\Quill.Ssms\</SsmsSource>
+    <PatchedTabList>$(BaseIntermediateOutputPath)TabListWindow.demo.cs</PatchedTabList>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Quill.Core\Quill.Core.csproj" />
   </ItemGroup>
+  <!-- Quill for SSMS's own tab list, notification and execution history windows, compiled here against
+       stand-ins for the SSMS-only types (SsmsStubs.cs), so the demos show the real UI with made-up data. -->
+  <ItemGroup>
+    <Compile Include="$(PatchedTabList)" Link="Ssms\TabListWindow.cs" />
+    <Compile Include="$(SsmsSource)Features\Tabs\TabTheme.cs" Link="Ssms\TabTheme.cs" />
+    <Compile Include="$(SsmsSource)Features\Tabs\EscapeHook.cs" Link="Ssms\EscapeHook.cs" />
+    <Compile Include="$(SsmsSource)Features\History\HistoryWindow.cs" Link="Ssms\HistoryWindow.cs" />
+    <Compile Include="$(SsmsSource)Features\Execution\NotificationToast.cs" Link="Ssms\NotificationToast.cs" />
+    <Compile Include="$(SsmsSource)Features\Execution\NativeMethods.cs" Link="Ssms\NativeMethods.cs" />
+    <Compile Include="$(SsmsSource)Features\Chrome\ChromeGuard.cs" Link="Ssms\ChromeGuard.cs" />
+  </ItemGroup>
+  <!-- The only changes: the tab list starts from its default size and divider instead of reading the user's saved
+       layout (%LocalAppData%\Quill\tab-list.txt), and never saves one, so the demo never touches the user's files
+       and looks the same on every machine. -->
+  <Target Name="PatchTabList" BeforeTargets="CoreCompile" Inputs="$(SsmsSource)Features\Tabs\TabListWindow.cs" Outputs="$(PatchedTabList)">
+    <PropertyGroup>
+      <TabListText>$([System.IO.File]::ReadAllText('$(SsmsSource)Features\Tabs\TabListWindow.cs'))</TabListText>
+      <TabListText>$(TabListText.Replace('var layout = Layout.Read();', 'var layout = new Layout();'))</TabListText>
+      <TabListText>$(TabListText.Replace('Closing += (s, e) => SaveLayout();', '// demo: never saves a layout'))</TabListText>
+    </PropertyGroup>
+    <Error Condition="!$(TabListText.Contains('var layout = new Layout();')) Or !$(TabListText.Contains('// demo: never saves a layout'))" Text="TabListWindow.cs changed: update the demo's patch" />
+    <WriteLinesToFile File="$(PatchedTabList)" Lines="$(TabListText)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
 </Project>
