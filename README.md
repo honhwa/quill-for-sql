@@ -74,7 +74,7 @@ Studio 17 through 22, and in VS Code and Azure Data Studio.
   open or closed, by its name, server or the SQL inside, with a preview of each. Ctrl+Shift+T reopens the
   last one you closed, and if SSMS ends with windows open, Quill offers them back at the next start.
 
-  ![Tabs named after their SQL; the tab list searching open and closed windows and reopening one; Ctrl+Shift+T; and getting every window back after SSMS ended](docs/media/quill-tabs.gif)
+  ![Tabs named after their SQL; the tab list previewing each window's SQL under the pointer, searching open and closed windows and reopening one; Ctrl+Shift+T; and getting every window back after SSMS ended](docs/media/quill-tabs.gif)
 
 - **Query history:** every query you run, searchable, and back in a new window with one click
   (Tools > Quill > Execution History).

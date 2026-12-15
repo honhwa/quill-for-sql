@@ -31,6 +31,7 @@ static class Ui
     public static T New<T>(params object[] args) => (T)Activator.CreateInstance(typeof(T), Any, null, args, null);
     public static T Get<T>(object o, string field) => (T)o.GetType().GetField(field, Any).GetValue(o);
     public static object Call(object o, string method, params object[] args) => o.GetType().GetMethod(method, Any).Invoke(o, args);
+    public static void Set(object o, string field, object value) => o.GetType().GetField(field, Any).SetValue(o, value);
 
     /// <summary>Runs the dispatcher for a while: timers, layout and continuations posted to it.</summary>
     public static void Pump(int ms)
@@ -251,10 +252,39 @@ static class SsmsDemos
         Ui.Pump(250); // the closed windows' SQL loads on a worker thread
         r.Overlay = Ui.Render(host, ListRect.Width, ListRect.Height);
         r.OverlayRect = ListRect;
-        r.Add(1.6);
+        r.Pointer = new Point(700, 330);
+        r.Add(1.4);
 
+        // The pointer over a row: what the row's MouseEnter does (the hover color, and that window's SQL in the preview)
+        r.Caption = "Point at a window to see its SQL";
+        var listRows = Ui.Get<IList>(list, "_rows");
+        void Hover(int index, double seconds, double hold)
+        {
+            var hovered = listRows[index];
+            var element = (FrameworkElement)hovered.GetType().GetField("Element").GetValue(hovered);
+            var at = element.TransformToAncestor(host).Transform(new Point(150, element.ActualHeight / 2));
+            r.MoveTo(new Point(ListRect.X + at.X, ListRect.Y + at.Y), seconds);
+            Ui.Set(list, "_hover", hovered);
+            Ui.Call(list, "Paint");
+            Ui.Call(list, "ShowPreview");
+            r.Overlay = Ui.Render(host, ListRect.Width, ListRect.Height);
+            r.Add(hold);
+        }
+        Hover(2, 0.6, 1.0);
+        Hover(3, 0.3, 1.0);
+        Hover(4, 0.35, 1.1);
+        Hover(5, 0.3, 1.0);
+
+        // Up to the search box: leaving the rows (their panel's MouseLeave) shows the selected window again
         r.Caption = "Type to search tab names, servers and the SQL inside";
         var filter = Ui.Get<TextBox>(list, "_filter");
+        var box = Ui.CenterIn(filter, host);
+        r.MoveTo(new Point(ListRect.X + box.X + 160, ListRect.Y + box.Y + 2), 0.6);
+        Ui.Set(list, "_hover", null);
+        Ui.Call(list, "Paint");
+        Ui.Call(list, "ShowPreview");
+        r.Overlay = Ui.Render(host, ListRect.Width, ListRect.Height);
+        r.Add(0.3);
         foreach (char c in "shipped")
         {
             filter.Text += c;
@@ -274,6 +304,7 @@ static class SsmsDemos
         var chosen = (TabRecord)row.GetType().GetField("Closed").GetValue(row) ?? throw new Exception("the selected row is not a closed window");
         r.Add(0.2, key: "Enter");
         r.Overlay = null;
+        r.Pointer = null;
         var reopened = new TabState { Record = chosen.Clone(), Sql = store.ReadText(chosen.Id) };
         reopened.Record.ClosedUtc = null;
         reopened.AutoName = TabNamer.Suggest(reopened.Sql);
