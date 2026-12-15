@@ -1,9 +1,9 @@
 # Quill architecture
 
-Quill replaces the parts of dbForge SQL Complete that matter here: the T-SQL formatter (with the
-same profile options), statement-aware formatting for ViEmu/VSCodeVim `=`, completion, snippets,
-parameter info, execution warnings, environment tab colors, history, notifications and the rest of
-the features listed in `docs/ROADMAP.md`.
+Quill is a T-SQL formatter and IntelliSense for SSMS, VS Code and Azure Data Studio: the formatter
+(driven by a profile), statement-aware formatting for vim's `=`, completion, snippets, parameter info,
+execution warnings, environment tab colors, history, notifications and the rest of the features listed
+in `docs/ROADMAP.md`.
 
 ## Layout
 
