@@ -7,10 +7,11 @@
 Quill formats T-SQL, completes it as you type, and expands snippets. It runs in SQL Server Management
 Studio 17 through 22, and in VS Code and Azure Data Studio.
 
-![Snippets, table completion with an alias, Tab on * to the column list, Tab after ALTER PROCEDURE to the definition, and Format Document](docs/media/quill-demo.gif)
+https://github.com/user-attachments/assets/9d153578-6b8b-47f9-ac6b-ac1afed07c07
 
-<sub>Drawn from Quill's real output with a made-up database, not a screen recording
-([how](tools/demo), [MP4](docs/media/quill-demo.mp4)).</sub>
+<sub>Snippets, table completion with an alias, Tab on * for the column list, Tab after ALTER PROCEDURE for
+the definition, and Format Document. Drawn from Quill's real output with a made-up database, not a screen
+recording ([how](tools/demo)).</sub>
 
 ## Features
 
@@ -46,7 +47,7 @@ Studio 17 through 22, and in VS Code and Azure Data Studio.
 - Every use of the alias, column or variable under the cursor is highlighted. To rename an alias, type
   over it where it's declared and press Tab.
 
-![Renaming table aliases: type a new name over the alias where it's declared, press Tab, and every reference follows](docs/media/quill-alias-rename.gif)
+https://github.com/user-attachments/assets/099e20b3-3df1-4b3e-873e-729b88b8cb66
 
 ### Snippets
 

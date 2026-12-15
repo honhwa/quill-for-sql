@@ -60,7 +60,7 @@ static class Renderer
             Save(Draw(frames[i], frames), Path.Combine(outDir, name));
             list.Append("file '").Append(name).Append("'\nduration ").Append(frames[i].Seconds.ToString("0.###", CultureInfo.InvariantCulture)).Append('\n');
         }
-        // ffmpeg ignores the last entry's duration, and a GIF repeats the one before it: end on a short copy.
+        // ffmpeg's concat ignores the last entry's duration: end on a short copy of the last frame.
         string lastName = $"f{frames.Count - 1:0000}.png";
         list.Append("file '").Append(lastName).Append("'\nduration 0.04\nfile '").Append(lastName).Append("'\n");
         File.WriteAllText(Path.Combine(outDir, "frames.txt"), list.ToString());
