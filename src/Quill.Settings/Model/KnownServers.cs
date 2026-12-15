@@ -23,16 +23,22 @@ namespace Quill.Settings.Model
     }
 
     /// <summary>
-    /// Servers and databases to offer in the rule tables: what the host is connected to now (a file it passes
-    /// with --connections), the servers in SSMS's Connect dialog history, and the ones the rules already name.
+    /// Servers and databases to offer in the rule tables: the servers registered in SSMS and what the host is
+    /// connected to now (both in a file it passes with --connections), the servers in SSMS's Connect dialog
+    /// history, and the ones the rules already name.
     /// </summary>
     internal static class KnownServers
     {
+        public const string Registered = "registered in SSMS";
         public const string Connected = "connected";
         public const string History = "SSMS history";
         public const string Rules = "in your rules";
 
         private static List<(string Server, string Database)> _connected = new List<(string, string)>();
+        private static List<(string Name, string Server)> _registered = new List<(string, string)>();
+
+        /// <summary>A line of the --connections file naming a registered server: "#registered TAB name TAB server".</summary>
+        public const string RegisteredLine = "#registered";
         private static List<(string Server, string Database)> _history;
 
         /// <summary>Where SSMS keeps its per-version settings folders; tests point it elsewhere.</summary>
@@ -43,11 +49,13 @@ namespace Quill.Settings.Model
         internal static void Reset()
         {
             _connected = new List<(string, string)>();
+            _registered = new List<(string, string)>();
             _history = null;
         }
 
         /// <summary>
-        /// Reads the host's list of open connections (lines "server TAB database"), replacing the last one.
+        /// Reads the host's list of open connections (lines "server TAB database") and registered servers (lines
+        /// "#registered TAB name TAB server"), replacing the last ones.
         /// The file is removed after reading when it is in the temp folder, as the host's SQL sample is.
         /// </summary>
         public static void ReadConnections(string path)
@@ -56,14 +64,21 @@ namespace Quill.Settings.Model
             try
             {
                 var found = new List<(string, string)>();
+                var registered = new List<(string, string)>();
                 foreach (var line in File.ReadAllLines(path))
                 {
                     var parts = line.Split('\t');
+                    if (parts[0] == RegisteredLine)
+                    {
+                        if (parts.Length > 2 && parts[1].Trim().Length > 0) registered.Add((parts[1].Trim(), parts[2].Trim()));
+                        continue;
+                    }
                     string server = parts[0].Trim();
                     if (server.Length == 0) continue;
                     found.Add((server, parts.Length > 1 ? parts[1].Trim() : ""));
                 }
                 _connected = found;
+                _registered = registered;
                 string temp = Path.GetFullPath(Path.GetTempPath());
                 if (Path.GetFullPath(path).StartsWith(temp, StringComparison.OrdinalIgnoreCase)) File.Delete(path);
             }
@@ -73,10 +88,15 @@ namespace Quill.Settings.Model
             }
         }
 
-        /// <summary>Servers to offer, connected first; <paramref name="editing"/> (the row being typed in) is left out of the rules.</summary>
+        /// <summary>
+        /// Servers to offer: registered ones first (by their registered name in a Servers row, which connects with
+        /// it; by server name in a rule, which matches connections), then connected ones; <paramref name="editing"/>
+        /// (the row being typed in) is left out of the rules.
+        /// </summary>
         public static IReadOnlyList<Suggestion> Servers(QuillSettings settings, object editing)
         {
             var list = new List<Suggestion>();
+            Add(list, _registered.Select(r => editing is ServerEntry ? r.Name : r.Server), Registered);
             Add(list, _connected.Select(c => c.Server), Connected);
             Add(list, LoadHistory().Select(h => h.Server), History);
             Add(list, RulePairs(settings, editing).Select(r => r.Server), Rules);
@@ -87,6 +107,8 @@ namespace Quill.Settings.Model
         public static IReadOnlyList<Suggestion> Databases(QuillSettings settings, object editing, string server)
         {
             bool any = string.IsNullOrWhiteSpace(server) || server.IndexOf('*') >= 0 || server.IndexOf('?') >= 0;
+            // A registered server's name stands for the server it connects to.
+            if (!any) server = _registered.FirstOrDefault(r => string.Equals(r.Name, server.Trim(), StringComparison.OrdinalIgnoreCase)).Server ?? server;
             string key = any ? null : ServerKey(server);
             bool Fits(string s) => any || ServerKey(s) == key;
             var list = new List<Suggestion>();
@@ -112,7 +134,7 @@ namespace Quill.Settings.Model
             if (settings == null) yield break;
             foreach (var r in settings.EnvironmentRules ?? new List<EnvironmentRule>())
                 if (r != null && !ReferenceEquals(r, editing)) yield return (r.Server, r.Database);
-            foreach (var r in settings.ObjectExplorer?.OpenQueryRules ?? new List<OpenQueryRule>())
+            foreach (var r in settings.Servers ?? new List<ServerEntry>())
                 if (r != null && !ReferenceEquals(r, editing)) yield return (r.Server, r.Database);
         }
 

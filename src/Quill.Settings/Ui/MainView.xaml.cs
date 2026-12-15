@@ -558,7 +558,7 @@ namespace Quill.Settings.Ui
             {
                 var dirty = _settings.DirtyOptions();
                 string text = _settings.BuildSaveText(ReadShared(_store.SettingsPath));
-                var check = JsonBinder.Read<QuillSettings>(text);
+                var check = QuillSettings.FromJson(text);
                 var wrong = dirty.FirstOrDefault(d => !d.SameValue(d.GetValue(check), d.GetValue(_settings.Root)));
                 if (wrong != null) throw new InvalidOperationException("the file would not hold the new value of " + wrong.Path);
                 ProfileFiles.WriteText(_store.SettingsPath, text);
@@ -1269,6 +1269,15 @@ namespace Quill.Settings.Ui
 
         string ITablePolicy.Placeholder(OptionDef table, ColumnDef column)
         {
+            if (column.Property.DeclaringType == typeof(ServerEntry))
+            {
+                switch (column.Property.Name)
+                {
+                    case nameof(ServerEntry.Server): return "registered name or server";
+                    case nameof(ServerEntry.Database): return "default database";
+                    default: return null;
+                }
+            }
             // An environment rule's blank server or database matches any (EnvironmentMatch.IsWildcard).
             if (column.Property.DeclaringType != typeof(EnvironmentRule)) return null;
             switch (column.Property.Name)
@@ -1281,8 +1290,8 @@ namespace Quill.Settings.Ui
 
         Func<IReadOnlyList<Suggestion>> ITablePolicy.Autocomplete(OptionDef table, object row, ColumnDef column)
         {
-            // Any table's Server and Database columns (environment rules, open-query rules): connected servers,
-            // SSMS's Connect history, and what other rules name. Databases follow the row's server.
+            // Any table's Server and Database columns (environment rules, My Servers): registered and connected
+            // servers, SSMS's Connect history, and what other rows name. Databases follow the row's server.
             if (column.Property.PropertyType != typeof(string)) return null;
             switch (column.Property.Name)
             {

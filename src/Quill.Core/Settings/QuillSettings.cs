@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using Quill.Core.Json;
 
 namespace Quill.Core.Settings
 {
@@ -23,8 +26,75 @@ namespace Quill.Core.Settings
         public CsvExportSettings CsvExport { get; set; } = new CsvExportSettings();
         public CrudSettings Crud { get; set; } = new CrudSettings();
         public ObjectExplorerSettings ObjectExplorer { get; set; } = new ObjectExplorerSettings();
+        /// <summary>Servers you use often: the My Servers menu, connecting at startup, a query window on connect.</summary>
+        public List<ServerEntry> Servers { get; set; } = new List<ServerEntry>();
         public VimSettings Vim { get; set; } = new VimSettings();
         public UpdateSettings Updates { get; set; } = new UpdateSettings();
+
+        /// <summary>
+        /// settings.json read into settings, carrying older settings over. A file without "servers" gets one row
+        /// per open-query rule (objectExplorer.openQueryRules, with the two switches that went with them), so the
+        /// rules keep working; once "servers" is saved, the old rules are left alone, even when the list is empty.
+        /// </summary>
+        public static QuillSettings FromJson(string json)
+        {
+            var node = JsonNode.Parse(json);
+            var settings = (QuillSettings)JsonBinder.Bind(node, typeof(QuillSettings), new QuillSettings());
+            if (!(node is JsonObject obj) || obj["Servers"] == null) settings.Servers = ServerEntry.FromOpenQueryRules(settings.ObjectExplorer);
+            return settings;
+        }
+    }
+
+    /// <summary>A row of <see cref="QuillSettings.Servers"/>.</summary>
+    public sealed class ServerEntry
+    {
+        /// <summary>
+        /// A server registered in SSMS (its name in View > Registered Servers), which connects with the sign-in
+        /// saved there; or a server name as Object Explorer shows it, which connects with Windows sign-in. * and ?
+        /// wildcards match several servers for <see cref="OpenQuery"/> and <see cref="SelectDatabase"/>.
+        /// </summary>
+        public string Server { get; set; } = "";
+        /// <summary>The database the query window opens on and the tree selects; blank: the login's default.</summary>
+        public string Database { get; set; } = "";
+        /// <summary>Listed in the My Servers menu (toolbar and Tools > Quill).</summary>
+        public bool Menu { get; set; } = true;
+        /// <summary>Connect Object Explorer to it when SSMS starts.</summary>
+        public bool ConnectAtStartup { get; set; }
+        /// <summary>When Object Explorer connects to it, open a query window on <see cref="Database"/>.</summary>
+        public bool OpenQuery { get; set; } = true;
+        /// <summary>When Object Explorer connects to it, expand its Databases folder and select <see cref="Database"/>.</summary>
+        public bool SelectDatabase { get; set; } = true;
+
+        /// <summary>The server is a pattern (* or ?): it can match connections but not be connected to.</summary>
+        public bool IsPattern => (Server ?? "").IndexOfAny(new[] { '*', '?' }) >= 0;
+
+        internal static List<ServerEntry> FromOpenQueryRules(ObjectExplorerSettings oe)
+        {
+            var rows = new List<ServerEntry>();
+            foreach (var rule in oe?.OpenQueryRules ?? Enumerable.Empty<OpenQueryRule>())
+            {
+                if (rule == null || string.IsNullOrWhiteSpace(rule.Server)) continue;
+                var row = new ServerEntry
+                {
+                    Server = rule.Server.Trim(),
+                    Database = (rule.Database ?? "").Trim(),
+                    OpenQuery = rule.Enabled && oe.OpenQueryOnConnect,
+                    SelectDatabase = oe.OpenQuerySelectsDatabase,
+                };
+                row.Menu = !row.IsPattern;
+                rows.Add(row);
+            }
+            return rows;
+        }
+    }
+
+    /// <summary>
+    /// Read from settings.json but left out of Quill Settings: an older setting kept only so it can be carried
+    /// over (see <see cref="QuillSettings.FromJson"/>).
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Property)]
+    public sealed class HiddenSettingAttribute : Attribute
+    {
     }
 
     public enum SyntaxErrorBehavior
@@ -302,20 +372,11 @@ namespace Quill.Core.Settings
         /// </summary>
         public bool DarkTree { get; set; } = true;
 
-        /// <summary>
-        /// When Object Explorer connects to a server, open a new query window on the database that a rule in
-        /// <see cref="OpenQueryRules"/> names for that server (one window per matching rule).
-        /// </summary>
-        public bool OpenQueryOnConnect { get; set; } = true;
-
-        /// <summary>
-        /// With <see cref="OpenQueryOnConnect"/>: also expand the server's Databases folder in Object Explorer and
-        /// select the database the window opened on.
-        /// </summary>
-        public bool OpenQuerySelectsDatabase { get; set; } = true;
-
-        /// <summary>Server and database pairs for <see cref="OpenQueryOnConnect"/>.</summary>
-        public List<OpenQueryRule> OpenQueryRules { get; set; } = new List<OpenQueryRule>();
+        // Before the Servers list: a query window on the database a rule named when Object Explorer connected,
+        // with switches for all rules. Carried over into QuillSettings.Servers (FromJson).
+        [HiddenSetting] public bool OpenQueryOnConnect { get; set; } = true;
+        [HiddenSetting] public bool OpenQuerySelectsDatabase { get; set; } = true;
+        [HiddenSetting] public List<OpenQueryRule> OpenQueryRules { get; set; } = new List<OpenQueryRule>();
     }
 
     public sealed class OpenQueryRule

@@ -420,7 +420,7 @@ namespace Quill.Settings.Model
         internal static IEnumerable<PropertyInfo> Properties(Type t) =>
             t.GetProperties(BindingFlags.Public | BindingFlags.Instance)
              .Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0
-                         && p.GetCustomAttribute<JsonIgnoreAttribute>() == null)
+                         && p.GetCustomAttribute<JsonIgnoreAttribute>() == null && p.GetCustomAttribute<HiddenSettingAttribute>() == null)
              .OrderBy(p => InheritanceDepth(p.DeclaringType))
              .ThenBy(p => p.MetadataToken);
 

@@ -228,7 +228,7 @@ namespace Quill.Settings.Model
         public QuillSettings Saved => (QuillSettings)SavedRoot;
 
         protected override object Read(string fileText) =>
-            fileText == null ? new QuillSettings() : JsonBinder.Read<QuillSettings>(fileText);
+            fileText == null ? new QuillSettings() : QuillSettings.FromJson(fileText);
 
         protected override void AfterExternalWrite(string newFileText) =>
             Settings.Formatting.ActiveProfile = Saved.Formatting.ActiveProfile;

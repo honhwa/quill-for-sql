@@ -100,7 +100,8 @@ namespace Quill.Ssms.Features
 
         /// <summary>
         /// What SSMS is connected to now, for the rule tables' Server and Database cells: query windows (server and
-        /// database) and Object Explorer's servers, one "server TAB database" per line in a temp file that
+        /// database), Object Explorer's servers and the servers registered in SSMS (lines "#registered TAB name TAB
+        /// server"), otherwise one "server TAB database" per line in a temp file that
         /// QuillSettings.exe deletes once read. Null when there is nothing (or it could not be read).
         /// </summary>
         private static string WriteConnections()
@@ -109,14 +110,21 @@ namespace Quill.Ssms.Features
             {
                 var lines = new List<string>();
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                string Clean(string value) => (value ?? "").Replace("\t", " ").Replace("\r", "").Replace("\n", "").Trim();
                 void Add(string server, string database)
                 {
-                    server = (server ?? "").Replace("\t", " ").Replace("\r", "").Replace("\n", "").Trim();
-                    database = (database ?? "").Replace("\t", " ").Replace("\r", "").Replace("\n", "").Trim();
+                    server = Clean(server);
+                    database = Clean(database);
                     if (server.Length > 0 && seen.Add(server + "\t" + database)) lines.Add(server + "\t" + database);
                 }
                 foreach (var c in Chrome.ChromeFeature.OpenConnections()) Add(c.Server, c.Database);
                 foreach (var s in ObjectExplorer.OpenQueryOnConnect.ConnectedServers()) Add(s, "");
+                // Registered servers: "#registered TAB name TAB server" (KnownServers.RegisteredLine).
+                foreach (var r in ObjectExplorer.RegisteredServers.All())
+                {
+                    string name = Clean(r.Name), server = Clean(r.ServerName);
+                    if (name.Length > 0 && seen.Add("#registered\t" + name)) lines.Add("#registered\t" + name + "\t" + server);
+                }
                 if (lines.Count == 0) return null;
                 string folder = Path.Combine(Path.GetTempPath(), "Quill");
                 Directory.CreateDirectory(folder);

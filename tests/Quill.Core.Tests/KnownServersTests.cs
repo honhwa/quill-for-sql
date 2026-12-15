@@ -79,11 +79,26 @@ namespace Quill.Core.Tests
             settings.EnvironmentRules.Add(new EnvironmentRule { Server = "qa-box" });
             settings.EnvironmentRules.Add(new EnvironmentRule { Server = "prod-*" });
             settings.EnvironmentRules.Add(typing);
-            settings.ObjectExplorer.OpenQueryRules.Add(new OpenQueryRule { Server = "greenhouse-sql", Database = "Seedlings" });
+            settings.Servers.Add(new ServerEntry { Server = "greenhouse-sql", Database = "Seedlings" });
 
             var servers = KnownServers.Servers(settings, typing);
             Assert.Equal(new[] { "nursery-prod", "localhost", "greenhouse-sql", "older-box", "qa-box" }, servers.Select(s => s.Value));
             Assert.Equal(new[] { KnownServers.Connected, KnownServers.Connected, KnownServers.History, KnownServers.History, KnownServers.Rules }, servers.Select(s => s.Source));
+        }
+
+        [Fact]
+        public void RegisteredServersComeFirstByNameInMyServers()
+        {
+            KnownServers.ReadConnections(WriteConnections("#registered\tGarden (prod)\tgarden-sql\ngarden-sql\tPlants\n"));
+            var settings = new QuillSettings();
+
+            var servers = KnownServers.Servers(settings, new ServerEntry());
+            Assert.Equal(new[] { "Garden (prod)", "garden-sql" }, servers.Select(s => s.Value));
+            Assert.Equal(KnownServers.Registered, servers[0].Source);
+            // An environment rule matches connections, so it gets the server name.
+            Assert.Equal(new[] { "garden-sql" }, KnownServers.Servers(settings, new EnvironmentRule()).Select(s => s.Value));
+            // A registered name's databases are its server's.
+            Assert.Equal(new[] { "Plants" }, KnownServers.Databases(settings, null, "Garden (prod)").Select(s => s.Value));
         }
 
         [Fact]

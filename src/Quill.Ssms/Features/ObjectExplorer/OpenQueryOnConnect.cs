@@ -7,15 +7,16 @@ using System.Reflection;
 using System.Windows.Forms;
 using System.Windows.Threading;
 using Quill.Core.Analysis;
+using Quill.Core.Settings;
 using Quill.Ssms.CodeCompletion;
 using Quill.Ssms.Features.History;
 
 namespace Quill.Ssms.Features.ObjectExplorer
 {
     /// <summary>
-    /// objectExplorer.openQueryOnConnect: when Object Explorer connects to a server that a rule in
-    /// objectExplorer.openQueryRules names, open a new query window on the rule's database, as if you had
-    /// right-clicked the database and picked New Query.
+    /// The Servers rows' New query and Select in tree (QuillSettings.Servers): when Object Explorer connects to a
+    /// server a row names, open a new query window on the row's database, as if you had right-clicked the database
+    /// and picked New Query, and select the database in the tree.
     ///
     /// How: Object Explorer's tree (ObjectExplorerControl, a WinForms TreeView found the way
     /// <see cref="DarkTreeFeature"/> finds it) gets one root node per connected server when it connects
@@ -124,21 +125,51 @@ namespace Quill.Ssms.Features.ObjectExplorer
 
         private static void Connected(TreeNode node)
         {
-            var info = SsmsConnection.Prop(SsmsConnection.Prop(node, "ContainedItem"), "Context");
-            if (info == null) return;
-            string urn = SsmsConnection.Prop(info, "Context") as string ?? "";
-            if (!urn.StartsWith("Server", StringComparison.Ordinal)) return; // Analysis Services, Integration Services, ...
-            var connection = SsmsConnection.Prop(info, "Connection");
-            string server = SsmsConnection.Prop(connection, "ServerName") as string;
-            if (string.IsNullOrEmpty(server)) return;
+            if (!ServerNode(node, out var info, out var urn, out var server)) return;
+            Act(node, info, urn, server, ServerList.Matching(QuillHost.Engine.Settings, server, RegisteredServers.ServerNameOf));
+        }
 
-            var settings = QuillHost.Engine.Settings;
-            var databases = OpenQueryRules.DatabasesFor(settings, server);
-            if (databases.Count == 0) return;
+        /// <summary>
+        /// A SQL Server root node of Object Explorer: its node information, URN (Server[@Name='x']) and server name.
+        /// False for Analysis Services, Integration Services and the like.
+        /// </summary>
+        internal static bool ServerNode(TreeNode node, out object info, out string urn, out string server)
+        {
+            info = SsmsConnection.Prop(SsmsConnection.Prop(node, "ContainedItem"), "Context");
+            urn = SsmsConnection.Prop(info, "Context") as string ?? "";
+            server = SsmsConnection.Prop(SsmsConnection.Prop(info, "Connection"), "ServerName") as string;
+            return info != null && urn.StartsWith("Server", StringComparison.Ordinal) && !string.IsNullOrEmpty(server);
+        }
+
+        /// <summary>
+        /// Object Explorer's SQL Server root nodes now (the trees found at the last tick).
+        /// </summary>
+        internal static List<TreeNode> Roots()
+        {
+            if (_trees.Count == 0 || _trees.Any(t => t.IsDisposed)) _trees = DarkTreeFeature.FindTrees();
+            var roots = new List<TreeNode>();
+            foreach (var tree in _trees)
+                if (!tree.IsDisposed)
+                    foreach (TreeNode node in tree.Nodes)
+                        roots.Add(node);
+            return roots;
+        }
+
+        /// <summary>
+        /// The rows' actions on a connected server: a query window on each New query row's database (a blank one:
+        /// the login's default; each database once), and the first Select in tree row's database selected.
+        /// </summary>
+        internal static void Act(TreeNode node, object info, string urn, string server, IList<ServerEntry> rows)
+        {
+            if (rows.Count == 0) return;
             // Waits for Object Explorer in the background; the selection does not take the focus from the window.
-            if (settings.ObjectExplorer.OpenQuerySelectsDatabase) SelectDatabase(node, urn, databases[0]);
-            foreach (var database in databases)
+            var select = rows.FirstOrDefault(r => r.SelectDatabase && !string.IsNullOrWhiteSpace(r.Database));
+            if (select != null) SelectDatabase(node, urn, select.Database.Trim());
+            var opened = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in rows)
             {
+                string database = (row.Database ?? "").Trim();
+                if (!row.OpenQuery || !opened.Add(database)) continue;
                 try
                 {
                     var ui = UIConnectionFor(info);
@@ -147,11 +178,12 @@ namespace Quill.Ssms.Features.ObjectExplorer
                         QuillHost.LogOnce("open-on-connect-ui", "Open query on connect: no connection from Object Explorer's Utils.GetUIConnectionWithDatabaseForNode");
                         return;
                     }
-                    SetDatabase(ui, database);
+                    if (database.Length > 0) SetDatabase(ui, database);
                     if (QueryWindowOpener.OpenEmpty(ui))
                     {
-                        Log.Write($"Open query on connect: {server} -> new query window on {database}");
-                        QuillHost.SetStatus($"Quill: opened a query window on {server}.{database}");
+                        string where = database.Length > 0 ? server + "." + database : server;
+                        Log.Write($"Open query on connect: new query window on {where}");
+                        QuillHost.SetStatus($"Quill: opened a query window on {where}");
                     }
                 }
                 catch (Exception ex)
@@ -159,6 +191,15 @@ namespace Quill.Ssms.Features.ObjectExplorer
                     Log.Error($"Open query on connect ({server}.{database})", ex);
                 }
             }
+        }
+
+        /// <summary>Selects a server's root node in Object Explorer and scrolls it into view.</summary>
+        internal static void SelectServer(TreeNode node)
+        {
+            var tree = node?.TreeView;
+            if (tree == null || tree.IsDisposed) return;
+            tree.SelectedNode = node;
+            node.EnsureVisible();
         }
 
         /// <summary>

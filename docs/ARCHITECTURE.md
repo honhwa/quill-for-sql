@@ -309,15 +309,28 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   - `ObjectExplorer`: in a dark theme, Object Explorer's WinForms tree gets `SetWindowTheme
     ("DarkMode_Explorer")` (arrows, dark selection when unfocused); found by scanning the UI thread's
     windows, as nothing hooks its creation.
-    `OpenQueryOnConnect` (`objectExplorer.openQueryOnConnect` and `openQueryRules`): Object Explorer has
+    `OpenQueryOnConnect` (the `servers` rows' `openQuery` and `selectDatabase`): Object Explorer has
     no connect event, so a 1 s timer watches the tree for new root nodes (`ObjectExplorerControl.
     AddHierarchy` adds one per connected server). For a SQL Server root it takes the connection the way
     New Query on a node does (ObjectExplorer's `Utils.GetUIConnectionWithDatabaseForNode`, then
     ConnectionDlg's `UIConnectionInfoUtil.SetDatabaseName`) and opens a window with
-    `ScriptFactory.CreateNewBlankScript`, one per matching rule (`Core/Analysis/OpenQueryRules`, server
-    matching as for environment rules). Roots already there when Quill starts count only during SSMS's
-    first 90 seconds, so a connection made at startup still opens its window.
-    `objectExplorer.openQuerySelectsDatabase` also selects the database in the tree: a timer waits until the
+    `ScriptFactory.CreateNewBlankScript`, one per matching row and database (`Core/Analysis/ServerList`,
+    server matching as for environment rules, plus a registered server's name for the server it connects
+    to). Roots already there when Quill starts count only during SSMS's first 90 seconds, so a connection
+    made at startup still opens its window. Older settings files had `objectExplorer.openQueryRules` and two
+    switches instead; `QuillSettings.FromJson` turns them into `servers` rows until a `servers` key is saved
+    (they are `[HiddenSetting]`: read, never shown).
+    `MyServers`: the My Servers drop-down (end of the Standard toolbar, and Tools > Quill) is one
+    `DynamicItemStart` command whose items a priority command target fills in (so it works before
+    QuillPackage loads on SSMS 21+), checked when Object Explorer is connected. `RegisteredServers` reads
+    `RegisteredServersStore.LocalFileStore` and connects the way View > Registered Servers does
+    (RegisteredServersUI's `Utils.ConnectToObjectExplorer`, which prompts for an unsaved password); a name
+    that is not registered gets a Windows sign-in `UIConnectionInfo` and `IObjectExplorerService.
+    TryConnectToServerWithDialogFallback` (SSMS 21+; the Connect dialog opens when it fails) or the same
+    Utils call. At startup the `connectAtStartup` rows connect once SSMS's main window is enabled again
+    (its own Connect dialog closed), skipping servers already connected. The settings window gets the
+    registered servers in its `--connections` file (`#registered` lines) to offer their names.
+    A row's `selectDatabase` also selects the database in the tree: a timer waits until the
     server node has built its folders (`ExplorerHierarchyNode.Expanding` false, `ChildrenEnumerated` true),
     expands Databases with `TreeNode.Expand` (Object Explorer's own background build), waits for that, and
     selects the database node without expanding it. Not `IObjectExplorerService.SynchronizeTree`: right after

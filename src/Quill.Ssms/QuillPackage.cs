@@ -75,6 +75,20 @@ namespace Quill.Ssms
             if (pguidCmdGroup != Guids.CmdSet) return HResult.OLECMDERR_E_UNKNOWNGROUP;
             for (int i = 0; i < cCmds && i < prgCmds.Length; i++)
             {
+                if (Features.ObjectExplorer.MyServers.IsCommand(prgCmds[i].cmdID))
+                {
+                    try
+                    {
+                        int hr = Features.ObjectExplorer.MyServers.QueryStatus(prgCmds[i].cmdID, ref prgCmds[i].cmdf, pCmdText);
+                        if (hr != HResult.S_OK) return hr;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("My Servers: menu status", ex);
+                        return HResult.OLECMDERR_E_NOTSUPPORTED;
+                    }
+                    continue;
+                }
                 if (!IsQuillCommand(prgCmds[i].cmdID)) return HResult.OLECMDERR_E_NOTSUPPORTED;
                 prgCmds[i].cmdf = OleCmdFlags.Supported | OleCmdFlags.Enabled;
                 if (IsTabNameCommand(prgCmds[i].cmdID)) prgCmds[i].cmdf = TabNameStatus(prgCmds[i].cmdID);
@@ -87,10 +101,16 @@ namespace Quill.Ssms
         public int Exec(ref Guid pguidCmdGroup, uint nCmdID, uint nCmdexecopt, IntPtr pvaIn, IntPtr pvaOut)
         {
             if (pguidCmdGroup != Guids.CmdSet) return HResult.OLECMDERR_E_UNKNOWNGROUP;
-            if (!IsQuillCommand(nCmdID)) return HResult.OLECMDERR_E_NOTSUPPORTED;
+            bool myServers = Features.ObjectExplorer.MyServers.IsCommand(nCmdID);
+            if (!IsQuillCommand(nCmdID) && !myServers) return HResult.OLECMDERR_E_NOTSUPPORTED;
             if (OleCmdExecOpt.IsQueryParameterList(nCmdexecopt)) return HResult.S_OK;
             try
             {
+                if (myServers)
+                {
+                    Features.ObjectExplorer.MyServers.Exec(nCmdID);
+                    return HResult.S_OK;
+                }
                 switch (nCmdID)
                 {
                     case QuillCmd.FormatDocument:

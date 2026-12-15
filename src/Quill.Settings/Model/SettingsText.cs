@@ -49,7 +49,8 @@ namespace Quill.Settings.Model
             new Page("resultGrid", "Results grid", "The summary of selected cells, and row shading.", "ResultGrid"),
             new Page("csvExport", "CSV export", "Copy and save results as CSV.", "CsvExport"),
             new Page("crud", "CRUD procedures", "Script select, insert, update and delete procedures for a table.", "Crud"),
-            new Page("objectExplorer", "Object Explorer", "The server tree, and a query window opened for you when you connect.", "ObjectExplorer"),
+            new Page("servers", "Servers", "The servers you use most: connect from My Servers on the toolbar or at startup, and get a query window on your database when you connect.", "Servers"),
+            new Page("objectExplorer", "Object Explorer", "The server tree.", "ObjectExplorer"),
             new Page("vim", "Vim", "Extras for VsVim in SSMS 21 and later.", "Vim"),
             new Page("updates", "Updates", "Check GitHub for new versions of Quill. Tools > Quill > Check for Updates checks right away.", "Updates"),
         };
@@ -204,12 +205,15 @@ namespace Quill.Settings.Model
             // Object Explorer
             ["VimSettings.Surround"] = "Surround (vim-surround)",
             ["ObjectExplorerSettings.DarkTree"] = "Dark tree in dark themes",
-            ["ObjectExplorerSettings.OpenQueryOnConnect"] = "Open a query window when connecting",
-            ["ObjectExplorerSettings.OpenQuerySelectsDatabase"] = "Select that database in the tree",
-            ["ObjectExplorerSettings.OpenQueryRules"] = "Which database to open",
-            ["OpenQueryRule.Enabled"] = "On",
-            ["OpenQueryRule.Server"] = "Server",
-            ["OpenQueryRule.Database"] = "Database",
+
+            // Servers
+            ["QuillSettings.Servers"] = "My Servers",
+            ["ServerEntry.Server"] = "Server",
+            ["ServerEntry.Database"] = "Database",
+            ["ServerEntry.Menu"] = "In menu",
+            ["ServerEntry.ConnectAtStartup"] = "At startup",
+            ["ServerEntry.OpenQuery"] = "New query",
+            ["ServerEntry.SelectDatabase"] = "Select in tree",
         };
 
         private static readonly Dictionary<string, string> Descriptions = new Dictionary<string, string>
@@ -291,9 +295,8 @@ namespace Quill.Settings.Model
             ["CrudProcedureSettings.Enabled"] = "Off: this procedure is left out of the script.",
 
             ["VimSettings.Surround"] = "ys, yss, cs, ds and S in visual mode add, change and delete quotes and brackets around text: ysiw\" quotes a word, cs'( turns 'a' into ( a ), ds) unwraps. The . command does not repeat them.",
-            ["ObjectExplorerSettings.OpenQueryOnConnect"] = "When Object Explorer connects to a server, open a query window on the database a rule below names for it (one window per matching rule).",
-            ["ObjectExplorerSettings.OpenQuerySelectsDatabase"] = "Also expand the server's Databases folder and select the database the window opened on.",
-            ["ObjectExplorerSettings.OpenQueryRules"] = "Server as Object Explorer shows it, with * and ? wildcards. \".\", \"(local)\" and \"localhost\" match a rule naming this machine.",
+            ["QuillSettings.Servers"] = "Server: a server registered in SSMS (View > Registered Servers) connects with the sign-in saved there; any other name connects with your Windows sign-in, and * and ? match several servers. "
+                + "In menu: listed under My Servers. At startup: connected when SSMS starts. New query and Select in tree: whenever Object Explorer connects to the server, open a query window on the database and select it in the tree (a blank database is the login's default).",
         };
 
         /// <summary>Strings and numbers with a fixed set of values, shown as a list.</summary>

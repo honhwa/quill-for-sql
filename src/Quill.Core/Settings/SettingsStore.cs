@@ -61,7 +61,7 @@ namespace Quill.Core.Settings
             try
             {
                 if (File.Exists(SettingsPath))
-                    return JsonBinder.Read<QuillSettings>(ReadAllTextShared(SettingsPath));
+                    return QuillSettings.FromJson(ReadAllTextShared(SettingsPath));
             }
             catch (Exception ex)
             {

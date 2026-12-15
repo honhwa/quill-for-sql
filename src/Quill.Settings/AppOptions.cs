@@ -7,12 +7,13 @@ namespace Quill.Settings
     /// Command line of QuillSettings.exe:
     ///   --sample PATH        SQL to preview as "Your SQL" (the host's selection or document); the file is deleted after reading
     ///                        when it is in the temp folder
-    ///   --connections PATH   the host's open connections, one "server TAB database" per line, offered in the rule
-    ///                        tables' Server and Database cells; deleted after reading when it is in the temp folder
+    ///   --connections PATH   the host's open connections, one "server TAB database" per line, and its registered
+    ///                        servers ("#registered TAB name TAB server"), offered in the tables' Server and Database
+    ///                        cells; deleted after reading when it is in the temp folder
     ///   --new-snippet PATH   open the snippets page with a new snippet of this body (New Snippet from Selection);
     ///                        the file is deleted after reading
     ///   --page NAME          open this page: formatting (the default), whenToFormat, completion, snippets, environments,
-    ///                        executionWarnings, notifications, history, caption, resultGrid, csvExport, crud, objectExplorer,
+    ///                        executionWarnings, notifications, history, caption, resultGrid, csvExport, crud, servers, objectExplorer,
     ///                        matchStyle
     ///   --profile NAME       open this profile instead of the active one
     ///   --theme dark|light|auto

@@ -84,6 +84,9 @@ https://github.com/user-attachments/assets/099e20b3-3df1-4b3e-873e-729b88b8cb66
 
   https://github.com/user-attachments/assets/4ffd29d3-60e9-4ba5-8936-8f6cce9ff00d
 
+- **My Servers:** the servers you use most, one click away on the toolbar. Each can connect when SSMS
+  starts, and open a query window on your database (and select it in Object Explorer) whenever you
+  connect. A server registered in SSMS keeps its own sign-in and connection options.
 - **Results:** sum, average, min, max and count of the selected cells, and Copy Results as CSV.
 - **CRUD procedures:** select, insert, update and delete procedures for a table, from templates you can
   edit.
