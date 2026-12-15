@@ -192,7 +192,7 @@ namespace Quill.Ssms.Features.Chrome
             _captionBrush = null;
             if (_caption == null) return null;
             _caption.SizeChanged += OnCaptionSizeChanged;
-            // Absolute viewbox = the caption's own layout box, so the copy is drawn 1:1 (never stretched to its ink).
+            // An absolute viewbox over the caption's layout box (set in DrawCaption), so the copy is drawn 1:1.
             _captionBrush = new VisualBrush(_caption) { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
             return _caption;
         }
@@ -241,7 +241,11 @@ namespace Quill.Ssms.Features.Chrome
                 if (caption == null || _captionBrush == null || !caption.IsVisible) return;
                 var box = new Rect(caption.RenderSize);
                 if (box.Width <= 0 || box.Height <= 0) return;
-                _captionBrush.Viewbox = box;
+                // A VisualBrush draws its visual where it sits in its parent (its offset and transform included),
+                // so the viewbox is the caption's box in its parent's space; its own box would shift the copy by the
+                // caption's margin and show the title twice.
+                var parent = VisualTreeHelper.GetParent(caption) as Visual;
+                _captionBrush.Viewbox = parent != null ? caption.TransformToAncestor(parent).TransformBounds(box) : box;
                 dc.DrawRectangle(_captionBrush, null, caption.TransformToAncestor(AdornedElement).TransformBounds(box));
             }
             catch (Exception ex)
