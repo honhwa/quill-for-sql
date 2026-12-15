@@ -169,7 +169,7 @@ namespace Quill.Settings.Ui
             if (n == "snippet" || n == "snippets") return SnippetsPage;
             if (n == "match" || n == "matchstyle" || n == "matchmystyle") return MatchPage;
             // A page's own entry: settings pages have a header row, the formatter's sections are sub entries.
-            var page = _nav.FirstOrDefault(p => (p.Header == null || !p.IsSub) && (p.Page.ToLowerInvariant() == n || p.Label.Replace(" ", "").ToLowerInvariant() == n));
+            var page = _nav.FirstOrDefault(p => !IsAnchor(p) && (p.Page.ToLowerInvariant() == n || p.Label.Replace(" ", "").ToLowerInvariant() == n));
             return page?.Page ?? FormatterPage;
         }
 
@@ -183,38 +183,55 @@ namespace Quill.Settings.Ui
             var formatterNav = new SectionItem(FormatterPage, "Formatting", null, false) { HasChildren = true, Expanded = !NavState.FormattingCollapsed };
             _formatterNav = formatterNav;
             _nav.Add(formatterNav);
-            // A page of its own, listed first under Formatting.
-            _nav.Add(new SectionItem(MatchPage, "Match my style", null, true));
+            // Settings pages under Formatting go here, before Match my style.
+            int formattingPagesAt = _nav.Count;
+            // A page of its own, listed under Formatting.
+            _nav.Add(new SectionItem(MatchPage, "Match my style", null, true) { Parent = formatterNav });
             foreach (var section in _formatCatalog.Sections)
             {
                 var header = new HeaderRow(section, FormatterPage);
                 _rows.Add(header);
-                var sub = new SectionItem(FormatterPage, section.Label, header, true);
+                var sub = new SectionItem(FormatterPage, section.Label, header, true) { Parent = formatterNav };
                 _nav.Add(sub);
                 AddGroup(section, FormatterPage, () => _session, sub, formatterNav);
             }
 
+            // Settings pages, in their groups (SettingsText.NavGroups); a group's entry comes before its first page.
+            var present = new HashSet<string>(_settingsCatalog.Sections.Select(x => x.Path)) { SnippetsPage };
+            var groups = new Dictionary<SettingsText.NavGroup, SectionItem>();
+            SectionItem GroupOf(string page)
+            {
+                var g = SettingsText.NavGroups.FirstOrDefault(x => x.Pages.Contains(page));
+                if (g == null || g.Pages.Count(present.Contains) < 2) return null;
+                if (!groups.TryGetValue(g, out var item))
+                {
+                    item = new SectionItem(g.Pages.First(present.Contains), g.Label, null, false) { IsGroup = true, HasChildren = true };
+                    groups[g] = item;
+                    _nav.Add(item);
+                }
+                return item;
+            }
+            void AddSnippets()
+            {
+                var parent = GroupOf(SnippetsPage);
+                _nav.Add(new SectionItem(SnippetsPage, "Snippets", null, parent != null) { Parent = parent });
+                _snippetLink = new LinkRow(SnippetsPage, "Show them");
+                _rows.Add(_snippetLink);
+            }
             foreach (var section in _settingsCatalog.Sections)
             {
                 var header = new HeaderRow(section, section.Path);
                 _rows.Add(header);
-                var nav = new SectionItem(section.Path, section.Label, header, false);
-                _nav.Add(nav);
-                AddGroup(section, section.Path, () => _settings, nav, null);
-                if (section.Path == "aliases" || (section.Path == "completion" && !_settingsCatalog.Sections.Any(x => x.Path == "aliases")))
-                {
-                    // Snippets come right after completion and its aliases.
-                    _nav.Add(new SectionItem(SnippetsPage, "Snippets", null, false));
-                    _snippetLink = new LinkRow(SnippetsPage, "Show them");
-                    _rows.Add(_snippetLink);
-                }
+                bool underFormatting = SettingsText.FormattingPages.Contains(section.Path);
+                var parent = underFormatting ? formatterNav : GroupOf(section.Path);
+                var nav = new SectionItem(section.Path, section.Label, header, parent != null) { Parent = parent };
+                if (underFormatting) _nav.Insert(formattingPagesAt++, nav);
+                else _nav.Add(nav);
+                AddGroup(section, section.Path, () => _settings, nav, parent);
+                // Snippets come right after completion and its aliases.
+                if (section.Path == "aliases" || (section.Path == "completion" && !present.Contains("aliases"))) AddSnippets();
             }
-            if (_snippetLink == null)
-            {
-                _nav.Add(new SectionItem(SnippetsPage, "Snippets", null, false));
-                _snippetLink = new LinkRow(SnippetsPage, "Show them");
-                _rows.Add(_snippetLink);
-            }
+            if (_snippetLink == null) AddSnippets();
             OptionsList.ItemsSource = _rows;
             SectionList.ItemsSource = _nav;
         }
@@ -980,13 +997,11 @@ namespace Quill.Settings.Ui
                 SearchBox.Text = "";
             }
             _page = page;
-            if (page == MatchPage) _formatterNav.Expanded = true; // its entry is under Formatting
-            foreach (var n in _nav) n.Shown = !n.IsSub || (UnderFormatting(page) && _formatterNav.Expanded);
-            _formatterNav.ChildrenShown = UnderFormatting(page) && _formatterNav.Expanded;
+            var pageItem = NavItemFor(page);
+            if (pageItem?.Parent != null) pageItem.Parent.Expanded = true; // its entry is listed under Formatting or its group
+            UpdateNavVisibility();
             if (page == MatchPage) MatchPane.Refresh();
-            var item = scrollTo != null
-                ? _nav.FirstOrDefault(n => n.Header == scrollTo)
-                : _nav.FirstOrDefault(n => n.Page == page && n.Header == null) ?? _nav.FirstOrDefault(n => n.Page == page && !n.IsSub);
+            var item = scrollTo != null ? _nav.FirstOrDefault(n => n.Header == scrollTo) : pageItem;
             _syncingNav = true;
             SectionList.SelectedItem = item;
             _syncingNav = false;
@@ -1007,6 +1022,31 @@ namespace Quill.Settings.Ui
 
         /// <summary>Pages listed under Formatting in the list: its sections show while one is open.</summary>
         private static bool UnderFormatting(string page) => page == FormatterPage || page == MatchPage;
+
+        /// <summary>A formatter section's entry: it scrolls the formatter page rather than opening a page.</summary>
+        private static bool IsAnchor(SectionItem n) => n.IsSub && n.Page == FormatterPage && n.Header != null;
+
+        /// <summary>The list entry that opens a page (not a group's entry, which opens its first page too).</summary>
+        private SectionItem NavItemFor(string page) => _nav.FirstOrDefault(n => n.Page == page && !n.IsGroup && !IsAnchor(n));
+
+        /// <summary>Formatting, or the group, whose entries are listed now: the open page's (none while searching).</summary>
+        private SectionItem ActiveParent()
+        {
+            if (_searching) return null;
+            if (_page == FormatterPage) return _formatterNav;
+            return NavItemFor(_page)?.Parent;
+        }
+
+        /// <summary>Entries under Formatting or a group show while one of its pages is open and it is not folded.</summary>
+        private void UpdateNavVisibility()
+        {
+            var active = ActiveParent();
+            foreach (var n in _nav)
+            {
+                n.Shown = !n.IsSub || (n.Parent == active && active.Expanded);
+                if (n.HasChildren) n.ChildrenShown = n == active && n.Expanded;
+            }
+        }
 
         /// <summary>Which parts show: the formatter's (profile bar, preview), the options, or a page of its own (snippets, match my style).</summary>
         private void UpdateLayout(bool formatterVisible)
@@ -1098,10 +1138,9 @@ namespace Quill.Settings.Ui
             {
                 _searching = searching;
                 _syncingNav = true;
-                SectionList.SelectedItem = searching ? null : _nav.FirstOrDefault(n => n.Page == _page && n.Header == null);
+                SectionList.SelectedItem = searching ? null : NavItemFor(_page);
                 _syncingNav = false;
-                foreach (var n in _nav) n.Shown = !n.IsSub || (!searching && UnderFormatting(_page) && _formatterNav.Expanded);
-                _formatterNav.ChildrenShown = !searching && UnderFormatting(_page) && _formatterNav.Expanded;
+                UpdateNavVisibility();
             }
             ApplyFilter();
             OptionsScroll.ScrollToTop();
@@ -1182,7 +1221,7 @@ namespace Quill.Settings.Ui
         private void OnSectionPicked(object sender, SelectionChangedEventArgs e)
         {
             if (_syncingNav || !(SectionList.SelectedItem is SectionItem item)) return;
-            ShowPage(item.Page, item.IsSub ? item.Header : null);
+            ShowPage(item.Page, IsAnchor(item) ? item.Header : null);
         }
 
         private void OnOptionsScrolled(object sender, ScrollChangedEventArgs e)
@@ -1195,7 +1234,7 @@ namespace Quill.Settings.Ui
             }
             if (_searching || _page != FormatterPage) return;
             SectionItem current = null;
-            foreach (var s in _nav.Where(n => n.IsSub && n.Header != null && _formatterNav.Expanded))
+            foreach (var s in _nav.Where(n => IsAnchor(n) && _formatterNav.Expanded))
             {
                 var c = OptionsList.ItemContainerGenerator.ContainerFromItem(s.Header) as FrameworkElement;
                 if (c == null || !s.Header.IsVisible) continue;
@@ -1211,23 +1250,25 @@ namespace Quill.Settings.Ui
             _syncingNav = false;
         }
 
-        /// <summary>The arrow on Formatting: folds or unfolds its sections (remembered), or opens the page.</summary>
+        /// <summary>
+        /// The arrow on Formatting or a group: folds or unfolds its entries (Formatting's is remembered), or opens it
+        /// when another page is open.
+        /// </summary>
         private void OnNavChevron(object sender, RoutedEventArgs e)
         {
             e.Handled = true;
             if (!((sender as FrameworkElement)?.DataContext is SectionItem item) || !item.HasChildren) return;
-            if (!(_page == item.Page || (item == _formatterNav && _page == MatchPage)) || _searching)
+            if (item != ActiveParent())
             {
                 item.Expanded = true;
-                NavState.FormattingCollapsed = false;
+                if (item == _formatterNav) NavState.FormattingCollapsed = false;
                 SectionList.SelectedItem = item;
                 return;
             }
             item.Expanded = !item.Expanded;
-            NavState.FormattingCollapsed = !item.Expanded;
-            foreach (var n in _nav.Where(n => n.IsSub)) n.Shown = item.Expanded;
-            item.ChildrenShown = item.Expanded;
-            if (!item.Expanded && _page == MatchPage)
+            if (item == _formatterNav) NavState.FormattingCollapsed = !item.Expanded;
+            UpdateNavVisibility();
+            if (!item.Expanded && item == _formatterNav && _page != FormatterPage)
             {
                 // Its entry folded away: back to the formatter page.
                 ShowPage(FormatterPage, null);

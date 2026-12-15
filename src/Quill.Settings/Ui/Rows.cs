@@ -310,6 +310,10 @@ namespace Quill.Settings.Ui
         /// <summary>The heading to scroll to (formatter sections); null for a page.</summary>
         public HeaderRow Header { get; }
         public bool IsSub { get; }
+        /// <summary>The entry it is listed under (Formatting or a group); null at the top level.</summary>
+        public SectionItem Parent { get; set; }
+        /// <summary>A group of pages: opens its first page (<see cref="Page"/>), which is also listed under it.</summary>
+        public bool IsGroup { get; set; }
         /// <summary>Options counted for the badge.</summary>
         public List<OptionRow> Rows { get; } = new List<OptionRow>();
         public Thickness Indent => IsSub ? new Thickness(28, 0, 0, 0) : new Thickness(0);
@@ -351,7 +355,7 @@ namespace Quill.Settings.Ui
         /// <summary>Pages keep the arrow's room so their labels line up; sections have none.</summary>
         public Visibility ChevronVisibility => IsSub ? Visibility.Collapsed : HasChildren ? Visibility.Visible : Visibility.Hidden;
         public Geometry ChevronData => _childrenShown ? Open : Closed;
-        public string ChevronTooltip => _childrenShown ? "Hide the sections" : "Show the sections";
+        public string ChevronTooltip => _childrenShown ? "Collapse" : "Expand";
 
         private static Geometry FrozenGeometry(string data)
         {
@@ -361,7 +365,7 @@ namespace Quill.Settings.Ui
         }
         public double LabelSize => IsSub ? 12 : 12.5;
 
-        /// <summary>Formatter sections show only while the formatter page is open.</summary>
+        /// <summary>Entries under Formatting or a group show only while one of its pages is open.</summary>
         public bool Shown
         {
             get => _shown;

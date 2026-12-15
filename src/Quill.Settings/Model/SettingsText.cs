@@ -37,23 +37,53 @@ namespace Quill.Settings.Model
         /// </summary>
         public static readonly Page[] Pages =
         {
-            new Page("whenToFormat", "When to format", "When Quill formats, and how it reads your SQL. The layout itself is the profile's, below.", "Formatting"),
+            new Page("whenToFormat", "When to format", "When Quill formats, and how it reads your SQL. The layout itself comes from the formatting profile.", "Formatting"),
             new Page("completion", "Code completion", "The completion list and parameter info.", "Completion"),
             new Page("aliases", "Aliases", "The alias Quill adds after a table or view you pick from the list, and fixed aliases for the tables you name.", "Completion.Aliases"),
             new Page("environments", "Environments", "Name your servers' environments and color their query windows, so production never looks like a sandbox.", "Environments", "EnvironmentRules", "TabColors"),
             new Page("executionWarnings", "Execution warnings", "Ask before running a DELETE or UPDATE without WHERE, a DROP or a TRUNCATE, on the environments set to warn.", "ExecutionWarnings"),
-            new Page("notifications", "Notifications", "Tell you when a long query finishes, and remind you of open transactions.", "Notifications"),
-            new Page("history", "Query history", "Every query you run is kept, to search and run again.", "History"),
-            new Page("caption", "Window and tab titles", "What SSMS's title bar and query tabs show.", "Caption"),
             new Page("tabs", "Tabs", "Names for untitled query windows, Quill's tab list, and getting closed windows back.", "Tabs"),
+            new Page("caption", "Window and tab titles", "What SSMS's title bar and query tabs show.", "Caption"),
+            new Page("history", "Query history", "Every query you run is kept, to search and run again.", "History"),
+            new Page("notifications", "Notifications", "Tell you when a long query finishes, and remind you of open transactions.", "Notifications"),
             new Page("resultGrid", "Results grid", "The summary of selected cells, and row shading.", "ResultGrid"),
             new Page("csvExport", "CSV export", "Copy and save results as CSV.", "CsvExport"),
-            new Page("crud", "CRUD procedures", "Script select, insert, update and delete procedures for a table.", "Crud"),
-            new Page("servers", "Servers", "The servers you use most: connect from My Servers on the toolbar or at startup, and get a query window on your database when you connect.", "Servers"),
+            new Page("servers", "My Servers", "The servers you use most: connect from My Servers on the toolbar or at startup, and get a query window on your database when you connect.", "Servers"),
             new Page("objectExplorer", "Object Explorer", "The server tree.", "ObjectExplorer"),
+            new Page("crud", "CRUD procedures", "Script select, insert, update and delete procedures for a table.", "Crud"),
             new Page("vim", "Vim", "Extras for VsVim in SSMS 21 and later.", "Vim"),
             new Page("updates", "Updates", "Check GitHub for new versions of Quill. Tools > Quill > Check for Updates checks right away.", "Updates"),
         };
+
+        /// <summary>
+        /// The groups of pages in the window's list, in its order (pages in no group stand alone). A group opens its
+        /// first page and folds over the rest, as Formatting does over its sections; a group with one page left
+        /// (Vim hidden) lists that page on its own. <see cref="FormattingPages"/> go under Formatting.
+        /// </summary>
+        public static readonly NavGroup[] NavGroups =
+        {
+            new NavGroup("Completion", "completion", "aliases", "snippets"),
+            new NavGroup("Safety", "environments", "executionWarnings"),
+            new NavGroup("Query windows", "tabs", "caption", "history", "notifications"),
+            new NavGroup("Results", "resultGrid", "csvExport"),
+            new NavGroup("Servers", "servers", "objectExplorer"),
+            new NavGroup("Tools", "crud", "vim"),
+        };
+
+        /// <summary>Settings pages listed under Formatting, before Match my style and the profile's sections.</summary>
+        public static readonly string[] FormattingPages = { "whenToFormat" };
+
+        public sealed class NavGroup
+        {
+            public NavGroup(string label, params string[] pages)
+            {
+                Label = label;
+                Pages = pages;
+            }
+
+            public string Label { get; }
+            public string[] Pages { get; }
+        }
 
         /// <summary>Not shown as an option: the formatter page's profile picker sets it.</summary>
         public static bool Hidden(PropertyInfo p) => p.DeclaringType == typeof(FormattingSettings) && p.Name == nameof(FormattingSettings.ActiveProfile);
@@ -207,7 +237,7 @@ namespace Quill.Settings.Model
             ["ObjectExplorerSettings.DarkTree"] = "Dark tree in dark themes",
 
             // Servers
-            ["QuillSettings.Servers"] = "My Servers",
+            ["QuillSettings.Servers"] = "Servers",
             ["ServerEntry.Server"] = "Server",
             ["ServerEntry.Database"] = "Database",
             ["ServerEntry.Menu"] = "In menu",
