@@ -293,6 +293,7 @@ namespace Quill.Ssms.Features.Tabs
             Closing += (s, e) => SaveLayout();
             Closed += (s, e) =>
             {
+                if (_switcher) SwitcherMarker.Hide(forget: true);
                 _keys?.Dispose();
                 _keys = null;
                 _ctrlWatch?.Stop();
@@ -858,6 +859,9 @@ namespace Quill.Ssms.Features.Tabs
                 var row = _rows[i];
                 row.Element.Background = i == _selected ? _t.Selected : Brushes.Transparent;
             }
+            // Ctrl+Tab: SSMS's own tab of the window it would switch to is outlined too.
+            if (_switcher && !_closing)
+                SwitcherMarker.Show(_selected >= 0 && _selected < _rows.Count ? _rows[_selected].Frame : null, (_t.Accent as SolidColorBrush)?.Color ?? Colors.DodgerBlue);
         }
 
         private void Reveal(int index)
