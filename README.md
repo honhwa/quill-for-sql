@@ -121,6 +121,11 @@ To uninstall, run Setup again and choose **Uninstall**.
 `%APPDATA%\Quill`: `settings.json`, `snippets.json` and a `profiles` folder. Every editor reads the same
 files, and changes take effect as soon as they're saved.
 
+**Export** and **Import**, under the list of pages, put your settings, My Servers, formatting profiles and
+snippets into one file and back: a backup, a move to another computer, or your style to share with your
+team. You choose what goes in, so a shared file can leave out your server names. Before an import, Quill
+copies what you have to a `backups` folder next to your settings.
+
 ## Privacy
 
 Quill doesn't collect anything about you or your SQL, and doesn't send anything anywhere, with one

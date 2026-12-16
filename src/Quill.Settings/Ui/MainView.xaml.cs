@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -13,6 +14,7 @@ using ICSharpCode.AvalonEdit;
 using Quill.Core.Analysis;
 using Quill.Core.Json;
 using Quill.Core.Settings;
+using Quill.Core.Updates;
 using Quill.Settings.Model;
 
 namespace Quill.Settings.Ui
@@ -714,6 +716,198 @@ namespace Quill.Settings.Ui
             ApplyFilter();
             SchedulePreview(false);
             Status("Back to what is saved.");
+        }
+
+        // ---------------------------------------------------------------- export and import
+
+        private static string QuillVersion => Releases.Normalize(UpdateRow.Installed)?.ToString() ?? "";
+
+        /// <summary>Before export or import: save or leave unsaved changes. False: stop.</summary>
+        private bool ConfirmUnsaved(string question)
+        {
+            if (!HasUnsavedChanges) return true;
+            var answer = MessageBox.Show(Window.GetWindow(this), question, "Quill Settings", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Cancel) return false;
+            return answer != MessageBoxResult.Yes || SaveAll();
+        }
+
+        private void OnExport(object sender, RoutedEventArgs e)
+        {
+            if (!ConfirmUnsaved("Save your changes first? Export takes what is saved.")) return;
+            var found = SettingsBundle.Survey(_store);
+            string active = _files.ActiveName();
+            var choices = new List<ChoiceDialog.Choice>
+            {
+                new ChoiceDialog.Choice
+                {
+                    Label = "Settings", Tag = "settings", Enabled = found.HasSettings,
+                    Detail = found.HasSettings ? "Every page but My Servers and Formatting." : "Nothing set yet: you use Quill's defaults.",
+                },
+                new ChoiceDialog.Choice
+                {
+                    Label = "My Servers", Tag = "servers", Enabled = found.ServerCount + found.RuleCount > 0,
+                    Detail = found.ServerCount + found.RuleCount == 0 ? "No servers yet."
+                        : ServerSummary(found.ServerCount, found.RuleCount) + ". Leave this out to share without your server names.",
+                },
+            };
+            foreach (var name in found.Profiles)
+                choices.Add(new ChoiceDialog.Choice { Label = "Profile " + name + (Same(name, active) ? " (in use)" : ""), Tag = "profile:" + name });
+            if (found.HasSnippets)
+                choices.Add(new ChoiceDialog.Choice { Label = "Snippets", Tag = "snippets", Detail = Count(found.SnippetCount, "snippet") + "." });
+            if (found.Profiles.Count == 0)
+                choices.Add(new ChoiceDialog.Choice { Label = "Formatting profiles", Enabled = false, Detail = "You format with Quill's built-in Default profile: nothing to export." });
+            string note = found.Unreadable.Count == 0 ? null : "Left out, because they could not be read: " + string.Join("; ", found.Unreadable.Select(Path.GetFileName));
+
+            var picked = ChoiceDialog.Ask(Window.GetWindow(this), "Export settings", "What goes in the file:", choices, note, "Export...");
+            if (picked == null) return;
+            var tags = picked.Select(c => (string)c.Tag).Where(t => t != null).ToList();
+
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export Quill settings",
+                Filter = "Quill settings (*.json)|*.json",
+                FileName = "Quill settings " + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".json",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                AddExtension = true,
+            };
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+            try
+            {
+                var bundle = SettingsBundle.Export(_store, tags.Contains("settings"), tags.Contains("servers"),
+                    tags.Where(t => t.StartsWith("profile:")).Select(t => t.Substring(8)), tags.Contains("snippets"), QuillVersion);
+                ProfileFiles.WriteText(dialog.FileName, bundle.ToJson());
+                Status("Exported " + Describe(picked.Select(c => (string)c.Tag)) + " to " + dialog.FileName + ".");
+            }
+            catch (Exception ex)
+            {
+                Status("Could not export: " + ex.Message, error: true);
+            }
+        }
+
+        private void OnImport(object sender, RoutedEventArgs e)
+        {
+            var open = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Import Quill settings",
+                Filter = "Quill settings (*.json)|*.json|All files (*.*)|*.*",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            };
+            if (open.ShowDialog(Window.GetWindow(this)) != true) return;
+            SettingsBundle bundle;
+            try
+            {
+                bundle = SettingsBundle.Parse(File.ReadAllText(open.FileName));
+            }
+            catch (Exception ex) when (ex is FormatException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                MessageBox.Show(Window.GetWindow(this), Path.GetFileName(open.FileName) + " cannot be imported. " + ex.Message, "Quill Settings", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var mine = SettingsBundle.Survey(_store);
+            var choices = new List<ChoiceDialog.Choice>();
+            if (bundle.Settings != null)
+                choices.Add(new ChoiceDialog.Choice
+                {
+                    Label = "Settings", Tag = "settings",
+                    Detail = "Replace yours on every page but My Servers and Formatting" +
+                        (string.IsNullOrWhiteSpace(bundle.ActiveProfile) ? "." : ", and format with " + bundle.ActiveProfile + "."),
+                });
+            if (bundle.Servers != null)
+            {
+                int rules = (bundle.Servers["environmentRules"] as Core.Json.JsonArray)?.Items.Count ?? 0;
+                choices.Add(new ChoiceDialog.Choice
+                {
+                    Label = "My Servers", Tag = "servers",
+                    Detail = ServerSummary(bundle.ServerCount, rules) + (mine.ServerCount + mine.RuleCount > 0 ? ", in place of yours." : "."),
+                });
+            }
+            foreach (var name in bundle.ProfileNames)
+                choices.Add(new ChoiceDialog.Choice
+                {
+                    Label = "Profile " + name, Tag = "profile:" + name,
+                    Detail = _files.Exists(name) ? "Replaces your " + name + " profile." : "A new profile.",
+                });
+            if (bundle.Snippets != null)
+            {
+                var (added, replaced) = bundle.SnippetChanges(_store);
+                choices.Add(new ChoiceDialog.Choice
+                {
+                    Label = "Snippets", Tag = "snippets",
+                    Detail = (added > 0 ? "Adds " + added : "Adds none") + (replaced > 0 ? ", and replaces " + replaced + " with the same shortcut" : "") + ". Your other snippets stay.",
+                });
+            }
+            if (choices.Count == 0)
+            {
+                MessageBox.Show(Window.GetWindow(this), Path.GetFileName(open.FileName) + " holds nothing to import.", "Quill Settings", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            string from = Path.GetFileName(open.FileName) +
+                (bundle.Exported.HasValue ? ", exported " + bundle.Exported.Value.ToLocalTime().ToString("d MMMM yyyy", CultureInfo.CurrentCulture) : "") +
+                (string.IsNullOrEmpty(bundle.QuillVersion) ? "" : " from Quill " + bundle.QuillVersion);
+            var picked = ChoiceDialog.Ask(Window.GetWindow(this), "Import settings", "From " + from + ". What to take:", choices,
+                "First, what you have now is copied to the backups folder in Quill's settings folder.", "Import");
+            if (picked == null) return;
+            if (!ConfirmUnsaved("Save your changes first? Otherwise the import replaces them.")) return;
+
+            var tags = picked.Select(c => (string)c.Tag).ToList();
+            var choice = new SettingsBundle.Choice
+            {
+                Settings = tags.Contains("settings"),
+                Servers = tags.Contains("servers"),
+                Snippets = tags.Contains("snippets"),
+            };
+            foreach (var t in tags.Where(t => t.StartsWith("profile:"))) choice.Profiles.Add(t.Substring(8));
+
+            try
+            {
+                string backup = SettingsBundle.Backup(_store, DateTime.Now);
+                var result = bundle.ImportInto(_store, choice);
+                ReloadAll(choice.Settings);
+                string kept = result.ActiveProfileKept == null ? ""
+                    : " " + result.ActiveProfileKept + " was not imported, so you still format with " + _files.ActiveName() + ".";
+                Status("Imported " + Describe(tags) + "." + kept + (backup == null ? "" : " What you had is in " + backup + "."));
+            }
+            catch (Exception ex)
+            {
+                ReloadAll(false);
+                Status("Could not import: " + ex.Message, error: true);
+            }
+        }
+
+        private static string ServerSummary(int servers, int rules) =>
+            servers > 0 && rules > 0 ? Count(servers, "server") + " and " + Count(rules, "environment rule")
+                : servers > 0 ? Count(servers, "server") : Count(rules, "environment rule");
+
+        /// <summary>"settings, My Servers, 2 profiles and the snippets" for a list of choice tags.</summary>
+        private static string Describe(IEnumerable<string> tags)
+        {
+            var list = tags.Where(t => t != null).ToList();
+            var parts = new List<string>();
+            if (list.Contains("settings")) parts.Add("settings");
+            if (list.Contains("servers")) parts.Add("My Servers");
+            int profiles = list.Count(t => t.StartsWith("profile:"));
+            if (profiles == 1) parts.Add("the " + list.First(t => t.StartsWith("profile:")).Substring(8) + " profile");
+            else if (profiles > 1) parts.Add(profiles + " profiles");
+            if (list.Contains("snippets")) parts.Add("the snippets");
+            return parts.Count <= 1 ? string.Join("", parts) : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts.Last();
+        }
+
+        /// <summary>Everything from disk again, unsaved changes dropped (after an import). <paramref name="activeProfile"/>: open the profile in use.</summary>
+        private void ReloadAll(bool activeProfile)
+        {
+            LoadSettingsFile();
+            foreach (var r in _optionRows.Where(r => !r.IsFormatter)) r.Refresh();
+            RefreshTables(null);
+            LoadSnippetsFile();
+            string name = activeProfile ? _files.ActiveName() : _profileName;
+            LoadProfileList(name);
+            OpenProfile(_profileName);
+            UpdateChrome();
+            UpdateSectionCounts();
+            ApplyFilter();
+            SchedulePreview(false);
         }
 
         private void OnMakeActive(object sender, RoutedEventArgs e)
