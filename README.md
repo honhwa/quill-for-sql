@@ -91,9 +91,9 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
   the ones you list) an environment. A server registered in SSMS keeps its own sign-in and connection options.
 - **Results:** sum, average, min, max and count of the selected cells, Copy Results as CSV, and the
   mouse's horizontal wheel scrolls the grid sideways.
-- **Paste as INSERT:** copy rows from a results grid (with headers, for the column names), then
-  right-click in a query window: Paste as INSERT writes them as INSERT statements, ready for you to
-  type the table's name. Paste as INSERT into #Temp Table also creates the temp table, with a type for
+- **Paste as INSERT:** copy rows from a results grid (with headers, for the column names), a
+  spreadsheet or a text editor (tabs or spaces between the columns), then right-click in a query
+  window: Paste as INSERT writes them as INSERT statements, ready for you to type the table's name. Paste as INSERT into #Temp Table also creates the temp table, with a type for
   each column worked out from its values.
 - **CRUD procedures:** select, insert, update and delete procedures for a table, from templates you can
   edit.

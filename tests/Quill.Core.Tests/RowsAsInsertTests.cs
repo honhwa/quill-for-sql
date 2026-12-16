@@ -47,6 +47,36 @@ namespace Quill.Core.Tests
             Assert.Equal(4, rows.Rows.Count);
         }
 
+        [Theory]
+        // Spaces where the tabs were, and one row with a single space in it.
+        [InlineData("Id    Name    Age    Active\r\n0    Ann    48    1\r\n1    Ben    23    0\r\n2 Cat    43    0\r\n\r\n")]
+        // Tabs, and the same row.
+        [InlineData("Id\tName\tAge\tActive\r\n0\tAnn\t48\t1\r\n1\tBen\t23\t0\r\n2 Cat\t43\t0\r\n")]
+        public void Parse_TextFromAnEditor(string text)
+        {
+            var rows = CopiedRows.Parse(text, CultureInfo.InvariantCulture);
+            Assert.NotNull(rows);
+            Assert.Equal(new[] { "Id", "Name", "Age", "Active" }, rows.Columns);
+            Assert.Equal(new[] { "2", "Cat", "43", "0" }, rows.Rows[2]);
+        }
+
+        [Fact]
+        public void Parse_ColumnsLinedUpWithSpacesKeepSingleSpacesInValues()
+        {
+            var rows = CopiedRows.Parse("  Id   Customer      Total\r\n  1    Alpha Shop    12.50\r\n  2    Beta Ltd      7.25\r\n", CultureInfo.InvariantCulture);
+            Assert.Equal(new[] { "Id", "Customer", "Total" }, rows.Columns);
+            Assert.Equal(new[] { "1", "Alpha Shop", "12.50" }, rows.Rows[0]);
+        }
+
+        [Theory]
+        [InlineData("select a\r\nfrom b\r\n")]                // as many words a line, but no values
+        [InlineData("Id Name\r\n")]                             // one line
+        [InlineData("Id Name\r\n1 Ann\r\n2 Ben Cole Davis\r\n")] // ragged
+        public void Parse_WordsAreNotRows(string text)
+        {
+            Assert.Null(CopiedRows.Parse(text, CultureInfo.InvariantCulture));
+        }
+
         [Fact]
         public void Parse_FirstLineWithValuesIsARow()
         {

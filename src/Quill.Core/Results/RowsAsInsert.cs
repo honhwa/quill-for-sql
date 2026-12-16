@@ -10,28 +10,39 @@ using Quill.Core.Settings;
 namespace Quill.Core.Results
 {
     /// <summary>
-    /// Rows copied from a results grid: tab-separated cells, one row a line, the column names first when they were
-    /// copied with headers. NULL cells read "NULL". A cell holding a line break spans lines: a line without a tab
-    /// continues the last cell of the row before it, and a row with too few cells is joined with the lines after it.
+    /// Rows copied from a results grid, or from anywhere else: tab-separated cells, one row a line, the column names
+    /// first when they were copied with headers. NULL cells read "NULL". A cell holding a line break spans lines: a
+    /// line without a tab continues the last cell of the row before it, and a row with too few cells is joined with
+    /// the lines after it. Text without clean tabs (an editor that writes spaces for them, columns lined up by hand)
+    /// is split at two or more spaces, else at any space, when that gives every line the same number of cells.
     /// </summary>
     public sealed class CopiedRows
     {
         /// <summary>Above this the clipboard is not looked at (Paste as INSERT is for a grid's worth of rows).</summary>
         public const int MaxLength = 20 * 1024 * 1024;
 
+        private static readonly Regex Spaced = new Regex(@"\t| {2,}");
+        private static readonly Regex Whitespace = new Regex(@"\s+");
+
         public List<string> Columns { get; } = new List<string>();
         /// <summary>The first line held column names (copied with headers), not a row.</summary>
         public bool HasHeader { get; private set; }
         public List<string[]> Rows { get; } = new List<string[]>();
 
-        /// <summary>The rows in <paramref name="text"/>, or null when it does not read as rows copied from a grid.</summary>
+        /// <summary>The rows in <paramref name="text"/>, or null when it does not read as rows.</summary>
         public static CopiedRows Parse(string text, CultureInfo culture = null)
         {
             if (string.IsNullOrEmpty(text) || text.Length > MaxLength) return null;
             var lines = text.Replace("\r\n", "\n").Split('\n').ToList();
-            while (lines.Count > 0 && lines[lines.Count - 1].Length == 0) lines.RemoveAt(lines.Count - 1);
+            while (lines.Count > 0 && lines[lines.Count - 1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
             if (lines.Count == 0) return null;
+            return From(TabRows(lines), culture)
+                ?? From(SplitRows(lines, Spaced), culture)
+                ?? From(SplitRows(lines, Whitespace), culture, needValues: true);
+        }
 
+        private static List<string[]> TabRows(List<string> lines)
+        {
             int width = lines[0].Split('\t').Length;
             var rows = new List<string[]>();
             for (int i = 0; i < lines.Count; i++)
@@ -49,7 +60,31 @@ namespace Quill.Core.Results
                 if (cells.Length != width) return null;
                 rows.Add(cells);
             }
+            return rows;
+        }
 
+        /// <summary>Every line split at <paramref name="separator"/> into the same number of cells: two or more, on two or more lines.</summary>
+        private static List<string[]> SplitRows(List<string> lines, Regex separator)
+        {
+            if (lines.Count < 2) return null;
+            var rows = new List<string[]>();
+            foreach (var raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0) return null;
+                var cells = separator.Split(line);
+                if (cells.Length < 2 || (rows.Count > 0 && cells.Length != rows[0].Length)) return null;
+                rows.Add(cells);
+            }
+            return rows;
+        }
+
+        /// <param name="needValues">Some cell below the first line must be more than text (a number, a date, NULL ...):
+        /// lines that merely have as many words as each other are not rows.</param>
+        private static CopiedRows From(List<string[]> rows, CultureInfo culture, bool needValues = false)
+        {
+            if (rows == null || rows.Count == 0) return null;
+            int width = rows[0].Length;
             var result = new CopiedRows();
             // Column names are never NULL, empty, a number, a date or a GUID; a first line with any of those is a row.
             result.HasHeader = rows[0].All(c => RowValues.KindOf(c, culture) == ValueKind.Text);
@@ -64,6 +99,8 @@ namespace Quill.Core.Results
 
             // One column has no tabs to go by: only names and values plain text could not be (numbers, dates ...).
             if (width == 1 && (!result.HasHeader || result.Rows.Any(r => RowValues.KindOf(r[0], culture) == ValueKind.Text || r[0].Length == 0)))
+                return null;
+            if (needValues && result.Rows.All(r => r.All(c => RowValues.KindOf(c, culture) == ValueKind.Text)))
                 return null;
             return result;
         }
