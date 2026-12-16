@@ -364,6 +364,8 @@ namespace Quill.Ssms.Features.Tabs
                 return;
             }
             TakeBack(state, text);
+            // While it is on screen: the colors the editor draws, for Quill's previews.
+            Features.Highlight.EditorPalette.Refresh(state.Window.View);
             string before = state.DisplayName, beforePreview = state.Preview;
             Describe(state, text);
             state.Preview = PreviewOf(text);

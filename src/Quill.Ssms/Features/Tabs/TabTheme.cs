@@ -108,6 +108,39 @@ namespace Quill.Ssms.Features.Tabs
             return b;
         }
 
+        /// <summary>A borderless button with a Segoe MDL2 Assets glyph and a few words, quiet until pointed at (like the close X).</summary>
+        public Button ToolButton(string glyph, string text, string tooltip)
+        {
+            var icon = new TextBlock
+            {
+                Text = glyph,
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                FontSize = 12,
+                Foreground = Muted,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 1, 7, 0),
+            };
+            var label = new TextBlock { Text = text, Foreground = Muted, VerticalAlignment = VerticalAlignment.Center };
+            var line = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            line.Children.Add(icon);
+            line.Children.Add(label);
+            var border = new Border { Background = Brushes.Transparent, Height = 28, Padding = new Thickness(9, 0, 10, 0), CornerRadius = new CornerRadius(3), Child = line };
+            var b = new Button { Template = ButtonTemplate(), Content = border, Cursor = Cursors.Hand, Focusable = false, ToolTip = tooltip };
+            b.MouseEnter += (s, e) =>
+            {
+                if (!b.IsEnabled) return;
+                border.Background = Hover;
+                icon.Foreground = label.Foreground = Strong;
+            };
+            b.MouseLeave += (s, e) =>
+            {
+                border.Background = Brushes.Transparent;
+                icon.Foreground = label.Foreground = Muted;
+            };
+            b.IsEnabledChanged += (s, e) => line.Opacity = b.IsEnabled ? 1 : 0.45;
+            return b;
+        }
+
         /// <summary>A small borderless button with a Segoe MDL2 Assets glyph (the list's close X).</summary>
         public Button IconButton(string glyph, string tooltip)
         {

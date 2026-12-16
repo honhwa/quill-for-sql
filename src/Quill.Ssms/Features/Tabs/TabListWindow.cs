@@ -150,9 +150,8 @@ namespace Quill.Ssms.Features.Tabs
             var close = _t.IconButton("\uE8BB", "Close (Esc)");
             close.Margin = new Thickness(8, 0, 0, 0);
             close.Click += (s, e) => CloseList();
-            _reopen = _t.Button("Reopen closed tab");
-            _reopen.Margin = new Thickness(10, 0, 0, 0);
-            _reopen.ToolTip = "Opens the query window you closed last, with its SQL and connection (Ctrl+Shift+T)";
+            _reopen = _t.ToolButton("\uE7A7", "Reopen closed tab", "Opens the query window you closed last, with its SQL and connection (Ctrl+Shift+T)");
+            _reopen.Margin = new Thickness(6, 0, 0, 0);
             _reopen.Click += (s, e) =>
             {
                 CloseList();
@@ -655,7 +654,6 @@ namespace Quill.Ssms.Features.Tabs
                 if (isOpen) foreach (var r in group) Add(r, false);
             }
             _reopen.IsEnabled = _closed.Count > 0;
-            _reopen.Opacity = _reopen.IsEnabled ? 1 : 0.5;
             if (_rows.Count == 0)
             {
                 _rowsPanel.Children.Add(new TextBlock
