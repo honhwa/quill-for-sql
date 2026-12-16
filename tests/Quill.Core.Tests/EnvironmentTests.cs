@@ -173,8 +173,28 @@ namespace Quill.Core.Tests
     
         // ------------------------------------------------------------------ My Servers rows
 
-        private static ServerEntry Row(string server, string environment, string database = "") =>
-            new ServerEntry { Server = server, Database = database, Environment = environment };
+        private static ServerEntry Row(string server, string environment, string database = "", string environmentFor = "") =>
+            new ServerEntry { Server = server, Database = database, Environment = environment, EnvironmentDatabases = environmentFor };
+
+        [Fact]
+        public void MyServersRowCanGiveItsEnvironmentToSomeDatabases()
+        {
+            var s = Settings();
+            s.Servers.Add(Row("PROD-SQL-01", "Production", database: "Shop", environmentFor: "Shop, Billing*"));
+            Assert.Equal("Production", Resolve(s, "PROD-SQL-01", "Shop"));
+            Assert.Equal("Production", Resolve(s, "PROD-SQL-01", "billing_2026"));
+            Assert.Equal(EnvironmentDefinition.NotSpecified, Resolve(s, "PROD-SQL-01", "master"));
+        }
+
+        [Fact]
+        public void MyServersRowsLayer_SomeDatabasesBeatAll()
+        {
+            var s = Settings();
+            s.Servers.Add(Row("PROD-SQL-01", "Production"));
+            s.Servers.Add(Row("PROD-SQL-01", "Test", environmentFor: "Stage*"));
+            Assert.Equal("Production", Resolve(s, "PROD-SQL-01", "Shop"));
+            Assert.Equal("Test", Resolve(s, "PROD-SQL-01", "Stage_Shop"));
+        }
 
         [Fact]
         public void MyServersRowGivesItsWholeServerAnEnvironment()

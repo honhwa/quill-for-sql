@@ -59,10 +59,16 @@ namespace Quill.Core.Settings
         /// <summary>What the My Servers menu calls it, such as Cloud Prod; blank: the server and database.</summary>
         public string Name { get; set; } = "";
         /// <summary>
-        /// The environment of the whole server (every database on it), as an <see cref="EnvironmentRule"/> naming the
-        /// server with any database would give; blank: none from this row (<see cref="QuillSettings.EnvironmentRules"/>).
+        /// The environment of the server's databases (all of them, or those in <see cref="EnvironmentDatabases"/>), as
+        /// an <see cref="EnvironmentRule"/> naming the server would give; blank: none from this row
+        /// (<see cref="QuillSettings.EnvironmentRules"/>).
         /// </summary>
         public string Environment { get; set; } = "";
+        /// <summary>
+        /// The databases the environment is for, separated by commas, with * and ? wildcards (Orders, Billing*);
+        /// blank: every database on the server.
+        /// </summary>
+        public string EnvironmentDatabases { get; set; } = "";
         /// <summary>Listed in the My Servers menu (toolbar and Tools > Quill).</summary>
         public bool Menu { get; set; } = true;
         /// <summary>Connect Object Explorer to it when SSMS starts.</summary>

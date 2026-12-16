@@ -86,8 +86,9 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
   https://github.com/user-attachments/assets/3042063b-ffeb-47db-ab12-6229802ae0a7
 
 - **My Servers:** the servers you use most, one click away on the toolbar, under names you choose
-  (such as Cloud Prod). Each can connect when SSMS starts, and open a query window on your database
-  (and select it in Object Explorer) whenever you connect. A server registered in SSMS keeps its own sign-in and connection options.
+  (such as Cloud Prod). Each can connect when SSMS starts, open a query window on your database
+  (and select it in Object Explorer) whenever you connect, and give its databases (all of them, or
+  the ones you list) an environment. A server registered in SSMS keeps its own sign-in and connection options.
 - **Results:** sum, average, min, max and count of the selected cells, and Copy Results as CSV.
 - **CRUD procedures:** select, insert, update and delete procedures for a table, from templates you can
   edit.

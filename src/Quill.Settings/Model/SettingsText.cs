@@ -247,6 +247,7 @@ namespace Quill.Settings.Model
             ["ServerEntry.Database"] = "Database",
             ["ServerEntry.Name"] = "Friendly name",
             ["ServerEntry.Environment"] = "Environment",
+            ["ServerEntry.EnvironmentDatabases"] = "Environment for",
             ["ServerEntry.Menu"] = "In menu",
             ["ServerEntry.ConnectAtStartup"] = "At startup",
             ["ServerEntry.OpenQuery"] = "New query",

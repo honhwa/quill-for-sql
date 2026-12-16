@@ -43,14 +43,34 @@ namespace Quill.Core.Analysis
             foreach (var row in settings.Servers ?? Enumerable.Empty<ServerEntry>())
             {
                 if (row == null || string.IsNullOrWhiteSpace(row.Environment) || string.IsNullOrWhiteSpace(row.Server)) continue;
-                int score = RowRank(row, server, machineName) * 3 + EnvironmentMatch.Any;
-                if (score >= 0 && score > bestScore) { best = row.Environment.Trim(); bestScore = score; }
+                int databaseRank = DatabasesRank(row.EnvironmentDatabases, database);
+                if (databaseRank < 0) continue;
+                int serverRank = RowRank(row, server, machineName);
+                if (serverRank < 0) continue;
+                int score = serverRank * 3 + databaseRank;
+                if (score > bestScore) { best = row.Environment.Trim(); bestScore = score; }
             }
 
             var name = best ?? EnvironmentDefinition.NotSpecified;
             return settings.Environments.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase))
                 ?? settings.Environments.FirstOrDefault(e => e.Name == EnvironmentDefinition.NotSpecified)
                 ?? new EnvironmentDefinition { Name = EnvironmentDefinition.NotSpecified, WarnOnDelete = true, WarnOnDrop = true, WarnOnTruncate = true, WarnOnUpdate = true };
+        }
+
+        /// <summary>
+        /// How well a My Servers row's Environment for (<see cref="ServerEntry.EnvironmentDatabases"/>: names and
+        /// patterns separated by commas; blank: all) matches the database: its best match.
+        /// </summary>
+        internal static int DatabasesRank(string list, string database)
+        {
+            if (EnvironmentMatch.IsWildcard(list)) return EnvironmentMatch.Any;
+            int best = EnvironmentMatch.NoMatch;
+            foreach (var part in list.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (string.IsNullOrWhiteSpace(part)) continue;
+                best = Math.Max(best, EnvironmentMatch.DatabaseRank(part.Trim(), database));
+            }
+            return best;
         }
 
         /// <summary>How well a My Servers row's server matches (<see cref="EnvironmentMatch.ServerRank"/>), also by its registration.</summary>
