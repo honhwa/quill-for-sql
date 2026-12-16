@@ -152,7 +152,7 @@ namespace Quill.Settings.Ui
             ShowSourceText();
 
             LoadProfileList(opts.Profile ?? _files.ActiveName());
-            ShowPage(PageKey(opts.Page), null);
+            GoTo(opts.Page);
             int movedRules = MoveServerRules();
             if (!NavState.Known(_formatterNav.Label) && _page != FormatterPage && NavItemFor(_page)?.Parent != _formatterNav)
             {
@@ -193,6 +193,21 @@ namespace Quill.Settings.Ui
         // ---------------------------------------------------------------- setup
 
         /// <summary>The page a --page argument names: a page key, its label, or a few short names.</summary>
+        /// <summary>
+        /// Opens a page (--page tabs) or one setting on its page, selected (--page tabs.offerRecovered: a setting's
+        /// path, for links like the one on SSMS's "windows from last time" note).
+        /// </summary>
+        private void GoTo(string place)
+        {
+            var def = string.IsNullOrWhiteSpace(place) ? null : _settingsCatalog.Find(place.Trim());
+            if (def != null && _byDef.TryGetValue(def, out var row))
+            {
+                ShowPage(row.Page, AnchorOf(row), row);
+                return;
+            }
+            ShowPage(PageKey(place), null);
+        }
+
         private string PageKey(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return FormatterPage;
@@ -369,7 +384,7 @@ namespace Quill.Settings.Ui
         internal void HandOver(string page, string samplePath, string connectionsPath = null, string newSnippetPath = null)
         {
             KnownServers.ReadConnections(connectionsPath);
-            if (!string.IsNullOrEmpty(page)) ShowPage(PageKey(page), null);
+            if (!string.IsNullOrEmpty(page)) GoTo(page);
             AddSnippetFrom(newSnippetPath);
             if (!ReadSample(samplePath, out var sql)) return;
             _userSql = sql;

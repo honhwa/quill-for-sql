@@ -194,6 +194,7 @@ namespace Quill.Settings.Model
             ["TabSettings.CtrlTabSwitcher"] = "Switch windows with Ctrl+Tab in Quill's tab list",
             ["TabSettings.CtrlTabOrder"] = "Ctrl+Tab order",
             ["TabSettings.KeepText"] = "Keep the text of query windows",
+            ["TabSettings.OfferRecovered"] = "Tell me about windows from last time",
             ["TabSettings.SkipSavePromptOnExit"] = "Close SSMS without asking to save query windows",
             ["TabSettings.KeepClosedDays"] = "Keep closed windows for (days)",
             ["TabSettings.MaxTextKb"] = "Skip windows bigger than (KB)",
@@ -321,6 +322,7 @@ namespace Quill.Settings.Model
                 "- Let go of Ctrl to switch to the one picked; Esc stays where you are.\n" +
                 "A quick Ctrl+Tab switches straight to the next window. Off: SSMS's own window switcher.",
             ["TabSettings.CtrlTabOrder"] = "Tab order: the next tab to the right (Ctrl+Shift+Tab: to the left), around to the first. Most recently used: the window you were in before, as SSMS's own switcher does.",
+            ["TabSettings.OfferRecovered"] = "When SSMS ended with query windows still open, a note at its next start offers them back. Off, they are still in Quill's tab list, marked \"SSMS ended\".",
             ["TabSettings.KeepText"] = "Saved as you type, on this computer only, so Quill's tab list can reopen a closed window (Ctrl+Shift+T reopens the last one) and windows come back after SSMS ends unexpectedly.",
             ["TabSettings.SkipSavePromptOnExit"] = "When SSMS closes, untitled query windows close without the \"Save changes?\" prompt. Quill keeps their SQL and offers them back the next time SSMS starts.\n" +
                 "Windows saved to a file still ask, so the file gets your changes. Needs Keep the text of query windows.",

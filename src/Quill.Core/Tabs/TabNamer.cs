@@ -7,6 +7,9 @@ using Quill.Core.Settings;
 
 namespace Quill.Core.Tabs
 {
+    /// <summary>What a name's label says the window does, for the badge's color.</summary>
+    public enum TabBadge { None, Defines, Runs, Changes, Removes }
+
     /// <summary>
     /// A short name for a query window from what it holds, for tabs that have no name of their own (SSMS's
     /// SQLQuery1.sql, SQLQuery2.sql ...):
@@ -22,9 +25,6 @@ namespace Quill.Core.Tabs
     /// Works from the lexer alone, so half-typed SQL still gets a name. Null when nothing names it (empty,
     /// SELECT 1, only declarations).
     /// </summary>
-    /// <summary>What a name's label says the window does, for the badge's color.</summary>
-    public enum TabBadge { None, Defines, Runs, Changes, Removes }
-
     public static class TabNamer
     {
         public const int DefaultMaxLength = 40;

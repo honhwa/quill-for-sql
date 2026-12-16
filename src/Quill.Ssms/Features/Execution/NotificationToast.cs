@@ -20,6 +20,10 @@ namespace Quill.Ssms.Features.Execution
         public string Error { get; set; }
         /// <summary>Open transaction reminder, shown in an amber box; null for none.</summary>
         public string Reminder { get; set; }
+        /// <summary>A small link at the bottom right (Settings), or null; <see cref="OnLink"/> runs on a click and the note closes.</summary>
+        public string LinkText { get; set; }
+        public string LinkToolTip { get; set; }
+        public Action OnLink { get; set; }
         /// <summary>Seconds before it hides itself (paused while the mouse is over it); 0 keeps it until closed.</summary>
         public int DurationSeconds { get; set; } = 7;
     }
@@ -71,10 +75,32 @@ namespace Quill.Ssms.Features.Execution
 
             var body = new StackPanel { Margin = new Thickness(12, 10, 4, 10) };
             body.Children.Add(new TextBlock { Text = content.Title, FontWeight = FontWeights.SemiBold, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis });
+            TextBlock lastLine = null;
             foreach (var line in content.Lines)
             {
                 if (string.IsNullOrEmpty(line)) continue;
-                body.Children.Add(new TextBlock { Text = line, Foreground = new SolidColorBrush(Color.FromRgb(0x40, 0x40, 0x40)), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) });
+                lastLine = new TextBlock { Text = line, Foreground = new SolidColorBrush(Color.FromRgb(0x40, 0x40, 0x40)), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
+                body.Children.Add(lastLine);
+            }
+            if (!string.IsNullOrEmpty(content.LinkText) && content.OnLink != null)
+            {
+                var link = Link(content.LinkText, content.LinkToolTip, content.OnLink);
+                if (lastLine != null)
+                {
+                    // On the last line, at its right end.
+                    body.Children.Remove(lastLine);
+                    var row = new DockPanel { LastChildFill = true, Margin = lastLine.Margin };
+                    lastLine.Margin = new Thickness(0);
+                    DockPanel.SetDock(link, Dock.Right);
+                    row.Children.Add(link);
+                    row.Children.Add(lastLine);
+                    body.Children.Add(row);
+                }
+                else
+                {
+                    link.HorizontalAlignment = HorizontalAlignment.Right;
+                    body.Children.Add(link);
+                }
             }
             if (!string.IsNullOrEmpty(content.Error))
             {
@@ -145,6 +171,37 @@ namespace Quill.Ssms.Features.Execution
                 Open.Remove(this);
                 Reflow();
             };
+        }
+
+        private TextBlock Link(string text, string toolTip, Action onClick)
+        {
+            var link = new TextBlock
+            {
+                Text = text,
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x1A, 0x62, 0xC0)),
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Cursor = Cursors.Hand,
+                ToolTip = toolTip,
+                Background = Brushes.Transparent,
+            };
+            link.MouseEnter += (s, e) => link.TextDecorations = TextDecorations.Underline;
+            link.MouseLeave += (s, e) => link.TextDecorations = null;
+            link.MouseLeftButtonUp += (s, e) =>
+            {
+                e.Handled = true; // not the note's own click
+                Close();
+                try
+                {
+                    onClick();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Notification link", ex);
+                }
+            };
+            return link;
         }
 
         /// <summary>Shows a notification (UI thread). <paramref name="screenOf"/> picks the monitor (SSMS's main window).</summary>

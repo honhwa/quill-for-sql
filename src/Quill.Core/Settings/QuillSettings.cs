@@ -309,6 +309,11 @@ namespace Quill.Core.Settings
         /// <summary>Keep each query window's text as you work, to reopen closed windows and get them back after SSMS ends.</summary>
         public bool KeepText { get; set; } = true;
         /// <summary>
+        /// When SSMS ended with query windows still open, a note at the next start offers them back. They are in
+        /// Quill's tab list either way.
+        /// </summary>
+        public bool OfferRecovered { get; set; } = true;
+        /// <summary>
         /// Closing SSMS doesn't ask to save untitled query windows: Quill keeps their SQL (KeepText) and offers them
         /// back at the next start. Windows with a file of their own still ask.
         /// </summary>

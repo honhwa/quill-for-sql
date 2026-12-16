@@ -173,14 +173,18 @@ namespace Quill.Ssms.Features.Tabs
         {
             Recovered = ended;
             Log.Write($"Tabs: {ended.Count} query window(s) were open when SSMS last ended");
+            if (!Settings.OfferRecovered) return; // the tab list still offers them
             var content = new ToastContent
             {
                 Title = ended.Count == 1 ? "1 query window from last time" : ended.Count + " query windows from last time",
                 Accent = Color.FromRgb(0xE2, 0xB9, 0x3B),
                 DurationSeconds = 0,
+                LinkText = "Settings",
+                LinkToolTip = "Turn this note off in Quill Settings",
+                OnLink = () => SettingsWindow.Open("tabs.offerRecovered"),
             };
-            content.Lines.Add("SSMS ended with " + (ended.Count == 1 ? "it" : "them") + " still open. Quill kept the SQL.");
-            content.Lines.Add("Click to see them in Quill's tab list.");
+            content.Lines.Add("SSMS ended with " + (ended.Count == 1 ? "it" : "them") + " still open.");
+            content.Lines.Add("Click to see " + (ended.Count == 1 ? "it" : "them") + " in Quill's tab list.");
             IntPtr owner = IntPtr.Zero;
             try
             {
