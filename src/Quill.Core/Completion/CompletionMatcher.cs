@@ -33,9 +33,9 @@ namespace Quill.Core.Completion
             if (bare.Length > 0 && bare.Length < candidate.Length && typed[0] != '#' && typed[0] != '@')
             {
                 if (bare.StartsWith(typed, StringComparison.OrdinalIgnoreCase)) return 1;
-                if (camelCase && typed.Length >= 2 && HumpCost(AliasGenerator.Words(bare), 0, typed, 0) >= 0) return 2;
+                if (camelCase && typed.Length >= 2 && HumpRank(AliasGenerator.Words(bare), 0, typed, 0) >= 0) return 2;
             }
-            if (camelCase && typed.Length >= 2 && HumpCost(AliasGenerator.Words(candidate), 0, typed, 0) >= 0) return 2;
+            if (camelCase && typed.Length >= 2 && HumpRank(AliasGenerator.Words(candidate), 0, typed, 0) >= 0) return 2;
             // Any occurrence that starts a word counts ("fi" in efile_data_file starts file).
             int at = candidate.IndexOf(typed, StringComparison.OrdinalIgnoreCase);
             for (int i = at; i > 0; i = candidate.IndexOf(typed, i + 1, StringComparison.OrdinalIgnoreCase))
@@ -61,7 +61,8 @@ namespace Quill.Core.Completion
             int best = -1;
             for (int w = 1; w < words.Count; w++)
             {
-                int cost = HumpCost(words, w, typed, 0);
+                int rank = HumpRank(words, w, typed, 0);
+                int cost = rank < 0 ? -1 : rank / PieceWeight;
                 if (cost >= 0 && (best < 0 || cost < best)) best = cost;
                 if (best == 0) break;
             }
@@ -113,40 +114,65 @@ namespace Quill.Core.Completion
 
         /// <summary>
         /// How closely a camel-hump match fits, among matches of the same score (2): the number of typed letters
-        /// that continue a word instead of starting one. "ORN" is 0 for Order_ReferenceNumber (O, R, N) and 1 for
-        /// Order_Notes (Or, N), so the first ranks higher. -1 when it is not a camel-hump match.
+        /// that continue a word without spelling all of it. "ORN" is 0 for Order_ReferenceNumber (O, R, N) and 1
+        /// for Order_Notes (Or, N), so the first ranks higher; whole words cost nothing ("shopline" is 0 for
+        /// shop_order_line). -1 when it is not a camel-hump match.
         /// </summary>
         public static int HumpCost(string candidate, string typed)
         {
-            if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(typed) || typed.Length < 2) return -1;
-            int cost = HumpCost(AliasGenerator.Words(candidate), 0, typed, 0);
-            string bare = candidate.TrimStart('#', '@');
-            if (cost < 0 && bare.Length > 0 && bare.Length < candidate.Length) cost = HumpCost(AliasGenerator.Words(bare), 0, typed, 0);
-            return cost;
+            int rank = HumpRank(candidate, typed);
+            return rank < 0 ? -1 : rank / PieceWeight;
         }
 
         /// <summary>
-        /// Each typed run must be a prefix of successive words (words may be skipped). The fewest typed letters
-        /// that continue a word rather than start one, over every way to split the typed text; -1 when none fits.
+        /// <see cref="HumpCost(string, string)"/> for sorting, the pieces the typed text was read as breaking ties:
+        /// "shopline" as shop + line (2 pieces) beats s + h + o + p ... or shop + l + i + n + e from scattered words.
         /// </summary>
-        private static int HumpCost(List<string> words, int w, string typed, int t)
+        private static int HumpRank(string candidate, string typed)
+        {
+            if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(typed) || typed.Length < 2) return -1;
+            int rank = HumpRank(AliasGenerator.Words(candidate), 0, typed, 0);
+            string bare = candidate.TrimStart('#', '@');
+            if (rank < 0 && bare.Length > 0 && bare.Length < candidate.Length) rank = HumpRank(AliasGenerator.Words(bare), 0, typed, 0);
+            return rank;
+        }
+
+        /// <summary>A part-word letter outweighs any number of pieces.</summary>
+        private const int PieceWeight = 64;
+
+        /// <summary>
+        /// Each typed run must be a prefix of successive words (words may be skipped). Over every way to split the
+        /// typed text, the lowest of: typed letters that continue a word without spelling all of it (an initial or
+        /// a whole word costs nothing) times <see cref="PieceWeight"/>, plus the pieces. -1 when none fits.
+        /// </summary>
+        private static int HumpRank(List<string> words, int w, string typed, int t) =>
+            HumpRank(words, w, typed, t, new int[words.Count + 1, typed.Length + 1]);
+
+        /// <summary><paramref name="memo"/>: each (word, typed position)'s answer, plus 2 (0: not worked out yet).</summary>
+        private static int HumpRank(List<string> words, int w, string typed, int t, int[,] memo)
         {
             if (t == typed.Length) return 0;
             if (w >= words.Count) return -1;
-            if (t == 0 && !words[w].StartsWith(typed.Substring(0, 1), StringComparison.OrdinalIgnoreCase)) return -1;
+            if (memo[w, t] != 0) return memo[w, t] - 2;
+            if (t == 0 && !words[w].StartsWith(typed.Substring(0, 1), StringComparison.OrdinalIgnoreCase))
+            {
+                memo[w, t] = 1;
+                return -1;
+            }
             var word = words[w];
             int best = -1;
             // Take 1..n characters of the typed text from this word, then continue with a later word.
             for (int n = 1; n <= word.Length && t + n <= typed.Length; n++)
             {
                 if (char.ToUpperInvariant(word[n - 1]) != char.ToUpperInvariant(typed[t + n - 1])) break;
+                int piece = (n == 1 || n == word.Length ? 0 : n - 1) * PieceWeight + 1;
                 for (int next = w + 1; next <= words.Count; next++)
                 {
-                    int rest = HumpCost(words, next, typed, t + n);
-                    if (rest >= 0 && (best < 0 || rest + n - 1 < best)) best = rest + n - 1;
-                    if (best == 0) return 0;
+                    int rest = HumpRank(words, next, typed, t + n, memo);
+                    if (rest >= 0 && (best < 0 || rest + piece < best)) best = rest + piece;
                 }
             }
+            memo[w, t] = best + 2;
             return best;
         }
 
@@ -193,7 +219,7 @@ namespace Quill.Core.Completion
                 int humps = 0;
                 if (s == 2 || s == Fuzzy)
                 {
-                    Func<string, string, int> cost = s == 2 ? (Func<string, string, int>)HumpCost : FuzzyCost;
+                    Func<string, string, int> cost = s == 2 ? (Func<string, string, int>)HumpRank : FuzzyCost;
                     string label = LabelName(i);
                     int a = cost(i.Match, typed), b = label != null ? cost(label, typed) : -1;
                     humps = a < 0 ? Math.Max(b, 0) : b < 0 ? a : Math.Min(a, b);

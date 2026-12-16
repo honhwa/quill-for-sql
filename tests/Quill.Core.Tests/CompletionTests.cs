@@ -754,6 +754,22 @@ namespace Quill.Core.Tests
             Assert.Equal(1, CompletionMatcher.HumpCost("Order_Notes", typed));
         }
 
+        [Fact]
+        public void Matcher_WholeWordsBeatLettersScatteredOverLaterWords()
+        {
+            var items = new[]
+            {
+                new CompletionItem { Label = "shop_data_order_line_grid_note_entries" }, // shop + line (or shop + lin + e)
+                new CompletionItem { Label = "shop_data_order3_lost_in_new_events" },    // shop + l + i + n + e
+                new CompletionItem { Label = "shop_data_order_line_sub_returns" },
+                new CompletionItem { Label = "shop_data_order_line" },                   // shop + line, nothing after
+            };
+            var sorted = CompletionMatcher.FilterAndSort(items, "shopline", Settings);
+            Assert.Equal("shop_data_order_line", sorted[0].Label);
+            Assert.Equal("shop_data_order3_lost_in_new_events", sorted[sorted.Count - 1].Label);
+            Assert.Equal(0, CompletionMatcher.HumpCost("shop_data_order_line", "shopline"));
+        }
+
         [Theory]
         [InlineData("#moo", "moo", 1)]
         [InlineData("#moo", "mo", 1)]
