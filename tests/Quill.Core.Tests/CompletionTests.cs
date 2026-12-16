@@ -721,6 +721,23 @@ namespace Quill.Core.Tests
             Assert.Equal(-1, CompletionMatcher.FuzzyCost("efile_data_file_log", "filelogx"));
         }
 
+        [Fact]
+        public void Matcher_JoinOnTheNameBeatsLettersScatteredThroughTheCondition()
+        {
+            // "invoiceno": Invoice + No(tes) in the table's name, against letters that are only in order across the
+            // whole suggestion ("Invoice_ReferenceNumber as irn on ...": n in Reference, o in "on").
+            var items = new[]
+            {
+                new CompletionItem { Label = "Invoice_ReferenceNumber as irn on irn.InvoiceId = i.Id", FilterText = "Invoice_ReferenceNumber", Kind = CompletionKind.Join, Order = 0 },
+                new CompletionItem { Label = "Invoice_Notes as n on n.InvoiceId = i.Id", FilterText = "Invoice_Notes", Kind = CompletionKind.Join, Order = 1 },
+                new CompletionItem { Label = "Sales.Invoice_Lines as il on il.InvoiceId = i.Id", FilterText = "Invoice_Lines", Kind = CompletionKind.Join },
+            };
+            var sorted = CompletionMatcher.FilterAndSort(items, "invoiceno", Settings);
+            Assert.Equal(new[] { "Invoice_Notes" }, sorted.Select(i => i.FilterText).ToArray());
+            // The schema in front of the name still counts.
+            Assert.Equal("Invoice_Lines", CompletionMatcher.FilterAndSort(items, "sil", Settings)[0].FilterText);
+        }
+
         [Theory]
         [InlineData("ORN")]
         [InlineData("orn")]

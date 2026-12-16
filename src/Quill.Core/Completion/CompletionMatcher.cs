@@ -156,12 +156,27 @@ namespace Quill.Core.Completion
             bool camel = settings?.CamelCaseFiltering ?? true;
             bool fuzzy = settings?.FuzzyFiltering ?? true;
             int a = Score(item.Match, typed, camel, fuzzy: fuzzy);
-            if (item.FilterText != null && item.Label != item.FilterText)
+            string label = LabelName(item);
+            if (label != null)
             {
-                int b = Score(item.Label, typed, camel, fuzzy: fuzzy);
+                int b = Score(label, typed, camel, fuzzy: fuzzy);
                 if (b >= 0 && (a < 0 || b < a)) a = b;
             }
             return a;
+        }
+
+        /// <summary>
+        /// The part of an item's label that is matched as well as its filter text: the name it starts with
+        /// (Sales.Customer), not the rest of a join suggestion ("as c on c.CustomerID = ..."), whose alias and
+        /// condition would let scattered letters match. Null when there is nothing beyond the filter text.
+        /// </summary>
+        private static string LabelName(CompletionItem item)
+        {
+            if (item.FilterText == null || item.Label == null) return null;
+            string label = item.Label;
+            int space = label.IndexOf(' ');
+            if (space > 0 && item.Kind == CompletionKind.Join) label = label.Substring(0, space);
+            return label == item.FilterText ? null : label;
         }
 
         /// <summary>The items that match, best first.</summary>
@@ -179,7 +194,8 @@ namespace Quill.Core.Completion
                 if (s == 2 || s == Fuzzy)
                 {
                     Func<string, string, int> cost = s == 2 ? (Func<string, string, int>)HumpCost : FuzzyCost;
-                    int a = cost(i.Match, typed), b = i.FilterText != null ? cost(i.Label, typed) : -1;
+                    string label = LabelName(i);
+                    int a = cost(i.Match, typed), b = label != null ? cost(label, typed) : -1;
                     humps = a < 0 ? Math.Max(b, 0) : b < 0 ? a : Math.Min(a, b);
                 }
                 scored.Add((i, s, humps));
