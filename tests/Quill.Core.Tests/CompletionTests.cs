@@ -750,6 +750,34 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
+        public void Matcher_AWordMatchInALaterGroupBeatsScatteredLetters()
+        {
+            // Typing "ident": the tables only hold the letters scattered; the database has a word starting with them.
+            var items = new[]
+            {
+                new CompletionItem { Label = "BridgeEntries", Kind = CompletionKind.Table, Group = 0 },
+                new CompletionItem { Label = "RideEvents", Kind = CompletionKind.Table, Group = 0 },
+                new CompletionItem { Label = "Sales_IdentityArchive", Kind = CompletionKind.Database, Group = 2 },
+            };
+            var sorted = CompletionMatcher.FilterAndSort(items, "ident", Settings);
+            Assert.Equal("Sales_IdentityArchive", sorted[0].Label);
+            Assert.Equal(3, sorted.Count);
+        }
+
+        [Fact]
+        public void Matcher_GroupsStillOrderMatchesOfTheSameKind()
+        {
+            // Both match where a word starts: the table's group comes first.
+            var items = new[]
+            {
+                new CompletionItem { Label = "Sales_IdentityArchive", Kind = CompletionKind.Database, Group = 2 },
+                new CompletionItem { Label = "UserIdentities", Kind = CompletionKind.Table, Group = 0 },
+            };
+            var sorted = CompletionMatcher.FilterAndSort(items, "ident", Settings);
+            Assert.Equal("UserIdentities", sorted[0].Label);
+        }
+
+        [Fact]
         public void Matcher_FuzzyRanksAfterCloserMatches_TighterFirst()
         {
             var items = new[]

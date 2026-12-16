@@ -227,10 +227,17 @@ namespace Quill.Core.Completion
                 scored.Add((i, s, humps));
             }
             IEnumerable<(CompletionItem item, int score, int humps)> ordered = relevance
-                ? scored.OrderBy(x => x.score == 5 ? 1 : x.score > 1 ? 2 : x.score).ThenBy(x => x.item.Group).ThenBy(x => x.score).ThenBy(x => x.humps).ThenBy(x => x.item.Order).ThenBy(x => string.IsNullOrEmpty(typed) ? 0 : x.item.Match.Length).ThenBy(x => x.item.Match, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.item.Label, StringComparer.OrdinalIgnoreCase)
+                ? scored.OrderBy(x => Tier(x.score)).ThenBy(x => x.item.Group).ThenBy(x => x.score).ThenBy(x => x.humps).ThenBy(x => x.item.Order).ThenBy(x => string.IsNullOrEmpty(typed) ? 0 : x.item.Match.Length).ThenBy(x => x.item.Match, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.item.Label, StringComparer.OrdinalIgnoreCase)
                 : scored.OrderBy(x => x.item.Label, StringComparer.OrdinalIgnoreCase);
             return ordered.Select(x => x.item).ToList();
         }
+
+        /// <summary>
+        /// The first sort key, before the item's group: exact, then prefix (and everything when nothing is typed), then
+        /// the typed text found in the name (humps, a word start, anywhere), then letters scattered over the name. So
+        /// a database or keyword whose name holds what was typed comes before tables that only hold its letters.
+        /// </summary>
+        private static int Tier(int score) => score == 5 ? 1 : score == Fuzzy ? 3 : score > 1 ? 2 : score;
 
         /// <summary>The item to select: the best match, or null when nothing really matches (then keep the list unselected).</summary>
         public static CompletionItem Best(IReadOnlyList<CompletionItem> sorted, string typed, CompletionSettings settings)
