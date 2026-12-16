@@ -75,6 +75,7 @@ namespace Quill.Ssms.Features.ResultGrid
         private static void OnGrid(Control grid)
         {
             RowStripes.Attach(grid);
+            HorizontalWheel.Attach(grid);
             if (!GridAccess.SubscribeSelectionChanged(grid, OnSelectionChanged)) return;
             grid.GotFocus += OnGridGotFocus;
             grid.ParentChanged += OnGridGone;
