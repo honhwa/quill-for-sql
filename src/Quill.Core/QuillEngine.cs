@@ -214,6 +214,63 @@ namespace Quill.Core
             }
         }
 
+        /// <summary>Above this many rows a paste is not formatted (the formatter would hold the editor up).</summary>
+        public const int MaxFormattedPasteRows = 2000;
+
+        /// <summary>
+        /// Paste as INSERT: rows copied from a results grid (<paramref name="clipboard"/>, with or without the column
+        /// names) as INSERT statements, or into a temp table created for them, formatted with the profile. Replaces
+        /// [start, start + length) as a snippet whose first placeholder is the table's name. Null when the clipboard
+        /// does not hold grid rows.
+        /// </summary>
+        public SnippetExpansion PasteAsInsert(string clipboard, bool tempTable, string text, int start, int length, System.Globalization.CultureInfo culture = null)
+        {
+            try
+            {
+                var rows = Results.CopiedRows.Parse(clipboard, culture);
+                if (rows == null) return null;
+                bool format = rows.Rows.Count <= MaxFormattedPasteRows;
+                var textCase = Profile.TextCase ?? new TextCaseOptions();
+                string sql = Results.RowsAsInsert.Sql(rows, tempTable, Settings.Completion.Bracketing, Settings.Formatting.SqlVersion, culture,
+                    format ? null : (Func<string, string>)(k => CaseOf(k, textCase.Keyword)), format ? null : (Func<string, string>)(t => CaseOf(t, textCase.DataType)));
+                if (format)
+                {
+                    var formatted = new Formatting.SqlFormatter(PasteProfile(), Settings.Formatting).FormatDocument(sql);
+                    if (formatted.Success) sql = formatted.ApplyTo(sql);
+                }
+                var body = Results.RowsAsInsert.SnippetBody(sql.TrimEnd(), tempTable);
+                return SnippetExpander.Expand(new Snippet { Body = body }, text ?? "", Clamp(text, start), Math.Max(0, length), Profile, null, false, Settings.Formatting.SqlVersion);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static string CaseOf(string word, CaseStyle style)
+        {
+            switch (style)
+            {
+                case CaseStyle.Upper: return word.ToUpperInvariant();
+                case CaseStyle.InitialCaps:
+                case CaseStyle.InitialCapsEachWord:
+                    return string.Join(" ", word.Split(' ').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w.Substring(1)));
+                default: return word;
+            }
+        }
+
+        /// <summary>The profile with each VALUES row on one line, however wide: pasted rows read as a table.</summary>
+        private FormatProfile PasteProfile()
+        {
+            var p = Profile.Clone();
+            var v = p.Insert.Values;
+            v.StackRows = true;
+            v.Stack = StackMode.SingleLine;
+            v.BreakAfterOpenBrace = v.BreakBeforeCloseBrace = false;
+            p.Text.RightMargin = Math.Max(p.Text.RightMargin, 100000);
+            return p;
+        }
+
         /// <summary>
         /// A snippet committed from the completion list: replaces [start, start + length) (the typed shortcut) with
         /// the expanded body, following the document's newlines, the line's indentation and the profile's indent

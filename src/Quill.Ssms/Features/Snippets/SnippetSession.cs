@@ -12,7 +12,7 @@ namespace Quill.Ssms.Features.Snippets
     /// <summary>
     /// Snippets in one SQL editor view: inserts an expanded snippet (one undo unit, first placeholder selected) and
     /// then lets Tab move to the next placeholder (the last Tab goes to $end$), Shift+Tab to the previous one; Esc or
-    /// moving the caret out of the snippet ends that. Leaving a placeholder copies its text into the other
+    /// moving the caret out of the snippet ends that (Esc after filling the placeholder's twins). Leaving a placeholder copies its text into the other
     /// placeholders with the same name, so "cursor_name" typed once fills every occurrence.
     /// Runs as a command handler after completion: Tab still commits an open list first.
     /// </summary>
@@ -110,6 +110,9 @@ namespace Quill.Ssms.Features.Snippets
                 case BackTab:
                     return Move(-1);
                 case Std2KCmd.Cancel:
+                    // Esc keeps what was typed: the placeholder's twins get it too, as with Tab.
+                    var field = FieldAt(_view.TextBuffer.CurrentSnapshot, _view.Caret.Position.BufferPosition.Position);
+                    if (field != null) Sync(field);
                     Stop();
                     return false;
             }

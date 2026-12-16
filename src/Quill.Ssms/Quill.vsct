@@ -189,6 +189,29 @@
           <LocCanonicalName>.Quill.ReopenClosedTab</LocCanonicalName>
         </Strings>
       </Button>
+      <!-- SQL editor context menu, below the Quill submenu: shown while the clipboard holds rows from a results grid. -->
+      <Button guid="guidQuillCmdSet" id="cmdidPasteAsInsert" priority="0x0200" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpSqlEditorContextQuill" />
+        <Icon guid="ImageCatalogGuid" id="Paste" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>Paste as &amp;INSERT</ButtonText>
+          <CanonicalName>.Quill.PasteAsInsert</CanonicalName>
+          <LocCanonicalName>.Quill.PasteAsInsert</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidPasteAsInsertTemp" priority="0x0210" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpSqlEditorContextQuill" />
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>Paste as INSERT into #&amp;Temp Table</ButtonText>
+          <CanonicalName>.Quill.PasteAsInsertTemp</CanonicalName>
+          <LocCanonicalName>.Quill.PasteAsInsertTemp</LocCanonicalName>
+        </Strings>
+      </Button>
       <Button guid="guidQuillCmdSet" id="cmdidRenameTab" priority="0x0100" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpDocTabQuill" />
         <Icon guid="ImageCatalogGuid" id="Rename" />
@@ -394,6 +417,8 @@
       <IDSymbol name="cmdidCheckForUpdates" value="0x0210" />
       <IDSymbol name="cmdidEditMyServers" value="0x0211" />
       <IDSymbol name="cmdidAbout" value="0x0212" />
+      <IDSymbol name="cmdidPasteAsInsert" value="0x0213" />
+      <IDSymbol name="cmdidPasteAsInsertTemp" value="0x0214" />
       <IDSymbol name="cmdidMyServersFirst" value="0x0400" />
     </GuidSymbol>
 

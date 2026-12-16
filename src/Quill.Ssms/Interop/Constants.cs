@@ -56,6 +56,8 @@ namespace Quill.Ssms.Interop
         public const uint CheckForUpdates = 0x0210;
         // 0x0211 and 0x0400-0x043F: My Servers (Features/ObjectExplorer/MyServers).
         public const uint About = 0x0212;
+        public const uint PasteAsInsert = 0x0213;
+        public const uint PasteAsInsertTemp = 0x0214;
     }
 
     internal static class Std2KCmd
