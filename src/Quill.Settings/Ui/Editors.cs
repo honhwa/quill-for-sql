@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using System.Windows.Data;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -405,12 +406,19 @@ namespace Quill.Settings.Ui
             _list.Add(item);
             Changed();
             Rebuild();
-            // Start typing in the new row's first text cell.
+            // Start typing in the new row's first text cell: its text (a default like *) selected, so typing replaces it.
             var first = _grid.Children.OfType<FrameworkElement>()
                 .Where(e => Grid.GetRow(e) == _list.Count)
                 .Select(e => e as TextBox ?? (e as SuggestBox)?.Box)
                 .FirstOrDefault(t => t != null);
-            first?.Focus();
+            if (first == null) return;
+            // Once the new row is laid out: focus before that does not take.
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                Keyboard.Focus(first);
+                first.SelectAll();
+                first.BringIntoView();
+            }));
         }
 
         private void Move(object item, int delta)
