@@ -327,8 +327,7 @@ namespace Quill.Ssms.Features.Tabs
             var settings = Settings;
             if (!settings.SmartNames || !IsUntitled(state.Window)) return null;
             var engine = QuillHost.Engine;
-            var keywordCase = engine.Profile?.TextCase?.Keyword ?? CaseStyle.Upper;
-            return TabNamer.Suggest(text, keywordCase, settings.MaxNameLength, engine.Settings.Formatting?.SqlVersion ?? 170);
+            return TabNamer.Suggest(text, settings.MaxNameLength, engine.Settings.Formatting?.SqlVersion ?? 170);
         }
 
         /// <summary>Drops the name from the SQL once the window has a file of its own (saved), or the setting went off.</summary>

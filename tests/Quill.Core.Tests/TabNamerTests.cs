@@ -34,18 +34,20 @@ namespace Quill.Core.Tests
         [InlineData("truncate table dbo.Staging", "TRUNCATE Staging")]
         [InlineData("exec dbo.GetOrders @Id = 1", "EXEC GetOrders")]
         [InlineData("execute @rc = dbo.GetOrders", "EXEC GetOrders")]
-        [InlineData("create procedure dbo.GetOrders as select 1", "PROC GetOrders")]
-        [InlineData("create or alter proc dbo.GetOrders as begin select 1 from Orders end", "PROC GetOrders")]
+        [InlineData("create procedure dbo.GetOrders as select 1", "SP GetOrders")]
+        [InlineData("create or alter proc dbo.GetOrders as begin select 1 from Orders end", "SP GetOrders")]
         [InlineData("alter view dbo.vOrders as select * from Orders", "VIEW vOrders")]
         [InlineData("create table #work (Id int)", "TABLE #work")]
         [InlineData("create nonclustered index IX_Orders_Date on dbo.Orders (OrderDate)", "INDEX IX_Orders_Date")]
         public void OtherStatements_VerbAndTarget(string sql, string expected) => Assert.Equal(expected, TabNamer.Suggest(sql));
 
         [Fact]
-        public void Verb_FollowsTheKeywordCase()
+        public void TheTypeIsALabelInCapitals()
         {
-            Assert.Equal("update Customers", TabNamer.Suggest("UPDATE Customers SET a = 1", CaseStyle.Lower));
-            Assert.Equal("Exec GetOrders", TabNamer.Suggest("exec GetOrders", CaseStyle.InitialCaps));
+            // The type is a label: capitals, whatever case the SQL is in.
+            Assert.Equal("UPDATE Customers", TabNamer.Suggest("update Customers set a = 1"));
+            Assert.Equal("EXEC GetOrders", TabNamer.Suggest("Exec GetOrders"));
+            Assert.Equal("TRG Audit", TabNamer.Suggest("create trigger dbo.Audit on T after insert as select 1"));
         }
 
         [Theory]
@@ -68,9 +70,9 @@ namespace Quill.Core.Tests
 
         [Theory]
         // A procedure, view, function or trigger names the window, whatever comment comes first.
-        [InlineData(Header + "alter PROCEDURE [dbo].[Shipment_GetHeader] @Id int AS SELECT 1", "PROC Shipment_GetHeader")]
+        [InlineData(Header + "alter PROCEDURE [dbo].[Shipment_GetHeader] @Id int AS SELECT 1", "SP Shipment_GetHeader")]
         [InlineData("-- fix for the totals\nCREATE OR ALTER VIEW sales.OpenOrders AS SELECT * FROM Orders", "VIEW OpenOrders")]
-        [InlineData("SET ANSI_NULLS ON\nGO\n" + Header + "CREATE FUNCTION dbo.Margin (@x int) RETURNS int AS BEGIN RETURN @x END", "FUNCTION Margin")]
+        [InlineData("SET ANSI_NULLS ON\nGO\n" + Header + "CREATE FUNCTION dbo.Margin (@x int) RETURNS int AS BEGIN RETURN @x END", "FN Margin")]
         // Otherwise a header block gives its description, past the fields and commented-out code.
         [InlineData(Header + "select * from Shipments", "Shipment header for the portal")]
         [InlineData("-- Author: Sam Doe\n-- Date: 2026-01-02\n-- EXEC dbo.Rebuild 1\nselect * from Shipments s join Carriers c on c.Id = s.CarrierId", "Shipments, Carriers")]
@@ -119,6 +121,28 @@ namespace Quill.Core.Tests
             var name = TabNamer.Suggest("-- " + new string('x', 100), maxLength: 20);
             Assert.Equal(20, name.Length);
             Assert.EndsWith("…", name);
+        }
+
+        [Theory]
+        [InlineData("SP GetOrders", "SP", "GetOrders", TabBadge.Defines)]
+        [InlineData("EXEC GetOrders", "EXEC", "GetOrders", TabBadge.Runs)]
+        [InlineData("UPDATE Customers", "UPDATE", "Customers", TabBadge.Changes)]
+        [InlineData("TRUNCATE TABLE x", "TRUNCATE", "TABLE x", TabBadge.Removes)]
+        public void SplitBadge_TheLabelAndTheName(string name, string badge, string rest, TabBadge kind)
+        {
+            Assert.True(TabNamer.SplitBadge(name, out var b, out var r, out var k));
+            Assert.Equal((badge, rest, kind), (b, r, k));
+        }
+
+        [Theory]
+        [InlineData("Orders, Customers")]
+        [InlineData("month-end totals")]
+        [InlineData("Update customer emails")] // a title, not the label
+        [InlineData("SP")]
+        public void SplitBadge_NoLabel(string name)
+        {
+            Assert.False(TabNamer.SplitBadge(name, out _, out var rest, out _));
+            Assert.Equal(name, rest);
         }
     }
 }

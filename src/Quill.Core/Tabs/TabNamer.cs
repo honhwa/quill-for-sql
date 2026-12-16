@@ -10,22 +10,56 @@ namespace Quill.Core.Tabs
     /// <summary>
     /// A short name for a query window from what it holds, for tabs that have no name of their own (SSMS's
     /// SQLQuery1.sql, SQLQuery2.sql ...):
-    /// - a procedure, view, function or trigger the script creates or alters: "PROC GetOrders", whatever
-    ///   header comment comes before it;
+    /// - a procedure, view, function or trigger the script creates or alters, whatever
+    ///   header comment comes before it ("SP GetOrders");
     /// - else a comment the text starts with that reads as a title ("-- month-end totals"). In a header block,
     ///   fields like "Created By:" and "Updated On:", commented-out code ("-- EXEC dbo.p ...") and rulers are
     ///   passed over; a "Description:" or "Purpose:" line gives its text;
     /// - else the first statement that does something, by what it touches: "Orders, Customers" for a SELECT,
     ///   "UPDATE Customers", "EXEC GetOrders".
+    /// What a name starts with (SP, FN, VIEW, TRG, EXEC, UPDATE ...) is a label, in capitals whatever the
+    /// keyword case: Quill's tab list shows it as a colored badge (<see cref="SplitBadge"/>), a tab as text.
     /// Works from the lexer alone, so half-typed SQL still gets a name. Null when nothing names it (empty,
     /// SELECT 1, only declarations).
     /// </summary>
+    /// <summary>What a name's label says the window does, for the badge's color.</summary>
+    public enum TabBadge { None, Defines, Runs, Changes, Removes }
+
     public static class TabNamer
     {
         public const int DefaultMaxLength = 40;
+
+        /// <summary>The labels a name may start with, by what the window does.</summary>
+        private static readonly Dictionary<string, TabBadge> Badges = new Dictionary<string, TabBadge>(StringComparer.Ordinal)
+        {
+            ["SP"] = TabBadge.Defines, ["FN"] = TabBadge.Defines, ["VIEW"] = TabBadge.Defines, ["TRG"] = TabBadge.Defines,
+            ["TABLE"] = TabBadge.Defines, ["INDEX"] = TabBadge.Defines, ["TYPE"] = TabBadge.Defines, ["SCHEMA"] = TabBadge.Defines,
+            ["EXEC"] = TabBadge.Runs,
+            ["UPDATE"] = TabBadge.Changes, ["INSERT"] = TabBadge.Changes, ["MERGE"] = TabBadge.Changes,
+            ["DELETE"] = TabBadge.Removes, ["TRUNCATE"] = TabBadge.Removes,
+        };
+
+        /// <summary>
+        /// "SP GetOrders" -> badge "SP" (<paramref name="kind"/> Defines) and "GetOrders". False, the name whole in
+        /// <paramref name="rest"/>, when it starts with no label (a SELECT's tables, a comment, a name typed in).
+        /// </summary>
+        public static bool SplitBadge(string name, out string badge, out string rest, out TabBadge kind)
+        {
+            badge = null;
+            rest = name ?? "";
+            kind = TabBadge.None;
+            if (string.IsNullOrEmpty(name)) return false;
+            int space = name.IndexOf(' ');
+            if (space <= 0 || space == name.Length - 1) return false;
+            string first = name.Substring(0, space);
+            if (!Badges.TryGetValue(first, out kind)) return false;
+            badge = first;
+            rest = name.Substring(space + 1).TrimStart();
+            return true;
+        }
         private const int MaxScan = 100000;
 
-        public static string Suggest(string sql, CaseStyle keywordCase = CaseStyle.Upper, int maxLength = DefaultMaxLength, int sqlVersion = 170)
+        public static string Suggest(string sql, int maxLength = DefaultMaxLength, int sqlVersion = 170)
         {
             if (string.IsNullOrWhiteSpace(sql)) return null;
             if (sql.Length > MaxScan) sql = sql.Substring(0, MaxScan);
@@ -39,7 +73,7 @@ namespace Quill.Core.Tabs
                 return null;
             }
             if (tokens == null) return null;
-            string statement = FromStatements(tokens.Where(IsCode).Select(t => new Tok(t)).ToList(), keywordCase, out bool module);
+            string statement = FromStatements(tokens.Where(IsCode).Select(t => new Tok(t)).ToList(), out bool module);
             string name = module ? statement : LeadingComment(tokens) ?? statement;
             return name == null ? null : Clip(name, Math.Max(8, maxLength));
         }
@@ -154,7 +188,7 @@ namespace Quill.Core.Tabs
         };
 
         /// <summary>The first statement's name; <paramref name="module"/>: it creates or alters a procedure, view, function or trigger.</summary>
-        private static string FromStatements(List<Tok> code, CaseStyle keywordCase, out bool module)
+        private static string FromStatements(List<Tok> code, out bool module)
         {
             module = false;
             var ctes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -168,7 +202,7 @@ namespace Quill.Core.Tabs
                     if (i >= code.Count) return null;
                 }
                 if (!Verbs.Contains(code[i].Upper)) continue;
-                string name = Statement(code, start, i, keywordCase, ctes);
+                string name = Statement(code, start, i, ctes);
                 if (name == null) continue;
                 module = (code[i].Upper == "CREATE" || code[i].Upper == "ALTER") && IsModule(code, i + 1);
                 return name;
@@ -203,10 +237,10 @@ namespace Quill.Core.Tabs
         }
 
         /// <summary>The name for the statement whose verb is at <paramref name="v"/> (its WITH, if any, at <paramref name="start"/>).</summary>
-        private static string Statement(List<Tok> code, int start, int v, CaseStyle keywordCase, HashSet<string> ctes)
+        private static string Statement(List<Tok> code, int start, int v, HashSet<string> ctes)
         {
             string verb = code[v].Upper;
-            string K(string word) => Keyword(word, keywordCase);
+            string K(string word) => word;
             switch (verb)
             {
                 case "SELECT":
@@ -272,10 +306,10 @@ namespace Quill.Core.Tabs
                     switch (code[i].Upper)
                     {
                         case "PROC":
-                        case "PROCEDURE": kind = "PROC"; break;
+                        case "PROCEDURE": kind = "SP"; break;
                         case "VIEW": kind = "VIEW"; break;
-                        case "FUNCTION": kind = "FUNCTION"; break;
-                        case "TRIGGER": kind = "TRIGGER"; break;
+                        case "FUNCTION": kind = "FN"; break;
+                        case "TRIGGER": kind = "TRG"; break;
                         case "TABLE": kind = "TABLE"; break;
                         case "INDEX": kind = "INDEX"; break;
                         case "TYPE": kind = "TYPE"; break;
@@ -426,17 +460,6 @@ namespace Quill.Core.Tabs
             if (name.Length >= 2 && ((name[0] == '[' && name[name.Length - 1] == ']') || (name[0] == '"' && name[name.Length - 1] == '"')))
                 return name.Substring(1, name.Length - 2).Replace("]]", "]");
             return name;
-        }
-
-        private static string Keyword(string word, CaseStyle style)
-        {
-            switch (style)
-            {
-                case CaseStyle.Lower: return word.ToLowerInvariant();
-                case CaseStyle.InitialCaps:
-                case CaseStyle.InitialCapsEachWord: return word.Substring(0, 1) + word.Substring(1).ToLowerInvariant();
-                default: return word;
-            }
         }
 
         private static string Clip(string name, int max)

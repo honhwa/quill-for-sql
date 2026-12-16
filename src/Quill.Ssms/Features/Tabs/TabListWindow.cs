@@ -38,6 +38,7 @@ namespace Quill.Ssms.Features.Tabs
         private readonly StackPanel _rowsPanel = new StackPanel();
         private readonly ScrollViewer _rowsScroll;
         private readonly TextBlock _previewTitle;
+        private readonly Border _previewTitleLine = new Border();
         private readonly TextBlock _previewInfo;
         private readonly TextBlock _preview;
         private readonly SqlColors _sql;
@@ -179,7 +180,8 @@ namespace Quill.Ssms.Features.Tabs
             _previewTitle = new TextBlock { FontWeight = FontWeights.SemiBold, Foreground = _t.Strong, TextTrimming = TextTrimming.CharacterEllipsis };
             _previewInfo = new TextBlock { Foreground = _t.Faint, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
             var previewHead = new StackPanel { Margin = new Thickness(14, 10, 14, 8) };
-            previewHead.Children.Add(_previewTitle);
+            _previewTitleLine.Child = _previewTitle;
+            previewHead.Children.Add(_previewTitleLine);
             previewHead.Children.Add(_previewInfo);
             _sql = SqlColors.For((_t.Editor as SolidColorBrush)?.Color ?? Colors.Black);
             _preview = new TextBlock { FontFamily = _t.Mono, FontSize = _t.MonoSize, Foreground = _sql.Text ?? _t.Text, Margin = new Thickness(14, 8, 14, 14) };
@@ -684,12 +686,12 @@ namespace Quill.Ssms.Features.Tabs
             var names = new StackPanel();
             var name = new TextBlock
             {
-                Text = string.IsNullOrEmpty(r.Name) ? r.SsmsName : r.Name,
                 Foreground = row.Open != null ? _t.Strong : _t.Text,
                 FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
-            names.Children.Add(name);
+            // SP, EXEC, UPDATE ... as a chip before the name.
+            names.Children.Add(TabBadgeChip.WithName(string.IsNullOrEmpty(r.Name) ? r.SsmsName : r.Name, name, _t));
             var where = new List<string>();
             if (!string.IsNullOrEmpty(r.Server)) where.Add(string.IsNullOrEmpty(r.Database) ? r.Server : r.Server + "  ·  " + r.Database);
             if (!string.IsNullOrEmpty(r.Name) && !string.Equals(r.Name, r.SsmsName, StringComparison.OrdinalIgnoreCase)) where.Add(r.SsmsName);
@@ -812,7 +814,10 @@ namespace Quill.Ssms.Features.Tabs
                 return;
             }
             var r = row.Record;
-            _previewTitle.Text = string.IsNullOrEmpty(r.Name) ? r.SsmsName : r.Name;
+            // The title moves into a new line with its chip (or back on its own): out of the last one first.
+            _previewTitleLine.Child = null;
+            if (_previewTitle.Parent is Panel holder) holder.Children.Remove(_previewTitle);
+            _previewTitleLine.Child = TabBadgeChip.WithName(string.IsNullOrEmpty(r.Name) ? r.SsmsName : r.Name, _previewTitle, _t);
             _previewInfo.Text = (string.IsNullOrEmpty(r.Server) ? "not connected" : r.Server + (string.IsNullOrEmpty(r.Database) ? "" : "." + r.Database))
                 + (ShownFile(r).Length == 0 ? "" : "    " + ShownFile(r));
             if (row.Other != null)
