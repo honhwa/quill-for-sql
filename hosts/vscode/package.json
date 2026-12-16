@@ -2,7 +2,7 @@
   "name": "quill-sql",
   "displayName": "Quill SQL",
   "description": "T-SQL formatting and completion with Quill, shared with the SSMS add-in.",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "publisher": "local",
   "private": true,
   "license": "MIT",
