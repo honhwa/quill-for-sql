@@ -10,9 +10,13 @@ namespace Quill.Core.Tabs
     /// <summary>
     /// A short name for a query window from what it holds, for tabs that have no name of their own (SSMS's
     /// SQLQuery1.sql, SQLQuery2.sql ...):
-    /// - a comment the text starts with ("-- month-end totals");
+    /// - a procedure, view, function or trigger the script creates or alters: "PROC GetOrders", whatever
+    ///   header comment comes before it;
+    /// - else a comment the text starts with that reads as a title ("-- month-end totals"). In a header block,
+    ///   fields like "Created By:" and "Updated On:", commented-out code ("-- EXEC dbo.p ...") and rulers are
+    ///   passed over; a "Description:" or "Purpose:" line gives its text;
     /// - else the first statement that does something, by what it touches: "Orders, Customers" for a SELECT,
-    ///   "UPDATE Customers", "EXEC GetOrders", "PROC GetOrders" for CREATE / ALTER PROCEDURE.
+    ///   "UPDATE Customers", "EXEC GetOrders".
     /// Works from the lexer alone, so half-typed SQL still gets a name. Null when nothing names it (empty,
     /// SELECT 1, only declarations).
     /// </summary>
@@ -35,7 +39,8 @@ namespace Quill.Core.Tabs
                 return null;
             }
             if (tokens == null) return null;
-            string name = LeadingComment(tokens) ?? FromStatements(tokens.Where(IsCode).Select(t => new Tok(t)).ToList(), keywordCase);
+            string statement = FromStatements(tokens.Where(IsCode).Select(t => new Tok(t)).ToList(), keywordCase, out bool module);
+            string name = module ? statement : LeadingComment(tokens) ?? statement;
             return name == null ? null : Clip(name, Math.Max(8, maxLength));
         }
 
@@ -67,11 +72,48 @@ namespace Quill.Core.Tabs
             return null;
         }
 
-        /// <summary>The comment's words, or null for a ruler or a blank line ("-----", "*****", "====").</summary>
+        /// <summary>
+        /// The comment line as a title, or null: a ruler or blank line ("-----", "*****", "===="), a header field
+        /// ("Created By : someone", "Updated On: 1 May"), or commented-out code. A Description or Purpose field
+        /// gives its text.
+        /// </summary>
         private static string Meaningful(string line)
         {
             var text = line.Trim().Trim('*', '-', '=', '#', '/', '~', '+', '_').Trim();
-            return text.Any(char.IsLetterOrDigit) ? text : null;
+            if (!text.Any(char.IsLetterOrDigit)) return null;
+            var field = HeaderField.Match(text);
+            if (field.Success)
+            {
+                if (!Described.IsMatch(field.Groups[1].Value)) return null;
+                text = text.Substring(field.Length).Trim().Trim('*', '-', '=', '#', '~', '+', '_').Trim();
+                return text.Any(char.IsLetterOrDigit) ? text : null;
+            }
+            return LooksLikeCode(text) ? null : text;
+        }
+
+        /// <summary>"Created By :", "Author:", "Change history:": a label from a header block, then a colon.</summary>
+        private static readonly System.Text.RegularExpressions.Regex HeaderField = new System.Text.RegularExpressions.Regex(
+            @"^((?:created|create|creation|author|authored|written|modified|modify|updated|update|changed|change|changes|revised|revision|" +
+            @"reviewed|requested|date|history|version|ticket|jira|task|issue|bug|story|copyright|object|procedure|proc|function|view|trigger|" +
+            @"name|sp|parameters?|params|returns?|output|example|examples|usage|exec|execute|test|tested|notes?|comments?|" +
+            @"description|desc|purpose|summary|title|details)\b[\w .()/-]{0,20}?)\s*:\s*",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        /// <summary>Header fields whose text says what the script is for.</summary>
+        private static readonly System.Text.RegularExpressions.Regex Described = new System.Text.RegularExpressions.Regex(
+            @"^(description|desc|purpose|summary|title)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        /// <summary>
+        /// Commented-out SQL: EXEC, DECLARE, USE or GO, or another statement word followed by code (a dot, a
+        /// bracket, *, @, = or a parenthesis), so a title like "Update customer emails" still counts.
+        /// </summary>
+        private static bool LooksLikeCode(string text)
+        {
+            int space = text.IndexOfAny(new[] { ' ', '\t', '[', '(' });
+            string first = (space < 0 ? text : text.Substring(0, space)).ToUpperInvariant();
+            if (first == "EXEC" || first == "EXECUTE" || first == "DECLARE" || first == "USE" || first == "GO") return true;
+            if (!StatementStarts.Contains(first) && first != "DROP" && first != "FROM" && first != "WHERE") return false;
+            return text.IndexOfAny(new[] { '.', '[', '*', '@', '=', '(' }) >= 0;
         }
 
         // ---------------------------------------------------------------- the first statement that does something
@@ -111,8 +153,10 @@ namespace Quill.Core.Tabs
             "AS", "APPLY", "PIVOT", "UNPIVOT", "TABLESAMPLE", "WINDOW", "INTO", "FROM", "DEFAULT", "EXEC", "EXECUTE",
         };
 
-        private static string FromStatements(List<Tok> code, CaseStyle keywordCase)
+        /// <summary>The first statement's name; <paramref name="module"/>: it creates or alters a procedure, view, function or trigger.</summary>
+        private static string FromStatements(List<Tok> code, CaseStyle keywordCase, out bool module)
         {
+            module = false;
             var ctes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < code.Count; i++)
             {
@@ -125,9 +169,20 @@ namespace Quill.Core.Tabs
                 }
                 if (!Verbs.Contains(code[i].Upper)) continue;
                 string name = Statement(code, start, i, keywordCase, ctes);
-                if (name != null) return name;
+                if (name == null) continue;
+                module = (code[i].Upper == "CREATE" || code[i].Upper == "ALTER") && IsModule(code, i + 1);
+                return name;
             }
             return null;
+        }
+
+        /// <summary>After CREATE / ALTER (and OR ALTER): PROC, PROCEDURE, VIEW, FUNCTION or TRIGGER.</summary>
+        private static bool IsModule(List<Tok> code, int i)
+        {
+            if (At(code, i, "OR", "ALTER")) i += 2;
+            if (i >= code.Count) return false;
+            string kind = code[i].Upper;
+            return kind == "PROC" || kind == "PROCEDURE" || kind == "VIEW" || kind == "FUNCTION" || kind == "TRIGGER";
         }
 
         /// <summary>The CTE names of a WITH (not tables): "WITH a AS (...), b (x, y) AS (...)". Returns the index after them.</summary>

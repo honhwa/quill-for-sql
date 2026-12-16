@@ -55,6 +55,31 @@ namespace Quill.Core.Tests
         [InlineData("  \n\n-- trailing spaces   \nselect 1", "trailing spaces")]
         public void LeadingComment_IsTheName(string sql, string expected) => Assert.Equal(expected, TabNamer.Suggest(sql.Replace("\n", "\r\n")));
 
+        private const string Header =
+            "-- =============================================\n" +
+            "-- Created By  : Sam Doe\n" +
+            "-- Created On  : 27 Apr 2021\n" +
+            "-- Description : Shipment header for the portal\n" +
+            "-- EXEC [dbo].[Shipment_GetHeader] 'abc'\n" +
+            "-- =============================================\n" +
+            "-- Updated By  : Lee Park\n" +
+            "-- Updated On  : 09 Sep 2022\n" +
+            "-- =============================================\n";
+
+        [Theory]
+        // A procedure, view, function or trigger names the window, whatever comment comes first.
+        [InlineData(Header + "alter PROCEDURE [dbo].[Shipment_GetHeader] @Id int AS SELECT 1", "PROC Shipment_GetHeader")]
+        [InlineData("-- fix for the totals\nCREATE OR ALTER VIEW sales.OpenOrders AS SELECT * FROM Orders", "VIEW OpenOrders")]
+        [InlineData("SET ANSI_NULLS ON\nGO\n" + Header + "CREATE FUNCTION dbo.Margin (@x int) RETURNS int AS BEGIN RETURN @x END", "FUNCTION Margin")]
+        // Otherwise a header block gives its description, past the fields and commented-out code.
+        [InlineData(Header + "select * from Shipments", "Shipment header for the portal")]
+        [InlineData("-- Author: Sam Doe\n-- Date: 2026-01-02\n-- EXEC dbo.Rebuild 1\nselect * from Shipments s join Carriers c on c.Id = s.CarrierId", "Shipments, Carriers")]
+        [InlineData("-- SELECT * FROM dbo.Old\n-- Update customer emails\nupdate Customers set Email = ''", "Update customer emails")]
+        // A title still wins over the query's tables, and a table is not a module.
+        [InlineData("-- month-end totals\nCREATE TABLE dbo.Totals (Id int)", "month-end totals")]
+        [InlineData("-- Notes - month end\nselect * from Totals", "Notes - month end")]
+        public void HeaderComments_PassedOverForWhatMatters(string sql, string expected) => Assert.Equal(expected, TabNamer.Suggest(sql.Replace("\n", "\r\n")));
+
         [Theory]
         [InlineData("declare @x int = 1; set @x = 2; select * from Orders", "Orders")]
         [InlineData("use Sales\ngo\nselect * from Orders", "Orders")]
