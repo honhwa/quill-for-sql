@@ -91,12 +91,33 @@ namespace Quill.Ssms
             return NextQueryStatus(ref pguidCmdGroup, cCmds, prgCmds, pCmdText);
         }
 
+        /// <summary>Ctrl+Shift+T is down: the keys of Reopen Closed Tab, not Transpose Word from a menu or another binding.</summary>
+        private static bool ReopenKeysDown()
+        {
+            try
+            {
+                return System.Windows.Input.Keyboard.Modifiers == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift) &&
+                       System.Windows.Input.Keyboard.IsKeyDown(System.Windows.Input.Key.T);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         public int Exec(ref Guid pguidCmdGroup, uint nCmdID, uint nCmdexecopt, IntPtr pvaIn, IntPtr pvaOut)
         {
             try
             {
                 if (pguidCmdGroup == Guids.VSStd2K)
                 {
+                    // SSMS 22's editor binds Ctrl+Shift+T to Transpose Word, ahead of Quill's Reopen Closed Tab (a
+                    // global binding), and its Transpose Word can loop forever. Ctrl+Shift+T reopens the last closed window.
+                    if (nCmdID == Std2KCmd.TransposeWord && ReopenKeysDown())
+                    {
+                        if (!OleCmdExecOpt.IsQueryParameterList(nCmdexecopt)) Features.Tabs.TabsFeature.ReopenLastClosed();
+                        return HResult.S_OK;
+                    }
                     if (nCmdID != Std2KCmd.TypeChar && CompletionOn)
                     {
                         var group = pguidCmdGroup;

@@ -61,6 +61,7 @@ namespace Quill.Ssms.Interop
     internal static class Std2KCmd
     {
         public const uint TypeChar = 1;      // ECMD_TYPECHAR
+        public const uint TransposeWord = 88; // ECMD_TRANSPOSEWORD: Ctrl+Shift+T in SSMS 22's editor
         public const uint Backspace = 2;
         public const uint Return = 3;
         public const uint Tab = 4;
