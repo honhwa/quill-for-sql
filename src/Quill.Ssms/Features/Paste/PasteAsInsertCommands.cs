@@ -10,7 +10,8 @@ namespace Quill.Ssms.Features.Paste
     /// <summary>
     /// Paste as INSERT and Paste as INSERT into #Temp (SQL editor context menu): rows copied from a results grid
     /// (Copy with Headers, or Copy) go into the editor as INSERT statements, the table's name selected so typing
-    /// names it. The commands show only while the clipboard holds rows; that is worked out once per clipboard change.
+    /// names it. The commands show only while the clipboard holds text that reads as rows; that is worked out once per
+    /// clipboard change (again when the clipboard was busy).
     /// </summary>
     internal static class PasteAsInsertCommands
     {
@@ -29,8 +30,11 @@ namespace Quill.Ssms.Features.Paste
                 uint sequence = GetClipboardSequenceNumber();
                 if (sequence != _checkedSequence || sequence == 0)
                 {
+                    string text = ClipboardText(out bool locked);
+                    // Another program had the clipboard open: ask again next time rather than remember "no rows".
+                    if (locked) return false;
                     _checkedSequence = sequence;
-                    _hasRows = CopiedRows.Parse(ClipboardText()) != null;
+                    _hasRows = CopiedRows.Parse(text) != null;
                 }
                 return _hasRows;
             }
@@ -44,7 +48,7 @@ namespace Quill.Ssms.Features.Paste
         {
             var view = ActiveView();
             if (view == null) return;
-            string clipboard = ClipboardText();
+            string clipboard = ClipboardText(out _);
             if (string.IsNullOrEmpty(clipboard))
             {
                 QuillHost.SetStatus("Quill: the clipboard holds no text");
@@ -73,15 +77,17 @@ namespace Quill.Ssms.Features.Paste
                 QuillHost.SetStatus("Quill: pasted as INSERT - type the table's name, then Tab");
         }
 
-        private static string ClipboardText()
+        private static string ClipboardText(out bool locked)
         {
+            locked = false;
             try
             {
                 return Clipboard.ContainsText() ? Clipboard.GetText() : null;
             }
             catch (ExternalException)
             {
-                return null; // another program has the clipboard open
+                locked = true; // another program has the clipboard open
+                return null;
             }
         }
 
