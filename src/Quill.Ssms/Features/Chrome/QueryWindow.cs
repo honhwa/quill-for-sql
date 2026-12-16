@@ -153,10 +153,10 @@ namespace Quill.Ssms.Features.Chrome
             ChromeGuard.Run("tab double-click", () =>
             {
                 bool wanted = Tab != null;
-                bool smart = engine.Settings.Tabs?.SmartNames ?? true;
                 if (EnsureTab(wanted, searchTab))
                 {
-                    _tab.SetDoubleClick(wanted && smart ? (Action)(() => TabsFeature.ToggleLock(Tab)) : null,
+                    // Double-click: rename (the name it shows, selected: Enter keeps it as it is).
+                    _tab.SetDoubleClick(wanted ? (Action)(() => TabsFeature.AskRename(Tab)) : null,
                         wanted ? (Action)(() => TabsFeature.TabRightClicked(Tab)) : null);
                     TabListButton.Hook(_tab.Element);
                 }

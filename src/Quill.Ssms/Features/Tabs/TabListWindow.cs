@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -65,6 +66,10 @@ namespace Quill.Ssms.Features.Tabs
         private Point? _pointer;
         private Row _shown;
         private bool _closing;
+        /// <summary>A dialog of the list's own is up (Rename): losing focus to it does not close the list.</summary>
+        private bool _modal;
+        /// <summary>A row's right-click menu, while it is open.</summary>
+        private Popup _menu;
         /// <summary>Ctrl+Tab's "Show all tabs" was clicked: the full list opens as this closes.</summary>
         private bool _openListAfter;
 
@@ -254,7 +259,7 @@ namespace Quill.Ssms.Features.Tabs
                 VerticalAlignment = VerticalAlignment.Center,
                 Text = _switcher
                     ? "Tab, Shift+Tab: move    Let go of Ctrl: switch"
-                    : "Up, Down: pick    Enter: switch to it or reopen it    Shift+Delete: forget a closed tab    Esc: close",
+                    : "Up, Down: pick    Enter: switch to it or reopen it    Right-click: rename    Shift+Delete: forget a closed tab    Esc: close",
             };
             // Ctrl+Tab: the full list (closed windows, the filter) one click away; Esc is no way out while Ctrl is
             // held (Ctrl+Esc is Windows' Start menu).
@@ -308,8 +313,11 @@ namespace Quill.Ssms.Features.Tabs
                 }
                 else if (_switcher) OnSwitcherKey(e);
             };
-            Deactivated += (s, e) => CloseList();
-            SourceInitialized += (s, e) => _keys = new KeyHook(this, CloseList);
+            Deactivated += (s, e) =>
+            {
+                if (!_modal) CloseList();
+            };
+            SourceInitialized += (s, e) => _keys = new KeyHook(this, Escape);
             Closing += (s, e) => SaveLayout();
             Closed += (s, e) =>
             {
@@ -469,6 +477,13 @@ namespace Quill.Ssms.Features.Tabs
                 default: return;
             }
             e.Handled = true;
+        }
+
+        /// <summary>Esc: closes a row's menu if one is open, else the list.</summary>
+        private void Escape()
+        {
+            if (_menu != null && _menu.IsOpen) _menu.IsOpen = false;
+            else CloseList();
         }
 
         private void CloseList()
@@ -825,6 +840,14 @@ namespace Quill.Ssms.Features.Tabs
                 _selected = index;
                 Choose(row);
             };
+            border.MouseRightButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                _selected = index;
+                Paint();
+                ShowPreview();
+                ShowMenu(row);
+            };
             row.Element = border;
             _rowsPanel.Children.Add(border);
         }
@@ -1019,6 +1042,105 @@ namespace Quill.Ssms.Features.Tabs
             {
                 QuillHost.SetStatus("Quill: could not switch to that window - " + ex.Message);
             }
+        }
+
+        // ---------------------------------------------------------------- a row's menu
+
+        /// <summary>Right-click on a query window's row: switch to it or reopen it, rename it, forget a closed one.</summary>
+        private void ShowMenu(Row row)
+        {
+            if (_switcher || row.Other != null) return;
+            if (_menu != null) _menu.IsOpen = false;
+            var panel = new StackPanel { Margin = new Thickness(0, 4, 0, 4), MinWidth = 170 };
+            var popup = new Popup
+            {
+                StaysOpen = false,
+                Placement = PlacementMode.MousePoint,
+                AllowsTransparency = true,
+                PopupAnimation = PopupAnimation.None,
+            };
+            void Item(string text, string keys, Action act)
+            {
+                var line = new DockPanel { LastChildFill = true };
+                if (keys != null)
+                {
+                    var hint = new TextBlock { Text = keys, Foreground = _t.Faint, Margin = new Thickness(18, 0, 0, 0) };
+                    DockPanel.SetDock(hint, Dock.Right);
+                    line.Children.Add(hint);
+                }
+                line.Children.Add(new TextBlock { Text = text, Foreground = _t.Text });
+                var item = new Border { Padding = new Thickness(14, 5, 14, 5), Background = Brushes.Transparent, Child = line, Cursor = Cursors.Hand };
+                item.MouseEnter += (s, e) => item.Background = _t.Hover;
+                item.MouseLeave += (s, e) => item.Background = Brushes.Transparent;
+                item.MouseLeftButtonUp += (s, e) =>
+                {
+                    e.Handled = true;
+                    popup.IsOpen = false;
+                    act();
+                };
+                panel.Children.Add(item);
+            }
+            void Line() => panel.Children.Add(new Border { Height = 1, Background = _t.Border, Margin = new Thickness(0, 4, 0, 4) });
+
+            bool named = row.Record.CustomName != null;
+            Item(row.Open != null ? "Switch to It" : "Reopen", "Enter", () => Choose(row));
+            Item("Rename...", null, () => RenameRow(row));
+            if (named) Item("Automatic Name", null, () => Rename(row, ""));
+            if (row.Closed != null)
+            {
+                Line();
+                Item("Forget", "Shift+Delete", () => Forget(row));
+            }
+            popup.Child = new Border
+            {
+                Background = _t.Window,
+                BorderBrush = _t.Border,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Margin = new Thickness(0, 0, 8, 8),
+                Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 10, ShadowDepth = 2, Opacity = 0.35 },
+                Child = panel,
+            };
+            TextElement.SetFontSize(popup.Child, 12.5);
+            TextElement.SetFontFamily(popup.Child, FontFamily);
+            popup.Closed += (s, e) =>
+            {
+                if (ReferenceEquals(_menu, popup)) _menu = null;
+            };
+            _menu = popup;
+            popup.IsOpen = true;
+        }
+
+        /// <summary>
+        /// Asks for a name for the row's window (the list stays open behind the dialog). The name stays when the
+        /// window is closed and reopened, after SSMS restarts too; empty goes back to the automatic name.
+        /// </summary>
+        private void RenameRow(Row row)
+        {
+            string current = row.Open != null
+                ? row.Open.DisplayName ?? row.Open.Record.SsmsName
+                : row.Closed.CustomName ?? (string.IsNullOrEmpty(row.Closed.Name) ? row.Closed.SsmsName : row.Closed.Name);
+            string name;
+            _modal = true;
+            try
+            {
+                name = RenameTabDialog.Ask(current, this);
+            }
+            finally
+            {
+                _modal = false;
+            }
+            if (_closing) return;
+            Activate();
+            if (name != null) Rename(row, name);
+        }
+
+        private void Rename(Row row, string name)
+        {
+            if (row.Open != null) TabsFeature.Rename(row.Open, name);
+            else TabsFeature.RenameClosed(row.Closed, name);
+            Build();
+            ShowPreview();
         }
 
         private void Forget(Row row)

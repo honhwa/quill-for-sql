@@ -262,10 +262,11 @@ namespace Quill.Ssms.Features.Tabs
         }
 
         /// <summary>The new name ("" for the automatic name), or null when cancelled.</summary>
-        public static string Ask(string current)
+        public static string Ask(string current, Window owner = null)
         {
             var dialog = new RenameTabDialog(current, TabTheme.Current());
-            TabTheme.OwnBySsms(dialog);
+            if (owner != null) dialog.Owner = owner;
+            else TabTheme.OwnBySsms(dialog);
             dialog.ShowDialog();
             return dialog._ok ? dialog._name.Text.Trim() : null;
         }

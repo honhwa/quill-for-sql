@@ -212,6 +212,12 @@ namespace Quill.Ssms
                 case QuillCmd.SsmsTabName:
                     if (state.Record.CustomName == "" || (!state.Locked && state.AutoName == null)) flags |= OleCmdFlags.Latched;
                     break;
+#if SSMS21
+                case QuillCmd.RenameTab:
+                    // SSMS 21 and 22 have their own Rename Tab for unsaved windows (and it opens Quill's): one is enough.
+                    if (Features.Tabs.TabsFeature.IsUntitled(state.Window)) flags = OleCmdFlags.Supported | OleCmdFlags.Invisible;
+                    break;
+#endif
             }
             return flags;
         }
@@ -227,8 +233,7 @@ namespace Quill.Ssms
             switch (id)
             {
                 case QuillCmd.RenameTab:
-                    var name = Features.Tabs.RenameTabDialog.Ask(state.DisplayName ?? state.Record.SsmsName);
-                    if (name != null) Features.Tabs.TabsFeature.Rename(state, name);
+                    Features.Tabs.TabsFeature.AskRename(state);
                     break;
                 case QuillCmd.KeepTabName:
                     Features.Tabs.TabsFeature.ToggleLock(state);

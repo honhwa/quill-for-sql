@@ -29,6 +29,9 @@ namespace Quill.Ssms.Features.Tabs
         /// <summary>stdidcmd.h cmdidExit (File > Exit): watched, not handled, for ExitWithoutSaving.</summary>
         private const uint Exit = 229;
         private static readonly Guid Std97 = new Guid("5EFC7975-14BC-11CF-9B2B-00AA00573819");
+        /// <summary>SSMS 21 and 22's own Rename Tab (guidSqlStudioCmdSet, cmdidRenameTab).</summary>
+        private static readonly Guid SsmsCmdSet = new Guid("58C44258-38C9-4CA5-AD05-50C0C47FCB78");
+        private const uint SsmsRenameTab = 594;
         /// <summary>
         /// Names that mark the window list button. The shell's is PART_TabPopupButton, a DropDownButton in the
         /// DocumentGroupControl template (Microsoft.VisualStudio.Shell.ViewManager in SSMS 19 and 22).
@@ -77,6 +80,15 @@ namespace Quill.Ssms.Features.Tabs
                     && TabsFeature.Settings.CtrlTabSwitcher && !OleCmdExecOpt.IsQueryParameterList(nCmdexecopt))
                 {
                     return TabListWindow.ShowSwitcher(nCmdID == TabSwitcher.PrevDocumentNav) ? HResult.S_OK : HResult.OLECMDERR_E_NOTSUPPORTED;
+                }
+                // SSMS's Rename Tab sets the caption, which Quill's name would cover, and cannot go back to the
+                // automatic name: Quill's rename instead (kept with the window, empty for the automatic name).
+                if (nCmdID == SsmsRenameTab && pguidCmdGroup == SsmsCmdSet && !OleCmdExecOpt.IsQueryParameterList(nCmdexecopt))
+                {
+                    var state = TabsFeature.ContextState();
+                    if (state == null) return HResult.OLECMDERR_E_NOTSUPPORTED;
+                    TabsFeature.AskRename(state);
+                    return HResult.S_OK;
                 }
                 if (nCmdID == Exit && pguidCmdGroup == Std97 && !OleCmdExecOpt.IsQueryParameterList(nCmdexecopt))
                 {

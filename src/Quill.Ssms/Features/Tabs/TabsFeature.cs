@@ -210,6 +210,7 @@ namespace Quill.Ssms.Features.Tabs
             var store = _store;
             if (store != null && state.Kept && !string.Equals(own.Id, r.Id, StringComparison.OrdinalIgnoreCase)) Write(() => store.Delete(own.Id));
             state.Kept = true;
+            if (r.CustomName != null) ChromeGuard.Run("tab caption", () => ChromeFeature.Refresh(state.Window)); // the name the user gave it
             Log.Write("Tabs: a window SSMS recovered took back its record from when SSMS ended");
         }
 
@@ -507,9 +508,39 @@ namespace Quill.Ssms.Features.Tabs
             {
                 var name = state.DisplayName;
                 state.Record.CustomName = name ?? ""; // nothing named it yet: SSMS's name, kept
-                QuillHost.SetStatus("Quill: tab name kept: " + (name ?? state.Record.SsmsName) + ". Double-click the tab again to let it follow the SQL.");
+                QuillHost.SetStatus("Quill: tab name kept: " + (name ?? state.Record.SsmsName) + ". Right-click the tab > Tab Name From SQL to let it follow the SQL again.");
             }
             NameChanged(state);
+        }
+
+        /// <summary>Asks for a new name (the one it shows, selected; Enter keeps it) and renames the window.</summary>
+        public static void AskRename(TabState state)
+        {
+            if (state == null || state.Closed) return;
+            var name = RenameTabDialog.Ask(state.DisplayName ?? state.Record.SsmsName);
+            if (name != null) Rename(state, name);
+        }
+
+        /// <summary>
+        /// A closed window's name: the user's (kept when it is reopened, after SSMS restarts too), or "" for the name
+        /// from its SQL again.
+        /// </summary>
+        public static void RenameClosed(TabRecord record, string name)
+        {
+            var store = _store;
+            if (store == null || record == null) return;
+            name = (name ?? "").Trim();
+            record.CustomName = name.Length == 0 ? null : name;
+            if (record.CustomName != null) record.Name = record.CustomName;
+            else
+            {
+                string text = store.ReadText(record.Id);
+                var summary = text == null ? TabSummary.Empty : TabNamer.Describe(text, Settings.MaxNameLength, QuillHost.Engine.Settings.Formatting?.SqlVersion ?? 170);
+                record.Name = (Settings.SmartNames && string.IsNullOrEmpty(record.File) ? summary.Name : null) ?? record.SsmsName;
+            }
+            var copy = record.Clone();
+            Write(() => store.Save(copy));
+            RaiseChanged();
         }
 
         public static void Rename(TabState state, string name)

@@ -312,7 +312,7 @@ namespace Quill.Settings.Model
             ["UpdateSettings.Frequency"] = "How often to check again while SSMS stays open.",
             ["UpdateSettings.IncludePrereleases"] = "Also offer versions marked as pre-releases on GitHub.",
             ["TabSettings.SmartNames"] = "SQLQuery1.sql becomes \"Orders, Customers\", \"UPDATE Customers\", \"SP GetOrders\" for a procedure, or the comment the query starts with, and follows the SQL as you edit. Quill's tab list shows SP, EXEC, UPDATE and the like as colored tags.\n" +
-                "- Double-click a tab to keep its name.\n" +
+                "- Double-click a tab to rename it (Enter keeps the name it shows). The name stays when you close and reopen it, after SSMS restarts too.\n" +
                 "- Right-click it to rename it, or to go back to the automatic name.",
             ["TabSettings.MaxNameLength"] = "Longer names end in an ellipsis.",
             ["TabSettings.ReplaceListButton"] = "The button at the end of the tabs opens Quill's list: sorted by when you last worked in each window, filtered as you type, with a preview.\n" +

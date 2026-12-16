@@ -275,8 +275,13 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     the caption code uses the name as `$File$`, or alone when caption templates are off), its tooltip gets
     the first lines, and the record and text are written by `TabStore` on a worker queue (one write at a
     time; text over `tabs.maxTextKb` is not kept). Double-click on the tab (`DocumentTab.SetDoubleClick`)
-    keeps the name (`CustomName`; "" keeps SSMS's own); the tab context menu (IDM_VS_CTXT_EZDOCWINTAB) has
-    Rename, Keep, From SQL and SSMS's name, acting on the tab that was right-clicked. Closing writes the
+    renames it (`CustomName`, kept in the record, so a reopened window and one SSMS recovers get it back;
+    "" keeps SSMS's own; an empty rename goes back to the automatic name); the tab context menu
+    (IDM_VS_CTXT_EZDOCWINTAB) has Rename, Keep, From SQL and SSMS's name, acting on the tab that was
+    right-clicked. SSMS 21 and 22's own Rename Tab (guidSqlStudioCmdSet 594) is taken over by the priority
+    command target in `TabListButton` (its caption would sit under Quill's name), and Quill's Rename Tab is
+    hidden where SSMS shows its own. The tab list's rows have a right-click menu (switch or reopen,
+    rename, automatic name, forget); `TabsFeature.RenameClosed` renames a closed window's record. Closing writes the
     record as closed (or deletes it when empty) before returning, so a normal SSMS exit is not taken for a
     crash. Each SSMS run holds `tabs/sessions/<id>.lock`; at start, records still open under a run whose
     lock is free are marked `Ended` and offered in a toast, and old closed records are removed
