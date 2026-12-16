@@ -668,7 +668,8 @@ namespace Quill.Ssms.Features.Tabs
             int openCount = TabsFeature.OpenStates().Count;
             _counts.Text = $"{openCount} open    {_closed.Count} closed";
             _selected = _rows.Count == 0 ? -1 : Math.Max(0, _rows.FindIndex(r => r.Record.Id == selectedId));
-            if (selectedId == null && _rows.Count > 1 && terms.Length == 0 && open.Count > 1 && ReferenceEquals(open[0].Open, active)) _selected = 1; // like Ctrl+Tab: the one before
+            // Opened: the window you are in is picked (Ctrl+Tab's switcher starts on the one before instead).
+            if (selectedId == null && terms.Length == 0 && _rows.FindIndex(r => ReferenceEquals(r.Open, active)) is int at && at >= 0) _selected = at;
             Paint();
             ShowPreview();
             Reveal(_selected);

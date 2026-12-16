@@ -47,6 +47,8 @@ namespace Quill.Ssms.Features.Tabs
         public DispatcherTimer Timer { get; set; }
         /// <summary>The text version last written to the store (-1: none), so a pause without edits writes only the record.</summary>
         public int SavedVersion { get; set; } = -1;
+        /// <summary>Compared with the windows of an SSMS that ended (<see cref="TabsFeature.TakeBack"/>), once it had text.</summary>
+        public bool TakeBackChecked { get; set; }
 
         /// <summary>The window's text now (UI thread).</summary>
         public string Text()
@@ -146,7 +148,8 @@ namespace Quill.Ssms.Features.Tabs
                 if (removed > 0) Log.Write($"Tabs: removed {removed} closed window(s) older than {keepDays} days");
                 Redescribe(store, smartNames, maxLength, sqlVersion);
                 ended = ended.Select(r => store.LoadOne(r.Id) ?? r).ToList(); // with their new names and tags
-                if (ended.Count > 0) _ui.BeginInvoke((Action)(() => OfferRecovered(ended)));
+                var texts = ended.ToDictionary(r => r.Id, r => Same(store.ReadText(r.Id)), StringComparer.OrdinalIgnoreCase);
+                if (ended.Count > 0) _ui.BeginInvoke((Action)(() => OfferRecovered(ended, texts)));
             });
         }
 
@@ -174,9 +177,57 @@ namespace Quill.Ssms.Features.Tabs
             }
         }
 
-        private static void OfferRecovered(List<TabRecord> ended)
+        /// <summary>The SQL of the windows of an SSMS that ended, by record id (<see cref="Same"/>), while one may still come back.</summary>
+        private static Dictionary<string, string> _endedTexts = new Dictionary<string, string>();
+
+        /// <summary>Text as compared for <see cref="TakeBack"/>: line ends and trailing white space aside.</summary>
+        private static string Same(string text) => text == null ? null : text.Replace("\r\n", "\n").TrimEnd();
+
+        /// <summary>
+        /// A window open now with exactly the SQL of a window of an SSMS that ended (SSMS's own recovery opened it
+        /// again): it takes that window's record back (name, times), so the tab list has it once. When SSMS's backup
+        /// was older than Quill's copy the texts differ, and Quill's copy stays a closed window of its own.
+        /// </summary>
+        internal static void TakeBack(TabState state, string text)
+        {
+            if (state.TakeBackChecked || _endedTexts.Count == 0 || state.Closed) return;
+            var same = Same(text);
+            if (string.IsNullOrEmpty(same)) return;
+            state.TakeBackChecked = true;
+            var id = _endedTexts.FirstOrDefault(p => p.Value == same).Key;
+            var record = id == null ? null : Recovered.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (record == null) return;
+            _endedTexts.Remove(id);
+            Recovered.Remove(record);
+            var own = state.Record;
+            var r = record.Clone();
+            r.ClosedUtc = null;
+            r.Ended = false;
+            r.Session = SessionId;
+            r.LastEditUtc = own.LastEditUtc ?? r.LastEditUtc;
+            state.Record = r;
+            state.SavedVersion = -1;
+            var store = _store;
+            if (store != null && state.Kept && !string.Equals(own.Id, r.Id, StringComparison.OrdinalIgnoreCase)) Write(() => store.Delete(own.Id));
+            state.Kept = true;
+            Log.Write("Tabs: a window SSMS recovered took back its record from when SSMS ended");
+        }
+
+        private static void OfferRecovered(List<TabRecord> ended, Dictionary<string, string> texts)
         {
             Recovered = ended;
+            _endedTexts = texts.Where(p => !string.IsNullOrEmpty(p.Value)).ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
+            // Windows SSMS's own recovery opened before this: each takes its record back (and is not offered).
+            // (TakeBack waits for these texts, so no window has been checked yet.)
+            foreach (var state in OpenStates())
+            {
+                string before = state.Record.Id;
+                ChromeGuard.Run("tab take back", () => TakeBack(state, state.Text()));
+                if (!string.Equals(before, state.Record.Id, StringComparison.OrdinalIgnoreCase)) ChromeGuard.Run("tab save", () => Flush(state));
+            }
+            ended = Recovered;
+            RaiseChanged();
+            if (ended.Count == 0) return;
             Log.Write($"Tabs: {ended.Count} query window(s) were open when SSMS last ended");
             if (!Settings.OfferRecovered) return; // the tab list still offers them
             var content = new ToastContent
@@ -312,6 +363,7 @@ namespace Quill.Ssms.Features.Tabs
             {
                 return;
             }
+            TakeBack(state, text);
             string before = state.DisplayName, beforePreview = state.Preview;
             Describe(state, text);
             state.Preview = PreviewOf(text);
