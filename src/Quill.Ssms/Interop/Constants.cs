@@ -55,6 +55,7 @@ namespace Quill.Ssms.Interop
         public const uint NewSnippetFromSelection = 0x020F;
         public const uint CheckForUpdates = 0x0210;
         // 0x0211 and 0x0400-0x043F: My Servers (Features/ObjectExplorer/MyServers).
+        public const uint About = 0x0212;
     }
 
     internal static class Std2KCmd

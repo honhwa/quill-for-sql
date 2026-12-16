@@ -85,6 +85,7 @@
       <ManifestResourceName>VSPackage</ManifestResourceName>
       <GenerateSource>false</GenerateSource>
     </EmbeddedResource>
+    <EmbeddedResource Include="..\Quill.Setup\QuillLogo.png" LogicalName="QuillLogo.png" />
     <None Include="Quill.Ssms.pkgdef" />
     <None Include="Autoload.Ssms17.pkgdef" />
     <None Include="Autoload.Ssms21.pkgdef" />

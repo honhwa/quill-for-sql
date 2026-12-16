@@ -78,6 +78,7 @@
     <VSCTCompile Include="$(QuillSource)Quill.vsct">
       <ResourceName>Menus.ctmenu</ResourceName>
     </VSCTCompile>
+    <EmbeddedResource Include="..\Quill.Setup\QuillLogo.png" LogicalName="QuillLogo.png" />
     <EmbeddedResource Include="$(QuillSource)VSPackage.resx">
       <MergeWithCTO>true</MergeWithCTO>
       <ManifestResourceName>VSPackage</ManifestResourceName>

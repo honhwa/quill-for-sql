@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Quill.Core.Updates;
 using Quill.Ssms.Features.Tabs;
 
@@ -17,7 +18,8 @@ namespace Quill.Ssms.Features.Updates
     /// Updates), up to date or failed, a release on offer (notes; Update, Skip this version, Later), downloading,
     /// and ready to install: Close SSMS and update, or Update when I close SSMS. Either way Setup starts now (the
     /// admin prompt comes while you are here) and waits minimized until SSMS has closed. A download whose Setup
-    /// never finished (a restart while it waited) is offered again when SSMS next starts.
+    /// never finished (a restart while it waited) is offered again when SSMS next starts. Quill > About Quill opens
+    /// it on Quill's version and links, with Check for Updates.
     /// </summary>
     internal sealed class UpdateWindow : Window
     {
@@ -54,6 +56,9 @@ namespace Quill.Ssms.Features.Updates
         /// <summary>The notification was clicked: the release on offer.</summary>
         public static void ShowOffer(ReleaseInfo release) => Open(w => w.Offer(release));
 
+        /// <summary>Quill > About Quill.</summary>
+        public static void ShowAbout() => Open(w => w.About());
+
         /// <summary>A download that was never installed: straight to the choice of when.</summary>
         public static void ShowReady(PendingUpdate pending) => Open(w => w.Ready(pending.Version, pending.Path));
 
@@ -83,8 +88,70 @@ namespace Quill.Ssms.Features.Updates
 
         // ---------------------------------------------------------------- states
 
+        private void About()
+        {
+            Title = "About Quill";
+            _body.Children.Clear();
+            var head = new DockPanel();
+            var logo = Logo();
+            if (logo != null)
+            {
+                var image = new Image { Source = logo, Width = 56, Height = 56, Margin = new Thickness(0, 2, 18, 0), VerticalAlignment = VerticalAlignment.Top };
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                DockPanel.SetDock(image, Dock.Left);
+                head.Children.Add(image);
+            }
+            var text = new StackPanel();
+            text.Children.Add(new TextBlock { Text = "Quill " + UpdateFeature.Installed, FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = _t.Strong });
+            text.Children.Add(new TextBlock
+            {
+                Text = "T-SQL formatting, IntelliSense and query window tools for SQL Server Management Studio.",
+                Foreground = _t.Muted,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 0),
+            });
+            var links = new TextBlock { Margin = new Thickness(0, 12, 0, 0), Foreground = _t.Faint };
+            links.Inlines.Add(Link("What's new in " + UpdateFeature.Installed, ProjectUrl + "/releases/tag/v" + UpdateFeature.Installed));
+            links.Inlines.Add(new Run("   |   "));
+            links.Inlines.Add(Link("Project page", ProjectUrl));
+            links.Inlines.Add(new Run("   |   "));
+            links.Inlines.Add(Link("Report a problem", ProjectUrl + "/issues"));
+            text.Children.Add(links);
+            text.Children.Add(new TextBlock { Text = "MIT license. Copyright (c) 2026 Quill contributors.", Foreground = _t.Faint, Margin = new Thickness(0, 12, 0, 0) });
+            head.Children.Add(text);
+            _body.Children.Add(head);
+            AddButtons(("Check for Updates", false, Check), ("Close", true, Close));
+        }
+
+        private static string ProjectUrl => "https://github.com/" + Releases.Repository;
+
+        /// <summary>Quill's logo (Setup's), or null.</summary>
+        private static ImageSource Logo()
+        {
+            try
+            {
+                using (var stream = typeof(UpdateWindow).Assembly.GetManifestResourceStream("QuillLogo.png"))
+                {
+                    if (stream == null) return null;
+                    var image = new BitmapImage();
+                    image.BeginInit();
+                    image.CacheOption = BitmapCacheOption.OnLoad;
+                    image.StreamSource = stream;
+                    image.EndInit();
+                    image.Freeze();
+                    return image;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("About: logo", ex);
+                return null;
+            }
+        }
+
         private void Check()
         {
+            Title = "Quill Updates";
             Show("Checking for updates...", $"You have Quill {UpdateFeature.Installed}.", null, ("Cancel", false, Close));
             var ui = Dispatcher;
             Task.Run(() => UpdateFeature.FetchReleases()).ContinueWith(t => ui.BeginInvoke(new Action(() =>
@@ -222,6 +289,13 @@ namespace Quill.Ssms.Features.Updates
                     CaretBrush = _t.Text,
                 });
             }
+            AddButtons(buttons);
+            return sub;
+        }
+
+        /// <summary>The buttons at the bottom right (the last one is the default).</summary>
+        private void AddButtons(params (string Text, bool Accent, Action Click)[] buttons)
+        {
             var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
             Button last = null;
             foreach (var b in buttons)
@@ -237,13 +311,17 @@ namespace Quill.Ssms.Features.Updates
             if (last != null) last.IsDefault = true;
             _body.Children.Add(row);
             if (last != null) Dispatcher.BeginInvoke(new Action(() => last.Focus()));
-            return sub;
         }
 
         /// <summary>A link under the line (before the notes and buttons).</summary>
         private void AddLink(string text, string url)
         {
             if (string.IsNullOrEmpty(url)) return;
+            _body.Children.Insert(2, new TextBlock(Link(text, url)) { Margin = new Thickness(0, 4, 0, 0) });
+        }
+
+        private Hyperlink Link(string text, string url)
+        {
             var link = new Hyperlink(new Run(text)) { Foreground = _t.Accent, TextDecorations = null, Cursor = Cursors.Hand };
             link.Click += (s, e) =>
             {
@@ -258,7 +336,7 @@ namespace Quill.Ssms.Features.Updates
                     Log.Error("Updates: opening " + url, ex);
                 }
             };
-            _body.Children.Insert(2, new TextBlock(link) { Margin = new Thickness(0, 4, 0, 0) });
+            return link;
         }
 
         /// <summary>A faint note above the buttons.</summary>

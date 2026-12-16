@@ -72,6 +72,9 @@
       <Group guid="guidQuillCmdSet" id="grpQuillSettings" priority="0x0200">
         <Parent guid="guidQuillCmdSet" id="menuQuill" />
       </Group>
+      <Group guid="guidQuillCmdSet" id="grpQuillAbout" priority="0x0300">
+        <Parent guid="guidQuillCmdSet" id="menuQuill" />
+      </Group>
       <!-- My Servers: at the end of the Standard toolbar (New Query, ...). -->
       <Group guid="guidQuillCmdSet" id="grpStandardToolbarQuill" priority="0xF000">
         <Parent guid="guidSHLMainMenu" id="IDM_VS_TOOL_STANDARD" />
@@ -256,6 +259,16 @@
           <LocCanonicalName>.Quill.OpenActiveProfile</LocCanonicalName>
         </Strings>
       </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidAbout" priority="0x0100" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillAbout" />
+        <Icon guid="ImageCatalogGuid" id="StatusInformation" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>&amp;About Quill</ButtonText>
+          <CanonicalName>.Quill.About</CanonicalName>
+          <LocCanonicalName>.Quill.About</LocCanonicalName>
+        </Strings>
+      </Button>
       <Button guid="guidQuillCmdSet" id="cmdidCheckForUpdates" priority="0x0500" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
         <Icon guid="ImageCatalogGuid" id="Download" />
@@ -352,6 +365,7 @@
       <IDSymbol name="grpQuillFormat" value="0x1102" />
       <IDSymbol name="grpQuillSettings" value="0x1103" />
       <IDSymbol name="grpQuillTools" value="0x1104" />
+      <IDSymbol name="grpQuillAbout" value="0x1105" />
       <IDSymbol name="grpResultsGridContextQuill" value="0x1140" />
       <IDSymbol name="grpDocTabQuill" value="0x1150" />
       <IDSymbol name="menuMyServers" value="0x1001" />
@@ -379,6 +393,7 @@
       <IDSymbol name="cmdidNewSnippetFromSelection" value="0x020F" />
       <IDSymbol name="cmdidCheckForUpdates" value="0x0210" />
       <IDSymbol name="cmdidEditMyServers" value="0x0211" />
+      <IDSymbol name="cmdidAbout" value="0x0212" />
       <IDSymbol name="cmdidMyServersFirst" value="0x0400" />
     </GuidSymbol>
 
