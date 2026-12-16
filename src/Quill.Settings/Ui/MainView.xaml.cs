@@ -62,6 +62,20 @@ namespace Quill.Settings.Ui
         private bool _formatterShown = true;
         private GridLength _optionsWidth = new GridLength(520);
         private OptionRow _selected;
+
+        /// <summary>A place to come back to: a search's results, or a page scrolled somewhere.</summary>
+        private sealed class Place
+        {
+            public string Search;
+            public string Page;
+            public double Offset;
+            public OptionRow Selected;
+        }
+
+        private readonly Stack<Place> _back = new Stack<Place>();
+        private readonly Stack<Place> _forward = new Stack<Place>();
+        private bool _restoring;
+        private string _lastSearch = "";
         private string _userSql;
         private FileSystemWatcher _watcher;
         private int _previewVersion;
@@ -158,6 +172,12 @@ namespace Quill.Settings.Ui
             if (_store.LastError != null) Status(_store.LastError, error: true);
 
             PreviewKeyDown += OnKeys;
+            PreviewMouseDown += OnMouseNav;
+            PreviewMouseUp += (s, e) =>
+            {
+                // The release too, so Windows does not also send it on as a browser command.
+                if (e.ChangedButton == MouseButton.XButton1 || e.ChangedButton == MouseButton.XButton2) e.Handled = true;
+            };
         }
 
         /// <summary>A preview or sample search is still running (the screenshot mode waits for it).</summary>
@@ -699,7 +719,11 @@ namespace Quill.Settings.Ui
                 menu.Items.Add(item);
             }
             var match = new MenuItem { Header = "New profile: match my style...", ToolTip = "Paste SQL laid out your way, and Quill finds the settings that lay it out the same." };
-            match.Click += (s, a) => ShowPage(MatchPage, null);
+            match.Click += (s, a) =>
+            {
+                Remember();
+                ShowPage(MatchPage, null);
+            };
             menu.Items.Add(match);
             menu.Items.Add(new Separator());
             var copy = new MenuItem { Header = "Copy to a new profile...", ToolTip = "A new profile with this one's options, unsaved changes included. This one stays as saved." };
@@ -998,8 +1022,11 @@ namespace Quill.Settings.Ui
 
         // ---------------------------------------------------------------- pages and the options list
 
-        /// <summary>Opens a page (and scrolls to a formatter section on it).</summary>
-        private void ShowPage(string page, HeaderRow scrollTo)
+        /// <summary>
+        /// Opens a page, and scrolls to a formatter section on it (<paramref name="scrollTo"/>, highlighted in the
+        /// list) or to a row (<paramref name="reveal"/>, a heading or an option, which is selected).
+        /// </summary>
+        private void ShowPage(string page, HeaderRow scrollTo, Row reveal = null)
         {
             if (_searching)
             {
@@ -1008,27 +1035,121 @@ namespace Quill.Settings.Ui
             }
             _page = page;
             var pageItem = NavItemFor(page);
-            if (pageItem?.Parent != null) SetExpanded(pageItem.Parent, true); // its entry is listed under Formatting or its group
+            var anchor = scrollTo != null ? _nav.FirstOrDefault(n => n.Header == scrollTo) : null;
+            var item = anchor ?? pageItem;
+            if (item?.Parent != null) SetExpanded(item.Parent, true); // its entry is listed under Formatting or its group
             UpdateNavVisibility();
             if (page == MatchPage) MatchPane.Refresh();
-            var item = scrollTo != null ? _nav.FirstOrDefault(n => n.Header == scrollTo) : pageItem;
             _syncingNav = true;
             SectionList.SelectedItem = item;
             _syncingNav = false;
             if (item != null) Dispatcher.BeginInvoke(new Action(() => SectionList.ScrollIntoView(item)), DispatcherPriority.Loaded);
             ApplyFilter();
             UpdateChrome();
-            if (scrollTo != null) Dispatcher.BeginInvoke(new Action(() => ScrollTo(scrollTo)), DispatcherPriority.Loaded);
+            if (reveal is OptionRow option) SelectRow(option);
+            var target = reveal ?? scrollTo;
+            if (target != null) Dispatcher.BeginInvoke(new Action(() => ScrollTo(target, reveal is OptionRow)), DispatcherPriority.Loaded);
             else OptionsScroll.ScrollToTop();
         }
 
-        private void ScrollTo(Row row)
+        /// <summary>Scrolls a row to the top; an option a little lower, so the heading above it shows too.</summary>
+        private void ScrollTo(Row row, bool belowItsHeading = false)
         {
             var c = OptionsList.ItemContainerGenerator.ContainerFromItem(row) as FrameworkElement;
             if (c == null || !row.IsVisible) return;
             var p = c.TransformToAncestor(OptionsList).Transform(new Point(0, 0));
             _suppressSpy = true;
-            OptionsScroll.ScrollToVerticalOffset(Math.Max(0, p.Y + 10));
+            OptionsScroll.ScrollToVerticalOffset(Math.Max(0, belowItsHeading ? p.Y - 70 : p.Y + 10));
+        }
+
+        /// <summary>The formatter section heading a row is under, when the list has an entry for it.</summary>
+        private HeaderRow AnchorOf(Row row)
+        {
+            for (int i = _rows.IndexOf(row); i >= 0; i--)
+            {
+                if (_rows[i].Page != row.Page) break;
+                if (_rows[i] is HeaderRow h && !h.IsPageTitle && _nav.Any(n => IsAnchor(n) && n.Header == h)) return h;
+            }
+            return null;
+        }
+
+        // ---------------------------------------------------------------- back and forward
+
+        private Place Here() => new Place { Search = _searching ? SearchBox.Text : null, Page = _page, Offset = OptionsScroll.VerticalOffset, Selected = _selected };
+
+        /// <summary>Remembers a place (by default where the window is) before going somewhere else; Forward is forgotten.</summary>
+        private void Remember(Place place = null)
+        {
+            if (_restoring) return;
+            _back.Push(place ?? Here());
+            _forward.Clear();
+            UpdateHistoryButtons();
+        }
+
+        private void UpdateHistoryButtons()
+        {
+            BackButton.IsEnabled = _back.Count > 0;
+            ForwardButton.IsEnabled = _forward.Count > 0;
+        }
+
+        private void OnBack(object sender, RoutedEventArgs e) => GoBack();
+
+        private void OnForward(object sender, RoutedEventArgs e) => GoForward();
+
+        private void GoBack()
+        {
+            if (_back.Count == 0) return;
+            var to = _back.Pop();
+            _forward.Push(Here());
+            Restore(to);
+        }
+
+        private void GoForward()
+        {
+            if (_forward.Count == 0) return;
+            var to = _forward.Pop();
+            _back.Push(Here());
+            Restore(to);
+        }
+
+        private void Restore(Place place)
+        {
+            _restoring = true;
+            try
+            {
+                if (place.Search != null) SearchBox.Text = place.Search; // OnSearch shows the results
+                else ShowPage(place.Page, null);
+                if (place.Selected != null && _optionRows.Contains(place.Selected)) SelectRow(place.Selected);
+            }
+            finally
+            {
+                _restoring = false;
+            }
+            UpdateHistoryButtons();
+            double offset = place.Offset;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _suppressSpy = place.Search != null;
+                OptionsScroll.ScrollToVerticalOffset(offset);
+            }), DispatcherPriority.Loaded);
+        }
+
+        private void OnMouseNav(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton == MouseButton.XButton1) GoBack();
+            else if (e.ChangedButton == MouseButton.XButton2) GoForward();
+            else return;
+            e.Handled = true;
+        }
+
+        /// <summary>A setting's name or a heading among search results: go to it on its page (Back comes back).</summary>
+        private void OnResultClicked(object sender, MouseButtonEventArgs e)
+        {
+            if (!_searching || !((sender as FrameworkElement)?.DataContext is Row row)) return;
+            e.Handled = true;
+            Remember();
+            if (row is HeaderRow h && h.IsPageTitle) ShowPage(h.Page, null);
+            else ShowPage(row.Page, AnchorOf(row), row);
         }
 
         /// <summary>Pages listed under Formatting in the list: its sections show while one is open.</summary>
@@ -1152,12 +1273,18 @@ namespace Quill.Settings.Ui
             bool searching = SearchBox.Text.Trim().Length > 0;
             if (searching != _searching)
             {
+                // Into the results, or out of them all at once (Esc, the X): Back returns. Deleting the last
+                // letter of a search is not a place worth going back to.
+                if (searching) Remember(new Place { Page = _page, Offset = OptionsScroll.VerticalOffset, Selected = _selected });
+                else if (_lastSearch.Trim().Length > 1) Remember(new Place { Search = _lastSearch, Page = _page, Offset = OptionsScroll.VerticalOffset });
+                if (searching && !_restoring) Status("Click a setting's name to go to it. Back (Alt+Left) returns to these results.");
                 _searching = searching;
                 _syncingNav = true;
                 SectionList.SelectedItem = searching ? null : ListedItemFor(_page);
                 _syncingNav = false;
                 UpdateNavVisibility();
             }
+            _lastSearch = SearchBox.Text;
             ApplyFilter();
             OptionsScroll.ScrollToTop();
         }
@@ -1186,6 +1313,7 @@ namespace Quill.Settings.Ui
             if (_session == null || _settings == null) return;
             var terms = SearchBox.Text.ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             bool changedOnly = ChangedOnly.IsChecked == true;
+            foreach (var row in _rows) row.InResults = _searching;
             int shown = 0;
             foreach (var r in _optionRows)
             {
@@ -1211,7 +1339,7 @@ namespace Quill.Settings.Ui
                     for (int j = i + 1; j < _rows.Count; j++)
                     {
                         if (_rows[j] is HeaderRow next && Level(next) <= Level(h)) break;
-                        if (_rows[j] is LinkRow) break;
+                        if (_rows[j] is LinkRow || _rows[j].Page != h.Page) break;
                         if (_rows[j] is OptionRow o && o.IsVisible)
                         {
                             any = true;
@@ -1230,6 +1358,7 @@ namespace Quill.Settings.Ui
         {
             if (!((sender as FrameworkElement)?.DataContext is LinkRow link)) return;
             string search = SearchBox.Text.Trim();
+            Remember();
             ShowPage(link.Page, null);
             if (link.Page == SnippetsPage) SnippetsPane.Filter(search);
         }
@@ -1237,6 +1366,7 @@ namespace Quill.Settings.Ui
         private void OnSectionPicked(object sender, SelectionChangedEventArgs e)
         {
             if (_syncingNav || !(SectionList.SelectedItem is SectionItem item)) return;
+            if (_searching || item.Page != _page || IsAnchor(item)) Remember();
             ShowPage(item.Page, IsAnchor(item) ? item.Header : null);
         }
 
@@ -1295,6 +1425,20 @@ namespace Quill.Settings.Ui
 
         private void OnKeys(object sender, KeyEventArgs e)
         {
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            bool alt = Keyboard.Modifiers == ModifierKeys.Alt;
+            if (key == Key.BrowserBack || (alt && key == Key.Left))
+            {
+                GoBack();
+                e.Handled = true;
+                return;
+            }
+            if (key == Key.BrowserForward || (alt && key == Key.Right))
+            {
+                GoForward();
+                e.Handled = true;
+                return;
+            }
             if (Keyboard.Modifiers != ModifierKeys.Control) return;
             if (e.Key == Key.F)
             {

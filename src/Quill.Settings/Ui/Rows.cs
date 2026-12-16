@@ -41,6 +41,20 @@ namespace Quill.Settings.Ui
         }
 
         public Visibility Visibility => _visible ? Visibility.Visible : Visibility.Collapsed;
+
+        private bool _inResults;
+
+        /// <summary>Shown among search results, where clicking its name goes to it.</summary>
+        public bool InResults
+        {
+            get => _inResults;
+            set
+            {
+                if (_inResults == value) return;
+                _inResults = value;
+                Raise();
+            }
+        }
     }
 
     /// <summary>A section title ("SELECT"), a group heading inside it ("FROM > JOINs"), or a page title shown while searching.</summary>
