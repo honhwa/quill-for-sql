@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Quill.Core.Updates;
 using Quill.Ssms.Features.Tabs;
+using Quill.Wpf;
 
 namespace Quill.Ssms.Features.Updates
 {
@@ -28,6 +30,8 @@ namespace Quill.Ssms.Features.Updates
         private readonly TabTheme _t;
         private readonly StackPanel _body = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
         private CancellationTokenSource _download;
+        private readonly List<Button> _buttons = new List<Button>();
+        private Button _pressed;
 
         private UpdateWindow()
         {
@@ -235,15 +239,43 @@ namespace Quill.Ssms.Features.Updates
                     "with nothing to answer. Close SSMS and update opens SSMS again afterwards; closing asks about unsaved windows the usual way.");
         }
 
+        /// <summary>
+        /// Starts Setup on its own thread: Windows can take a few seconds to put up the admin prompt (and holds the
+        /// caller until it is answered), so the pressed button turns meanwhile instead of SSMS freezing.
+        /// </summary>
         private void Start(Version version, string path, bool closeSsms)
         {
-            if (!UpdateFeature.StartSetup(path, reopen: closeSsms))
+            Busy(_pressed);
+            var ui = Dispatcher;
+            var starter = new Thread(() =>
             {
-                Show("Setup did not start", "Windows asks for admin rights to update Quill, and the request was declined.", null,
+                bool started = false;
+                Exception error = null;
+                try
+                {
+                    started = UpdateFeature.StartSetup(path, reopen: closeSsms);
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+                ui.BeginInvoke(new Action(() => Started(version, path, closeSsms, started, error)));
+            }) { IsBackground = true, Name = "Quill: starting Setup" };
+            starter.SetApartmentState(ApartmentState.STA); // ShellExecute may use COM
+            starter.Start();
+        }
+
+        private void Started(Version version, string path, bool closeSsms, bool started, Exception error)
+        {
+            if (!started)
+            {
+                if (error != null) Log.Error("Updates: starting Setup", error);
+                if (!IsVisible) return;
+                Show("Setup did not start", error != null ? "Windows could not start Setup: " + error.Message : "Windows asks for admin rights to update Quill, and the request was declined.", null,
                     ("Close", false, Close), ("Try again", true, () => Ready(version, path)));
                 return;
             }
-            Close();
+            if (IsVisible) Close();
             if (closeSsms) Dispatcher.BeginInvoke(new Action(UpdateFeature.CloseSsms)); // after this dialog is gone
             else QuillHost.SetStatus($"Quill {version} installs when you close SSMS.");
         }
@@ -297,13 +329,19 @@ namespace Quill.Ssms.Features.Updates
         private void AddButtons(params (string Text, bool Accent, Action Click)[] buttons)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+            _buttons.Clear();
             Button last = null;
             foreach (var b in buttons)
             {
                 var button = _t.Button(b.Text, b.Accent);
                 button.Margin = new Thickness(8, 0, 0, 0);
                 var click = b.Click;
-                button.Click += (s, e) => click();
+                button.Click += (s, e) =>
+                {
+                    _pressed = button;
+                    click();
+                };
+                _buttons.Add(button);
                 if (b.Text == "Cancel" || b.Text == "Later" || b.Text == "Close") button.IsCancel = true;
                 row.Children.Add(button);
                 last = button;
@@ -311,6 +349,31 @@ namespace Quill.Ssms.Features.Updates
             if (last != null) last.IsDefault = true;
             _body.Children.Add(row);
             if (last != null) Dispatcher.BeginInvoke(new Action(() => last.Focus()));
+        }
+
+        /// <summary>Work has started: the pressed button shows a spinner and takes no more clicks, the others are off.</summary>
+        private void Busy(Button pressed)
+        {
+            foreach (var b in _buttons)
+            {
+                if (b != pressed)
+                {
+                    b.IsEnabled = false;
+                    b.Opacity = 0.5;
+                    continue;
+                }
+                b.IsHitTestVisible = false;
+                b.IsDefault = false;
+                b.IsCancel = false;
+                if (b.Content is Border border && border.Child is TextBlock label)
+                {
+                    border.Child = null;
+                    var line = new StackPanel { Orientation = Orientation.Horizontal };
+                    line.Children.Add(new Spinner(label.Foreground) { Margin = new Thickness(0, 0, 7, 0) });
+                    line.Children.Add(label);
+                    border.Child = line;
+                }
+            }
         }
 
         /// <summary>A link under the line (before the notes and buttons).</summary>

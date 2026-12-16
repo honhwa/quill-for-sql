@@ -37,6 +37,7 @@
 
   <ItemGroup>
     <Resource Include="..\Quill.Setup\Quill.ico" Link="Quill.ico" />
+    <Compile Include="..\Shared\Spinner.cs" Link="Ui\Spinner.cs" />
   </ItemGroup>
 
   <!-- Quill.Core's doc comments are the option descriptions: embed its XML documentation file. -->

@@ -44,6 +44,7 @@
     <ProjectReference Include="..\Quill.Settings\Quill.Settings.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
     <Compile Include="$(QuillSource)**\*.cs" Exclude="$(QuillSource)obj\**;$(QuillSource)bin\**" LinkBase="Ssms" />
     <Compile Include="..\Shared\SqlCompleteHistory.cs" Link="Ssms\Features\History\SqlCompleteHistory.cs" />
+    <Compile Include="..\Shared\Spinner.cs" Link="Ssms\Features\Updates\Spinner.cs" />
   </ItemGroup>
 
   <ItemGroup>

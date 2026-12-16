@@ -27,6 +27,7 @@ namespace Quill.Settings.Ui
 
         private readonly Dispatcher _ui = Dispatcher.CurrentDispatcher;
         private Stage _stage;
+        private int _busy; // 1: the first button is starting Setup, 2: the second
         private string _message = "";
         private ReleaseInfo _release;
         private Version _readyVersion;
@@ -63,7 +64,7 @@ namespace Quill.Settings.Ui
         public string LastCheckedText => _lastChecked;
         public Visibility LastCheckedVisibility => string.IsNullOrEmpty(_lastChecked) ? Visibility.Collapsed : Visibility.Visible;
 
-        public bool CanCheck => _stage != Stage.Checking && _stage != Stage.Downloading && _stage != Stage.Started;
+        public bool CanCheck => _stage != Stage.Checking && _stage != Stage.Downloading && _stage != Stage.Started && _busy == 0;
         public string CheckLabel => _stage == Stage.Checking ? "Checking..." : "Check now";
 
         public string Title => _stage == Stage.Available || _stage == Stage.Downloading
@@ -99,6 +100,13 @@ namespace Quill.Settings.Ui
         public Visibility ReleasePageVisibility => _release != null && (_stage == Stage.Available || _stage == Stage.Downloading || _stage == Stage.Ready) ? Visibility.Visible : Visibility.Collapsed;
         public Visibility ActionsVisibility => PrimaryVisibility == Visibility.Visible || ReleasePageVisibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
 
+        /// <summary>Setup is starting (Windows' admin prompt can take a few seconds): the pressed button turns, the other is off.</summary>
+        public bool Idle => _busy == 0;
+        public bool PrimaryEnabled => _busy != 2;
+        public bool SecondaryEnabled => _busy != 1;
+        public Visibility PrimarySpinner => _busy == 1 ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility SecondarySpinner => _busy == 2 ? Visibility.Visible : Visibility.Collapsed;
+
         // ---------------------------------------------------------------- actions
 
         public void Check()
@@ -123,13 +131,13 @@ namespace Quill.Settings.Ui
         public void Primary()
         {
             if (_stage == Stage.Available) Download();
-            else if (_stage == Stage.Ready) Install(closeSsms: SsmsOpen());
+            else if (_stage == Stage.Ready) Install(closeSsms: SsmsOpen(), button: 1);
         }
 
         /// <summary>Update when I close SSMS.</summary>
         public void Secondary()
         {
-            if (_stage == Stage.Ready) Install(closeSsms: false);
+            if (_stage == Stage.Ready) Install(closeSsms: false, button: 2);
         }
 
         public void OpenReleasePage() => Open(_release?.PageUrl ?? Releases.PageUrl);
@@ -167,11 +175,42 @@ namespace Quill.Settings.Ui
                 "Quill updates while SSMS and Quill Settings are closed. Windows asks for admin rights first, then Setup waits in the taskbar until they have.");
         }
 
-        private void Install(bool closeSsms)
+        /// <summary>
+        /// Starts Setup on its own thread: Windows can take a few seconds to put up the admin prompt (and holds the
+        /// caller until it is answered), and the window should not freeze meanwhile.
+        /// </summary>
+        private void Install(bool closeSsms, int button)
         {
-            if (!ReleaseClient.StartSetup(_readyPath, null, OwnSsms, reopen: closeSsms))
+            if (_busy != 0) return;
+            _busy = button;
+            RaiseAll();
+            string path = _readyPath;
+            var starter = new Thread(() =>
             {
-                _message = "Setup did not start: Windows asks for admin rights to update Quill, and the request was declined.";
+                bool started = false;
+                Exception error = null;
+                try
+                {
+                    started = ReleaseClient.StartSetup(path, null, OwnSsms, reopen: closeSsms);
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+                _ui.BeginInvoke(new Action(() => SetupStarted(closeSsms, started, error)));
+            }) { IsBackground = true, Name = "Quill Settings: starting Setup" };
+            starter.SetApartmentState(ApartmentState.STA); // ShellExecute may use COM
+            starter.Start();
+        }
+
+        private void SetupStarted(bool closeSsms, bool started, Exception error)
+        {
+            _busy = 0;
+            if (!started)
+            {
+                _message = error != null
+                    ? "Setup did not start: " + error.Message
+                    : "Setup did not start: Windows asks for admin rights to update Quill, and the request was declined.";
                 RaiseAll();
                 return;
             }

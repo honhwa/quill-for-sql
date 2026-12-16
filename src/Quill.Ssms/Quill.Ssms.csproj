@@ -41,6 +41,7 @@
     <!-- Quill Settings (QuillSettings.exe) ships in the extension folder; built first, not referenced. -->
     <ProjectReference Include="..\Quill.Settings\Quill.Settings.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
     <Compile Include="..\Shared\SqlCompleteHistory.cs" Link="Features\History\SqlCompleteHistory.cs" />
+    <Compile Include="..\Shared\Spinner.cs" Link="Features\Updates\Spinner.cs" />
   </ItemGroup>
 
   <ItemGroup>
