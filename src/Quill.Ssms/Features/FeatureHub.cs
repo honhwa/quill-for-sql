@@ -42,6 +42,7 @@ namespace Quill.Ssms.Features
             Run("execution monitor (view)", () => Execution.ExecutionFeature.AttachView(view, adapter, file, filter));
             Run("window captions and tab colors (view)", () => Chrome.ChromeFeature.AttachView(view, adapter, file));
             Run("vim surround (VsVim)", () => Vim.VsVimSurround.Attach(view));
+            Run("vim change list (VsVim)", () => Vim.VsVimChangeList.Attach(view));
         }
 
         private static void Run(string name, Action action)

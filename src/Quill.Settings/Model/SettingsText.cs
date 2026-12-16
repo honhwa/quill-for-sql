@@ -236,6 +236,7 @@ namespace Quill.Settings.Model
 
             // Object Explorer
             ["VimSettings.Surround"] = "Surround (vim-surround)",
+            ["VimSettings.ChangeList"] = "g; and g, (change list)",
             ["ObjectExplorerSettings.DarkTree"] = "Dark tree in dark themes",
 
             // Servers
@@ -352,6 +353,8 @@ namespace Quill.Settings.Model
                 "- cs'( turns 'a' into ( a ).\n" +
                 "- ds) unwraps.\n" +
                 "The . command does not repeat them.",
+            ["VimSettings.ChangeList"] = "g; goes back to where you last changed the text, again for the change before that; g, goes forward. A count goes further (3g;). " +
+                "Each query window keeps its own list, as in Vim.",
             ["QuillSettings.Servers"] = "- **Server**: a server registered in SSMS (View > Registered Servers) connects with the sign-in saved there. Any other name connects with your Windows sign-in; * and ? match several servers.\n" +
                 "- **Database**: the database New query and Select in tree use. Blank: the login's default database.\n" +
                 "- **Environment**: the environment of the whole server, for its color and warnings. Environments has rules for wildcards and for single databases.\n" +

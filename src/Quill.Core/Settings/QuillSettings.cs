@@ -383,6 +383,9 @@ namespace Quill.Core.Settings
         /// repeat them (VsVim's repeat only knows its own commands).
         /// </summary>
         public bool Surround { get; set; } = true;
+
+        /// <summary>g; and g, go back and forward through the places the text was changed (Vim's change list, which VsVim lacks).</summary>
+        public bool ChangeList { get; set; } = true;
     }
 
     public sealed class ObjectExplorerSettings
