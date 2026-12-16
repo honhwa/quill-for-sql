@@ -200,8 +200,39 @@
             </DataTemplate.Triggers>
         </DataTemplate>
 
+        <!-- The Updates page's card: installed version, Check now, and what it found. -->
+        <DataTemplate x:Key="UpdateTemplate" DataType="{x:Type ui:UpdateRow}">
+            <Border Margin="10,10,10,6" Padding="14,12" CornerRadius="6" Background="{DynamicResource Bg.Hover}" Visibility="{Binding Visibility}">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="{Binding CheckLabel}" IsEnabled="{Binding CanCheck}" Click="OnCheckUpdates" VerticalAlignment="Center" MinWidth="96" />
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                            <TextBlock Text="{Binding InstalledText}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding LastCheckedText}" Visibility="{Binding LastCheckedVisibility}" Foreground="{DynamicResource Fg.Muted}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock Text="{Binding Title}" Visibility="{Binding TitleVisibility}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Fg.Strong}" Margin="0,14,0,0" TextWrapping="Wrap" />
+                    <ui:HelpText Text="{Binding Notes}" Visibility="{Binding NotesVisibility}" TextElement.Foreground="{DynamicResource Fg.Muted}" Margin="0,6,0,0" />
+                    <TextBlock x:Name="Message" Text="{Binding Message}" Visibility="{Binding MessageVisibility}" TextWrapping="Wrap" Margin="0,10,0,0" />
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding ActionsVisibility}" Margin="0,12,0,0">
+                        <Button Style="{StaticResource AccentButton}" Content="{Binding PrimaryLabel}" Visibility="{Binding PrimaryVisibility}" Click="OnUpdatePrimary" Margin="0,0,8,0" />
+                        <Button Content="{Binding SecondaryLabel}" Visibility="{Binding SecondaryVisibility}" Click="OnUpdateSecondary" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource LinkButton}" Content="Release page" Visibility="{Binding ReleasePageVisibility}" Click="OnReleasePage" Margin="6,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsError}" Value="True">
+                    <Setter TargetName="Message" Property="Foreground" Value="{DynamicResource Fg.Error}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsGood}" Value="True">
+                    <Setter TargetName="Message" Property="Foreground" Value="{DynamicResource Fg.Good}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
         <ui:RowSelector x:Key="RowSelector" Header="{StaticResource HeaderTemplate}" Option="{StaticResource OptionTemplate}"
-                        Wide="{StaticResource WideOptionTemplate}" Link="{StaticResource LinkTemplate}" />
+                        Wide="{StaticResource WideOptionTemplate}" Link="{StaticResource LinkTemplate}" Update="{StaticResource UpdateTemplate}" />
 
         <Style x:Key="NavEntry" TargetType="ListBoxItem" BasedOn="{StaticResource NavItem}">
             <Setter Property="Visibility" Value="{Binding ShownVisibility}" />

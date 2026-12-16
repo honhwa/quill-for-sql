@@ -15,7 +15,9 @@ namespace Quill.Ssms.Features.Updates
     /// <summary>
     /// Quill's update dialog (modal, in SSMS's light or dark look). It moves through: checking (Check for
     /// Updates), up to date or failed, a release on offer (notes; Update, Skip this version, Later), downloading,
-    /// and Setup started (it waits for SSMS to close; Close SSMS now).
+    /// and ready to install: Close SSMS and update, or Update when I close SSMS. Either way Setup starts now (the
+    /// admin prompt comes while you are here) and waits minimized until SSMS has closed. A download whose Setup
+    /// never finished (a restart while it waited) is offered again when SSMS next starts.
     /// </summary>
     internal sealed class UpdateWindow : Window
     {
@@ -51,6 +53,9 @@ namespace Quill.Ssms.Features.Updates
 
         /// <summary>The notification was clicked: the release on offer.</summary>
         public static void ShowOffer(ReleaseInfo release) => Open(w => w.Offer(release));
+
+        /// <summary>A download that was never installed: straight to the choice of when.</summary>
+        public static void ShowReady(PendingUpdate pending) => Open(w => w.Ready(pending.Version, pending.Path));
 
         private static void Open(Action<UpdateWindow> start)
         {
@@ -117,10 +122,14 @@ namespace Quill.Ssms.Features.Updates
                     UpdateFeature.Skip(release);
                     Close();
                 }),
-                ("Update", true, () => Download(release)));
+                ("Update", true, () =>
+                {
+                    var downloaded = ReleaseClient.Downloaded(release.Version);
+                    if (downloaded != null) Ready(release.Version, downloaded);
+                    else Download(release);
+                }));
             AddLink("Release page", release.PageUrl);
-            AddNote("Update downloads Setup from GitHub and starts it (it asks for admin rights). Setup waits for SSMS to close, " +
-                    "since SSMS only loads Quill when it starts, then updates Quill and can open SSMS again.");
+            AddNote("Update downloads Setup from GitHub and checks it against GitHub's SHA-256. Then you choose when it installs.");
         }
 
         private void Download(ReleaseInfo release)
@@ -143,31 +152,33 @@ namespace Quill.Ssms.Features.Updates
                     AddLink("Release page", release.PageUrl);
                     return;
                 }
-                if (!UpdateFeature.StartSetup(t.Result))
-                {
-                    Show("Setup did not start", "Windows asks for admin rights to update Quill, and the request was declined.", null,
-                        ("Close", false, Close), ("Try again", true, () => Started(release, t.Result)));
-                    return;
-                }
-                Started(release, null);
+                Ready(release.Version, t.Result);
             })));
         }
 
-        /// <summary>Setup runs (or, with <paramref name="retryPath"/>, is started again first).</summary>
-        private void Started(ReleaseInfo release, string retryPath)
+        /// <summary>Downloaded: install now (SSMS closes) or when SSMS closes anyway.</summary>
+        private void Ready(Version version, string path)
         {
-            if (retryPath != null && !UpdateFeature.StartSetup(retryPath)) return;
-            Show("Close SSMS to finish the update",
-                $"Quill Setup {release.Version} is waiting for SSMS to close. It updates Quill as soon as SSMS has closed, then offers to open SSMS again.",
+            Show($"Quill {version} is ready to install",
+                "Quill updates while SSMS is closed, since SSMS loads Quill only when it starts.",
                 null,
-                ("Later", false, Close),
-                ("Close SSMS now", true, () =>
-                {
-                    Close();
-                    // After this dialog is gone: SSMS asks about unsaved windows, and may stay open.
-                    Dispatcher.BeginInvoke(new Action(UpdateFeature.CloseSsms));
-                }));
-            AddNote("Close SSMS now asks about unsaved windows the usual way.");
+                ("Update when I close SSMS", false, () => Start(version, path, closeSsms: false)),
+                ("Close SSMS and update", true, () => Start(version, path, closeSsms: true)));
+            AddNote("Either way, Windows asks for admin rights now. Setup then waits in the taskbar, updates Quill once SSMS has closed, " +
+                    "and offers to open SSMS again. Closing SSMS asks about unsaved windows the usual way.");
+        }
+
+        private void Start(Version version, string path, bool closeSsms)
+        {
+            if (!UpdateFeature.StartSetup(path))
+            {
+                Show("Setup did not start", "Windows asks for admin rights to update Quill, and the request was declined.", null,
+                    ("Close", false, Close), ("Try again", true, () => Ready(version, path)));
+                return;
+            }
+            Close();
+            if (closeSsms) Dispatcher.BeginInvoke(new Action(UpdateFeature.CloseSsms)); // after this dialog is gone
+            else QuillHost.SetStatus($"Quill {version} installs when you close SSMS.");
         }
 
         /// <summary>Release notes without Markdown's heading marks and bold stars.</summary>

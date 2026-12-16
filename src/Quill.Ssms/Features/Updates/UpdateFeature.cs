@@ -49,6 +49,7 @@ namespace Quill.Ssms.Features.Updates
                 bool startup = first;
                 first = false;
                 _timer.Interval = Tick;
+                if (startup && OfferPending()) return;
                 CheckIfDue(startup);
             };
             _timer.Start();
@@ -125,100 +126,67 @@ namespace Quill.Ssms.Features.Updates
             NotificationToast.Show(content, () => UpdateWindow.ShowOffer(release), owner);
         }
 
-        /// <summary>Quill > Check for Updates.</summary>
-        public static void CheckNow() => UpdateWindow.ShowChecking();
-
-        /// <summary>The releases on GitHub (a worker thread). Throws with a readable message when GitHub cannot be reached.</summary>
-        public static List<ReleaseInfo> FetchReleases()
-        {
-            EnsureTls12();
-            var request = Request(Releases.ApiUrl);
-            request.Accept = "application/vnd.github+json";
-            request.Headers["X-GitHub-Api-Version"] = "2022-11-28";
-            try
-            {
-                using (var response = (HttpWebResponse)request.GetResponse())
-                using (var reader = new StreamReader(response.GetResponseStream() ?? Stream.Null, Encoding.UTF8))
-                    return Releases.Parse(reader.ReadToEnd());
-            }
-            catch (WebException ex) when (ex.Response is HttpWebResponse r)
-            {
-                if (r.StatusCode == HttpStatusCode.NotFound)
-                    throw new UpdateException("GitHub has no public releases of Quill yet (the repository may still be private).", ex);
-                if ((int)r.StatusCode == 403 || (int)r.StatusCode == 429)
-                    throw new UpdateException("GitHub is turning away requests from this network for now. Try again in an hour.", ex);
-                throw new UpdateException($"GitHub answered {(int)r.StatusCode} {r.StatusDescription}.", ex);
-            }
-        }
-
         /// <summary>
-        /// Downloads the release's Setup to %LocalAppData%\Quill\updates (a worker thread), checks its size and
-        /// SHA-256 against what GitHub lists, and returns its path. Earlier downloads there are removed.
+        /// At startup: a downloaded update that never got installed (the PC restarted while Setup waited for SSMS, or
+        /// admin rights were declined) is offered again, ready to go. True when it was.
         /// </summary>
-        public static string Download(ReleaseInfo release, Action<long, long> progress, CancellationToken cancel)
-        {
-            EnsureTls12();
-            string folder = Path.GetDirectoryName(UpdateState.DefaultPath);
-            Directory.CreateDirectory(folder);
-            string path = Path.Combine(folder, "Quill-Setup-" + release.Version + ".exe");
-            string part = path + ".part";
-            var request = Request(release.SetupUrl);
-            request.Accept = "application/octet-stream";
-            using (var sha = SHA256.Create())
-            {
-                long total, read = 0;
-                using (var response = (HttpWebResponse)request.GetResponse())
-                using (var input = response.GetResponseStream() ?? Stream.Null)
-                using (var output = File.Create(part))
-                {
-                    total = response.ContentLength > 0 ? response.ContentLength : release.SetupSize;
-                    var buffer = new byte[81920];
-                    int n;
-                    while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
-                    {
-                        cancel.ThrowIfCancellationRequested();
-                        output.Write(buffer, 0, n);
-                        sha.TransformBlock(buffer, 0, n, null, 0);
-                        read += n;
-                        progress?.Invoke(read, total);
-                    }
-                    sha.TransformFinalBlock(new byte[0], 0, 0);
-                }
-                string hash = string.Concat(sha.Hash.Select(b => b.ToString("x2")));
-                string problem = release.SetupSize > 0 && read != release.SetupSize ? $"the download is {read:N0} bytes, GitHub lists {release.SetupSize:N0}"
-                    : release.SetupSha256 != null && hash != release.SetupSha256 ? "its SHA-256 does not match the one GitHub lists"
-                    : null;
-                if (problem != null)
-                {
-                    TryDelete(part);
-                    throw new UpdateException("The download looks wrong (" + problem + "), so it was not run. Try again, or get Setup from the release page.");
-                }
-                Log.Write($"Updates: downloaded {release.Tag} ({read:N0} bytes, SHA-256 {hash}" + (release.SetupSha256 == null ? ", GitHub lists no SHA-256 to compare" : ", matches GitHub's") + ")");
-            }
-            TryDelete(path);
-            File.Move(part, path);
-            foreach (var old in Directory.GetFiles(folder, "Quill-Setup-*.exe*"))
-                if (!string.Equals(old, path, StringComparison.OrdinalIgnoreCase)) TryDelete(old);
-            return path;
-        }
-
-        /// <summary>Starts the downloaded Setup in update mode (it asks for admin rights). False when the UAC prompt was declined.</summary>
-        public static bool StartSetup(string path)
+        private static bool OfferPending()
         {
             try
             {
-                using (Process.Start(new ProcessStartInfo(path, "/update") { UseShellExecute = true, Verb = "runas" }))
+                var pending = ReleaseClient.Pending(Installed);
+                if (pending == null || ReleaseClient.SetupRunning()) return false;
+                Log.Write($"Updates: {pending.Version} was downloaded but not installed, offering it again");
+                var state = UpdateState.Read();
+                state.NotifiedVersion = pending.Version.ToString();
+                state.NotifiedUtc = DateTime.UtcNow;
+                Save(state);
+                var content = new ToastContent
                 {
-                }
-                Log.Write("Updates: started " + path + " /update");
+                    Title = $"Quill {pending.Version} is ready to install",
+                    Accent = Color.FromRgb(0x1E, 0x88, 0xE5),
+                    DurationSeconds = 30,
+                };
+                content.Lines.Add("It was downloaded but not installed yet.");
+                content.Lines.Add("Click to choose when it installs.");
+                NotificationToast.Show(content, () => UpdateWindow.ShowReady(pending), OwnerHandle());
                 return true;
             }
-            catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+            catch (Exception ex)
             {
-                Log.Write("Updates: Setup was not allowed to start (UAC declined)");
+                Log.Error("Updates: pending download", ex);
                 return false;
             }
         }
+
+        private static IntPtr OwnerHandle()
+        {
+            try
+            {
+                var main = Application.Current?.MainWindow;
+                if (main != null) return new WindowInteropHelper(main).Handle;
+            }
+            catch (Exception)
+            {
+                // Any screen will do.
+            }
+            return IntPtr.Zero;
+        }
+
+        /// <summary>Quill > Check for Updates.</summary>
+        public static void CheckNow() => UpdateWindow.ShowChecking();
+
+        private static string Agent => "Quill-SSMS/" + Installed;
+
+        /// <summary>The releases on GitHub (a worker thread). Throws with a readable message when GitHub cannot be reached.</summary>
+        public static List<ReleaseInfo> FetchReleases() => ReleaseClient.Fetch(Agent);
+
+        /// <summary>Downloads and checks the release's Setup (a worker thread); see <see cref="ReleaseClient.Download"/>.</summary>
+        public static string Download(ReleaseInfo release, Action<long, long> progress, CancellationToken cancel) =>
+            ReleaseClient.Download(release, Agent, progress, cancel, Log.Write);
+
+        /// <summary>Starts the downloaded Setup in update mode (it asks for admin rights). False when the UAC prompt was declined.</summary>
+        public static bool StartSetup(string path) => ReleaseClient.StartSetup(path, Log.Write);
 
         /// <summary>"Skip this version": not announced again (Check for Updates still shows it).</summary>
         public static void Skip(ReleaseInfo release)
@@ -253,34 +221,7 @@ namespace Quill.Ssms.Features.Updates
             }
         }
 
-        public static string Describe(Exception ex)
-        {
-            if (ex is UpdateException) return ex.Message;
-            if (ex is WebException web) return "GitHub could not be reached (" + web.Message + ").";
-            return ex?.Message ?? "unknown error";
-        }
-
-        private static HttpWebRequest Request(string url)
-        {
-            var request = (HttpWebRequest)WebRequest.Create(url);
-            // GitHub wants a User-Agent; nothing about the user goes in it.
-            request.UserAgent = "Quill-SSMS/" + Installed;
-            request.Timeout = 30000;
-            request.ReadWriteTimeout = 30000;
-            request.AllowAutoRedirect = true;
-            var proxy = WebRequest.DefaultWebProxy;
-            if (proxy != null) proxy.Credentials = CredentialCache.DefaultCredentials;
-            request.Proxy = proxy;
-            return request;
-        }
-
-        /// <summary>Adds TLS 1.2 when the process pins older protocols; the system default (which has it) is left alone.</summary>
-        private static void EnsureTls12()
-        {
-            var p = ServicePointManager.SecurityProtocol;
-            if (p != SecurityProtocolType.SystemDefault && (p & SecurityProtocolType.Tls12) == 0)
-                ServicePointManager.SecurityProtocol = p | SecurityProtocolType.Tls12;
-        }
+        public static string Describe(Exception ex) => ReleaseClient.Describe(ex);
 
         private static void Save(UpdateState state)
         {
@@ -292,26 +233,6 @@ namespace Quill.Ssms.Features.Updates
             {
                 Log.Error("Updates: saving state", ex);
             }
-        }
-
-        private static void TryDelete(string path)
-        {
-            try
-            {
-                if (File.Exists(path)) File.Delete(path);
-            }
-            catch (Exception)
-            {
-                // Removed next time.
-            }
-        }
-    }
-
-    /// <summary>An update problem with a message meant for the user.</summary>
-    internal sealed class UpdateException : Exception
-    {
-        public UpdateException(string message, Exception inner = null) : base(message, inner)
-        {
         }
     }
 }

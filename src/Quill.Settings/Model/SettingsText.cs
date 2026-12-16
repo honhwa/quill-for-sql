@@ -52,7 +52,7 @@ namespace Quill.Settings.Model
             new Page("objectExplorer", "Object Explorer", "The server tree.", "ObjectExplorer"),
             new Page("crud", "CRUD procedures", "Script select, insert, update and delete procedures for a table.", "Crud"),
             new Page("vim", "Vim", "Extras for VsVim in SSMS 21 and later.", "Vim"),
-            new Page("updates", "Updates", "Check GitHub for new versions of Quill. Tools > Quill > Check for Updates checks right away.", "Updates"),
+            new Page("updates", "Updates", "New versions of Quill, from GitHub.", "Updates"),
         };
 
         /// <summary>
@@ -305,7 +305,7 @@ namespace Quill.Settings.Model
             ["NotificationSettings.OpenTransactionReminder"] = "When a query leaves a transaction open, say so.",
 
             ["UpdateSettings.CheckAutomatically"] = "Asks GitHub for Quill's latest release now and then. When there is a newer one, a notification shows what's new, and you choose: update, skip that version, or later.\n" +
-                "Off: only Tools > Quill > Check for Updates checks.",
+                "Off: Quill checks only when you ask (Check now above, or Tools > Quill > Check for Updates in SSMS).",
             ["UpdateSettings.CheckOnStartup"] = "Checks a little after SSMS starts, however recently it last checked. A version you have not acted on is announced at most once a day.",
             ["UpdateSettings.Frequency"] = "How often to check again while SSMS stays open.",
             ["UpdateSettings.IncludePrereleases"] = "Also offer versions marked as pre-releases on GitHub.",

@@ -42,6 +42,7 @@ namespace Quill.Settings.Ui
         public DataTemplate Option { get; set; }
         public DataTemplate Wide { get; set; }
         public DataTemplate Link { get; set; }
+        public DataTemplate Update { get; set; }
 
         public override DataTemplate SelectTemplate(object item, DependencyObject container)
         {
@@ -49,6 +50,7 @@ namespace Quill.Settings.Ui
             {
                 case HeaderRow _: return Header;
                 case LinkRow _: return Link;
+                case UpdateRow _: return Update;
                 case OptionRow o: return o.Kind == OptionKind.Table || o.Kind == OptionKind.Code || o.Def.Wide ? Wide : Option;
                 default: return null;
             }

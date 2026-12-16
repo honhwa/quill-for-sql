@@ -62,6 +62,8 @@ namespace Quill.Settings.Ui
         private bool _formatterShown = true;
         private GridLength _optionsWidth = new GridLength(520);
         private OptionRow _selected;
+        private UpdateRow _updateRow;
+        private const string UpdatesPage = "updates";
 
         /// <summary>A place to come back to: a search's results, or a page scrolled somewhere.</summary>
         private sealed class Place
@@ -252,6 +254,11 @@ namespace Quill.Settings.Ui
             {
                 var header = new HeaderRow(section, section.Path);
                 _rows.Add(header);
+                if (section.Path == UpdatesPage)
+                {
+                    _updateRow = new UpdateRow(UpdatesPage) { IncludePrereleases = () => (_settings?.Root as QuillSettings)?.Updates?.IncludePrereleases ?? false };
+                    _rows.Add(_updateRow);
+                }
                 bool underFormatting = SettingsText.FormattingPages.Contains(section.Path);
                 var parent = underFormatting ? formatterNav : GroupOf(section.Path);
                 var nav = new SectionItem(section.Path, section.Label, header, parent != null) { Parent = parent };
@@ -1142,6 +1149,14 @@ namespace Quill.Settings.Ui
             e.Handled = true;
         }
 
+        private void OnCheckUpdates(object sender, RoutedEventArgs e) => _updateRow?.Check();
+
+        private void OnUpdatePrimary(object sender, RoutedEventArgs e) => _updateRow?.Primary();
+
+        private void OnUpdateSecondary(object sender, RoutedEventArgs e) => _updateRow?.Secondary();
+
+        private void OnReleasePage(object sender, RoutedEventArgs e) => _updateRow?.OpenReleasePage();
+
         /// <summary>A setting's name or a heading among search results: go to it on its page (Back comes back).</summary>
         private void OnResultClicked(object sender, MouseButtonEventArgs e)
         {
@@ -1325,6 +1340,7 @@ namespace Quill.Settings.Ui
                 ? _snippets.Snippets.Count(s => terms.All(t => (s.Shortcut + " " + s.Description + " " + s.Body).ToLowerInvariant().Contains(t)))
                 : 0;
             _snippetLink.IsVisible = snippetMatches > 0;
+            if (_updateRow != null) _updateRow.IsVisible = !_searching && _page == UpdatesPage;
             _matchLink.IsVisible = !_searching && !changedOnly && _page == FormatterPage;
             _snippetLink.Text = snippetMatches == 1 ? "1 snippet matches." : snippetMatches + " snippets match.";
             if (snippetMatches > 0) shown++;

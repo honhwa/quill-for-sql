@@ -123,6 +123,12 @@ namespace Quill.Setup
             base.OnLoad(e);
             Detect(firstTime: true);
             _timer.Start();
+            // Started by Quill's Update while SSMS is open: wait out of the way, in the taskbar, until it closes.
+            if (_updateMode && !_updateStarted)
+            {
+                WindowState = FormWindowState.Minimized;
+                Text = "Quill Setup - updates when SSMS closes";
+            }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -655,6 +661,8 @@ namespace Quill.Setup
             }
             foreach (var t in targets)
             {
+                // Updating touches only what has Quill: the rest is not listed.
+                if (_updateMode && t.Quill == QuillState.NotInstalled) continue;
                 var row = new Row { Target = t };
                 row.Check = new CheckBox
                 {
@@ -837,6 +845,15 @@ namespace Quill.Setup
             if (_updateMode && !_updateStarted && !_busy && Checked.Any() && open.Count == 0 && settingsOpen.Count == 0)
             {
                 _updateStarted = true;
+                Text = "Quill Setup";
+                if (WindowState == FormWindowState.Minimized)
+                {
+                    // SSMS has closed: come up to show the update and offer to open SSMS again.
+                    WindowState = FormWindowState.Normal;
+                    TopMost = true;
+                    TopMost = false;
+                    Activate();
+                }
                 BeginInvoke(new Action(async () => await RunAsync(install: true)));
             }
         }
