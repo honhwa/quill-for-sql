@@ -134,6 +134,28 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
+        public void From_DatabaseQualifierListsItsTablesWithTheirSchema()
+        {
+            var archive = new DatabaseModel
+            {
+                Name = "Archive",
+                DefaultSchema = "dbo",
+                Objects = { Table("dbo", "OldOrders", Col("OrderID", "int")), Table("audit", "Changes", Col("ChangeID", "int")) },
+            };
+            var md = new StaticMetadata(Metadata().Current, archive);
+            string text = "select * from Archive.Old";
+            var list = Engine.Complete(text, text.Length, md);
+            Assert.StartsWith("dbo.OldOrders", list.Items[0].InsertText);
+            Assert.Equal("OldOrders", list.Items[0].Label);
+
+            text = "select * from Archive.";
+            var all = Engine.Complete(text, text.Length, md);
+            Assert.Contains(all.Items, i => i.InsertText.StartsWith("audit.Changes") && i.Label == "audit.Changes");
+            Assert.Contains(all.Items, i => i.Kind == CompletionKind.Schema && i.Label == "audit");
+            Assert.DoesNotContain(all.Items, i => i.Label == "Customer");
+        }
+
+        [Fact]
         public void From_AliasIgnoresTheWordBeingTyped()
         {
             // "c" is the half-typed table name, not an alias in use.

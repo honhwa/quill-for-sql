@@ -481,9 +481,9 @@ namespace Quill.Core.Completion
                 if (!ResolveObjectQualifier(out var db, out var schema, out bool databaseOnly)) return;
                 if (databaseOnly)
                 {
-                    // "OtherDb." lists its schemas; "OtherDb.." would have two parts.
-                    if (includeDatabases) AddSchemas(db, group);
-                    return;
+                    // "OtherDb." lists its objects with their schema ("OtherDb.Cust" completes to OtherDb.dbo.Customer),
+                    // then its schemas; "OtherDb.." would have two parts.
+                    if (!includeDatabases || db == null) return;
                 }
                 if (db == null) return;
                 bool qualified = _c.HasQualifier;
@@ -492,7 +492,7 @@ namespace Quill.Core.Completion
                 {
                     if (!Accepts(filter, o.Kind)) continue;
                     if (schema != null && !string.Equals(o.Schema, schema, StringComparison.OrdinalIgnoreCase)) continue;
-                    bool showSchema = !qualified && !_c.BareNames && (S.IncludeDefaultSchema || !string.Equals(o.Schema, db.DefaultSchema, StringComparison.OrdinalIgnoreCase) || db.IsAmbiguous(o.Name));
+                    bool showSchema = databaseOnly || (!qualified && !_c.BareNames && (S.IncludeDefaultSchema || !string.Equals(o.Schema, db.DefaultSchema, StringComparison.OrdinalIgnoreCase) || db.IsAmbiguous(o.Name)));
                     string name = _e.Id(o.Name);
                     string insert = showSchema ? _e.Id(o.Schema) + "." + name : name;
                     int? caretAt = null;
@@ -520,7 +520,8 @@ namespace Quill.Core.Completion
                         ExpandsDefinition = expandsDefinition,
                     });
                 }
-                if (!qualified)
+                if (databaseOnly) AddSchemas(db, group + 2);
+                else if (!qualified)
                 {
                     if (includeSchemas) AddSchemas(db, group + 2);
                     if (includeDatabases) AddDatabases(group + 3);
