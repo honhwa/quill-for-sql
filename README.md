@@ -93,8 +93,12 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
   mouse's horizontal wheel scrolls the grid sideways.
 - **Paste as INSERT:** copy rows from a results grid (with headers, for the column names), a
   spreadsheet or a text editor (tabs or spaces between the columns), then right-click in a query
-  window: Paste as INSERT writes them as INSERT statements, ready for you to type the table's name. Paste as INSERT into #Temp Table also creates the temp table, with a type for
-  each column worked out from its values.
+  window. Paste as INSERT writes them as INSERT statements: pick the table from the connected
+  database (a table that has every column you copied is picked for you), and its columns give the
+  types; identity and computed columns are left out. Paste as INSERT into #Temp Table also creates
+  the temp table, with a type for each column worked out from its values. Either way, a preview of
+  the rows lets you rename a column, leave it out, or change its type (is a column of 0s and 1s a
+  bit or a number?).
 - **CRUD procedures:** select, insert, update and delete procedures for a table, from templates you can
   edit.
 - **vim-surround** for VsVim, in SSMS 21 and 22.

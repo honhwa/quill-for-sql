@@ -221,24 +221,43 @@ namespace Quill.Core
         /// Paste as INSERT: rows copied from a results grid (<paramref name="clipboard"/>, with or without the column
         /// names) as INSERT statements, or into a temp table created for them, formatted with the profile. Replaces
         /// [start, start + length) as a snippet whose first placeholder is the table's name. Null when the clipboard
-        /// does not hold grid rows.
+        /// does not hold rows.
         /// </summary>
-        public SnippetExpansion PasteAsInsert(string clipboard, bool tempTable, string text, int start, int length, System.Globalization.CultureInfo culture = null)
+        public SnippetExpansion PasteAsInsert(string clipboard, bool tempTable, string text, int start, int length, System.Globalization.CultureInfo culture = null) =>
+            PasteAsInsert(PlanPaste(clipboard, culture), tempTable, text, start, length);
+
+        /// <summary>The rows in <paramref name="clipboard"/> with Quill's guesses for their columns, or null when it holds no rows.</summary>
+        public Results.PastePlan PlanPaste(string clipboard, System.Globalization.CultureInfo culture = null)
         {
             try
             {
-                var rows = Results.CopiedRows.Parse(clipboard, culture);
-                if (rows == null) return null;
-                bool format = rows.Rows.Count <= MaxFormattedPasteRows;
+                return Results.PastePlan.From(Results.CopiedRows.Parse(clipboard, culture), culture);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Paste as INSERT for a plan (its table, names, types and the columns left out), formatted with the profile.
+        /// Replaces [start, start + length); the table's name is a placeholder while the plan names none. Null on failure.
+        /// </summary>
+        public SnippetExpansion PasteAsInsert(Results.PastePlan plan, bool tempTable, string text, int start, int length)
+        {
+            if (plan == null) return null;
+            try
+            {
+                bool format = plan.Rows.Rows.Count <= MaxFormattedPasteRows;
                 var textCase = Profile.TextCase ?? new TextCaseOptions();
-                string sql = Results.RowsAsInsert.Sql(rows, tempTable, Settings.Completion.Bracketing, Settings.Formatting.SqlVersion, culture,
+                string sql = Results.RowsAsInsert.Sql(plan, tempTable, Settings.Completion.Bracketing, Settings.Formatting.SqlVersion,
                     format ? null : (Func<string, string>)(k => CaseOf(k, textCase.Keyword)), format ? null : (Func<string, string>)(t => CaseOf(t, textCase.DataType)));
                 if (format)
                 {
                     var formatted = new Formatting.SqlFormatter(PasteProfile(), Settings.Formatting).FormatDocument(sql);
                     if (formatted.Success) sql = formatted.ApplyTo(sql);
                 }
-                var body = Results.RowsAsInsert.SnippetBody(sql.TrimEnd(), tempTable);
+                var body = Results.RowsAsInsert.SnippetBody(sql.TrimEnd(), tempTable, plan.Table);
                 return SnippetExpander.Expand(new Snippet { Body = body }, text ?? "", Clamp(text, start), Math.Max(0, length), Profile, null, false, Settings.Formatting.SqlVersion);
             }
             catch (Exception)

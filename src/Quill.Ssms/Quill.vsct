@@ -194,7 +194,7 @@
         <CommandFlag>DefaultInvisible</CommandFlag>
         <CommandFlag>DynamicVisibility</CommandFlag>
         <Strings>
-          <ButtonText>Paste as &amp;INSERT</ButtonText>
+          <ButtonText>Paste as &amp;INSERT...</ButtonText>
           <CanonicalName>.Quill.PasteAsInsert</CanonicalName>
           <LocCanonicalName>.Quill.PasteAsInsert</LocCanonicalName>
         </Strings>
@@ -204,7 +204,7 @@
         <CommandFlag>DefaultInvisible</CommandFlag>
         <CommandFlag>DynamicVisibility</CommandFlag>
         <Strings>
-          <ButtonText>Paste as INSERT into #&amp;Temp Table</ButtonText>
+          <ButtonText>Paste as INSERT into #&amp;Temp Table...</ButtonText>
           <CanonicalName>.Quill.PasteAsInsertTemp</CanonicalName>
           <LocCanonicalName>.Quill.PasteAsInsertTemp</LocCanonicalName>
         </Strings>

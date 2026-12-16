@@ -1,17 +1,22 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.VisualStudio.Text;
 using Microsoft.VisualStudio.Text.Editor;
+using Quill.Core;
+using Quill.Core.Completion;
 using Quill.Core.Results;
+using Quill.Ssms.CodeCompletion;
 
 namespace Quill.Ssms.Features.Paste
 {
     /// <summary>
     /// Paste as INSERT and Paste as INSERT into #Temp (SQL editor context menu): rows copied from a results grid
-    /// (Copy with Headers, or Copy) go into the editor as INSERT statements, the table's name selected so typing
-    /// names it. The commands show only while the clipboard holds text that reads as rows; that is worked out once per
-    /// clipboard change (again when the clipboard was busy).
+    /// (Copy with Headers, or Copy) or a spreadsheet go into the editor as INSERT statements, after a window for the
+    /// table and each column's name and type. Without a table named there, its name is a placeholder to type. The
+    /// commands show only while the clipboard holds text that reads as rows; that is worked out once per clipboard
+    /// change (again when the clipboard was busy).
     /// </summary>
     internal static class PasteAsInsertCommands
     {
@@ -55,14 +60,35 @@ namespace Quill.Ssms.Features.Paste
                 return;
             }
 
-            var snapshot = view.TextBuffer.CurrentSnapshot;
-            var selection = view.Selection.IsEmpty ? new Span(view.Caret.Position.BufferPosition.Position, 0) : view.Selection.StreamSelectionSpan.SnapshotSpan.Span;
-            Core.Completion.SnippetExpansion expansion;
+            var engine = QuillHost.Engine;
+            PastePlan plan;
             var cursor = Cursor.Current;
             Cursor.Current = Cursors.WaitCursor;
             try
             {
-                expansion = QuillHost.Engine.PasteAsInsert(clipboard, tempTable, snapshot.GetText(), selection.Start, selection.Length);
+                plan = engine.PlanPaste(clipboard);
+            }
+            finally
+            {
+                Cursor.Current = cursor;
+            }
+            if (plan == null)
+            {
+                QuillHost.SetStatus("Quill: the clipboard does not hold rows copied from a results grid");
+                return;
+            }
+
+            var snapshot = view.TextBuffer.CurrentSnapshot;
+            string text = snapshot.GetText();
+            int caret = view.Caret.Position.BufferPosition.Position;
+            if (!PasteWindow.Ask(plan, tempTable, tempTable ? null : Tables(engine, text, caret, view))) return;
+
+            var selection = view.Selection.IsEmpty ? new Span(caret, 0) : view.Selection.StreamSelectionSpan.SnapshotSpan.Span;
+            Core.Completion.SnippetExpansion expansion;
+            Cursor.Current = Cursors.WaitCursor;
+            try
+            {
+                expansion = engine.PasteAsInsert(plan, tempTable, text, selection.Start, selection.Length);
             }
             finally
             {
@@ -70,11 +96,28 @@ namespace Quill.Ssms.Features.Paste
             }
             if (expansion == null)
             {
-                QuillHost.SetStatus("Quill: the clipboard does not hold rows copied from a results grid");
+                QuillHost.SetStatus("Quill: could not paste the rows as INSERT");
                 return;
             }
             if (Snippets.SnippetSession.Insert(view, expansion))
-                QuillHost.SetStatus("Quill: pasted as INSERT - type the table's name, then Tab");
+                QuillHost.SetStatus(plan.Table.Length > 0 ? "Quill: pasted as INSERT into " + plan.Table : "Quill: pasted as INSERT - type the table's name, then Tab");
+        }
+
+        /// <summary>The query window's database's tables and views, when it is connected and they are loaded; else null.</summary>
+        private static IList<DbObject> Tables(QuillEngine engine, string text, int caret, IWpfTextView view)
+        {
+            try
+            {
+                SsmsConnection connection = null;
+                string caption = null;
+                var metadata = QueryWindowMetadata.Resolve(engine, text, caret, ref connection, ref caption, out _, view);
+                return metadata?.Current?.Objects;
+            }
+            catch (Exception ex)
+            {
+                QuillHost.LogOnce("paste-tables", "Paste as INSERT: table names - " + ex.Message);
+                return null;
+            }
         }
 
         private static string ClipboardText(out bool locked)
