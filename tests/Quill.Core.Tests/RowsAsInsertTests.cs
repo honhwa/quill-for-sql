@@ -32,6 +32,22 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
+        public void Parse_GridCopyWithHeaders()
+        {
+            // As SSMS's Copy with Headers writes it: tabs, CRLF, a line break after the last row.
+            string copied =
+                "Id\tStepName\tPath\tParentId\tIsOn\tSortOrder\tIsPinned\tOwnerId\r\n" +
+                "201\tReview\tTasks -> Review\t13\t1\t201\t0\t0\r\n" +
+                "202\tApprove Later\tTasks -> People -> Approve Later\t61\t1\t202\t0\t0\r\n" +
+                "203\tNotes\tNotes\t0\t1\t203\t1\t0\r\n" +
+                "204\tExport Jobs\tReports -> Export Jobs (CSV)\t36\t1\t204\t0\t0\r\n";
+            var rows = CopiedRows.Parse(copied);
+            Assert.NotNull(rows);
+            Assert.True(rows.HasHeader);
+            Assert.Equal(4, rows.Rows.Count);
+        }
+
+        [Fact]
         public void Parse_FirstLineWithValuesIsARow()
         {
             var rows = CopiedRows.Parse("1\tAlpha\r\n2\tBeta\r\n", CultureInfo.InvariantCulture);

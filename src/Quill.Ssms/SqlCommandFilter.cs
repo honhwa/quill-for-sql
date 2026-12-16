@@ -61,6 +61,13 @@ namespace Quill.Ssms
         {
             try
             {
+                // Quill's own commands (menus while a query window has focus): answered here, because the package
+                // that owns them may not be loaded yet (QuillPackage.QueryStatusCommands).
+                if (pguidCmdGroup == Guids.CmdSet && prgCmds != null)
+                {
+                    int hr = QuillPackage.QueryStatusCommands(ref pguidCmdGroup, cCmds, prgCmds, pCmdText);
+                    if (hr == HResult.S_OK) return hr;
+                }
                 if (prgCmds != null && _handlers.Count > 0 && HandlersQueryStatus(pguidCmdGroup, cCmds, prgCmds))
                     return HResult.S_OK;
                 if (pguidCmdGroup == Guids.VSStd2K && prgCmds != null && CompletionOn && IsCompletionCommand(prgCmds, cCmds))

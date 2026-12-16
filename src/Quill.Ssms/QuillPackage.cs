@@ -70,7 +70,15 @@ namespace Quill.Ssms
 
         // ------------------------------------------------------------------ commands
 
-        public int QueryStatus(ref Guid pguidCmdGroup, uint cCmds, OLECMD[] prgCmds, IntPtr pCmdText)
+        public int QueryStatus(ref Guid pguidCmdGroup, uint cCmds, OLECMD[] prgCmds, IntPtr pCmdText) =>
+            QueryStatusCommands(ref pguidCmdGroup, cCmds, prgCmds, pCmdText);
+
+        /// <summary>
+        /// The state of Quill's commands, for the package and for the SQL editor's command filter. SSMS 21+ loads the
+        /// package only when a Quill command first runs; until then menus show each command's state from Quill.vsct
+        /// (Paste as INSERT hidden, New Snippet from Selection disabled) unless the editor's filter answers.
+        /// </summary>
+        internal static int QueryStatusCommands(ref Guid pguidCmdGroup, uint cCmds, OLECMD[] prgCmds, IntPtr pCmdText)
         {
             if (pguidCmdGroup != Guids.CmdSet) return HResult.OLECMDERR_E_UNKNOWNGROUP;
             for (int i = 0; i < cCmds && i < prgCmds.Length; i++)
