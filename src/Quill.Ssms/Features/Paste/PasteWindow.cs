@@ -561,6 +561,21 @@ namespace Quill.Ssms.Features.Paste
                     Margin = new Thickness(2, 0, 12, 6),
                 };
                 Place(noteText, 2, c);
+                if (question)
+                {
+                    // Once a type is chosen (picked from the list, even the same one, or typed), the question is answered.
+                    string initial = col.Type;
+                    void Answered()
+                    {
+                        noteText.Visibility = Visibility.Hidden;
+                        cc.Type.Resources.Remove("Border.Input");
+                    }
+                    cc.Type.DropDownClosed += (s, e) => Answered();
+                    cc.Type.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((s, e) =>
+                    {
+                        if (!string.Equals(cc.Type.Text.Trim(), initial, StringComparison.OrdinalIgnoreCase)) Answered();
+                    }));
+                }
 
                 var line = new Border { Height = 1, Background = _t.Border, Margin = new Thickness(0, 0, 12, 4) };
                 Place(line, 3, c);
