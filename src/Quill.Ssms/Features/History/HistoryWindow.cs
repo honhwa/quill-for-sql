@@ -46,6 +46,7 @@ namespace Quill.Ssms.Features.History
         /// <summary>The SQL, colored. Entries past <see cref="MaxColoredPreview"/> characters show in <see cref="_plainPreview"/> instead, which stays fast.</summary>
         private readonly RichTextBox _preview = new RichTextBox();
         private readonly TextBox _plainPreview = new TextBox();
+        private SqlPreview _sqlPreview;
         private SqlColors _sql;
         private readonly TextBlock _status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly Button _copy = MakeButton("_Copy");
@@ -241,6 +242,11 @@ namespace Quill.Ssms.Features.History
             _preview.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
             _preview.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             _preview.Document = new FlowDocument { PagePadding = new Thickness(2) };
+            _sqlPreview = new SqlPreview(_preview, _preview.FontSize * _preview.FontFamily.LineSpacing, span =>
+            {
+                _preview.Document.Blocks.Clear();
+                _preview.Document.Blocks.Add(new Paragraph(span) { Margin = new Thickness(0) });
+            }, () => _preview.Selection.IsEmpty);
             _plainPreview.IsReadOnly = true;
             _plainPreview.IsReadOnlyCaretVisible = true;
             _plainPreview.AcceptsReturn = true;
@@ -524,12 +530,13 @@ namespace Quill.Ssms.Features.History
             ShowText(text, "(This entry was deleted.)");
         }
 
-        /// <summary>Shows the SQL in the preview, colored unless it is very long; <paramref name="missing"/> when there is none.</summary>
+        /// <summary>Shows the SQL in the preview (colored a screenful at a time), plain past <see cref="MaxColoredPreview"/>; <paramref name="missing"/> when there is none.</summary>
         private void ShowText(string text, string missing)
         {
             bool plain = text != null && text.Length > MaxColoredPreview;
             _plainPreview.Visibility = plain ? Visibility.Visible : Visibility.Collapsed;
             _preview.Visibility = plain ? Visibility.Collapsed : Visibility.Visible;
+            _sqlPreview.Clear();
             if (plain)
             {
                 _plainPreview.Text = text;
@@ -538,19 +545,17 @@ namespace Quill.Ssms.Features.History
                 return;
             }
             _plainPreview.Text = "";
-            var paragraph = new Paragraph { Margin = new Thickness(0) };
+            // No wrapping: the page is as wide as the longest line.
+            _preview.Document = new FlowDocument { PagePadding = new Thickness(2), PageWidth = PageWidthFor(text) };
             if (string.IsNullOrEmpty(text))
             {
-                paragraph.Inlines.Add(new Run(missing) { Foreground = SystemColors.GrayTextBrush });
+                _preview.Document.Blocks.Add(new Paragraph(new Run(missing) { Foreground = SystemColors.GrayTextBrush }) { Margin = new Thickness(0) });
             }
             else
             {
                 if (_sql == null) _sql = SqlColors.For(SystemColors.WindowColor);
-                _sql.AddRuns(paragraph.Inlines, text.Replace("\r\n", "\n"), lineBreaks: true);
+                _sqlPreview.Show(_sql, text.Replace("\r\n", "\n"), 0, lineBreaks: true);
             }
-            // No wrapping: the page is as wide as the longest line.
-            var document = new FlowDocument(paragraph) { PagePadding = new Thickness(2), PageWidth = PageWidthFor(text) };
-            _preview.Document = document;
             _preview.ScrollToHome();
         }
 

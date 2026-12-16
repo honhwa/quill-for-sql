@@ -42,6 +42,7 @@ namespace Quill.Ssms.Features.Tabs
         private readonly TextBlock _preview;
         private readonly SqlColors _sql;
         private readonly ScrollViewer _previewScroll;
+        private readonly SqlPreview _sqlPreview;
         private readonly Border _previewHead;
         private readonly Border _banner;
         private readonly ColumnDefinition _listColumn;
@@ -189,6 +190,11 @@ namespace Quill.Ssms.Features.Tabs
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Focusable = false,
             };
+            _sqlPreview = new SqlPreview(_previewScroll, _preview.FontSize * _preview.FontFamily.LineSpacing, span =>
+            {
+                _preview.Inlines.Clear();
+                _preview.Inlines.Add(span);
+            });
             var previewPane = new DockPanel { Background = _t.Editor };
             _previewHead = new Border { Child = previewHead, BorderBrush = _t.Border, BorderThickness = new Thickness(0, 0, 0, 1), Background = _t.Header };
             DockPanel.SetDock(_previewHead, Dock.Top);
@@ -796,6 +802,7 @@ namespace Quill.Ssms.Features.Tabs
             var row = _selected >= 0 && _selected < _rows.Count ? _rows[_selected] : null;
             if (row != null && ReferenceEquals(row, _shown) && row.Text != null) return;
             _shown = row;
+            _sqlPreview.Clear();
             _preview.Inlines.Clear();
             _previewHead.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
             if (row == null)
@@ -847,9 +854,9 @@ namespace Quill.Ssms.Features.Tabs
                 marks.Add(new KeyValuePair<int, int>(next, length));
                 at = next + length;
             }
-            _sql.AddRuns(_preview.Inlines, text, marks, _t.Match, _t.Strong);
             // Scroll so the first match shows, a few lines down.
             int line = first < 0 ? 0 : text.Take(first).Count(c => c == '\n');
+            _sqlPreview.Show(_sql, text, Math.Max(0, line - 3), marks, _t.Match, _t.Strong);
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, (Action)(() =>
             {
                 double lineHeight = _preview.FontSize * _preview.FontFamily.LineSpacing;

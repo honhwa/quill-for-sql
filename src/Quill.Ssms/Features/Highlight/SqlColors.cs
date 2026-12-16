@@ -15,8 +15,12 @@ namespace Quill.Ssms.Features.Highlight
     /// </summary>
     internal sealed class SqlColors
     {
-        /// <summary>Text past this many characters is shown plain: a preview that long is mostly scrolled past.</summary>
-        public const int MaxColoredChars = 30000;
+        /// <summary>
+        /// <see cref="AddRuns(InlineCollection, string, IList{KeyValuePair{int, int}}, Brush, Brush, bool)"/> shows text past
+        /// this many characters plain: WPF lays out every colored run. Long SQL goes in a <see cref="SqlPreview"/>, which
+        /// colors only what is in view.
+        /// </summary>
+        public const int MaxColoredChars = 5000;
 
         private static readonly Guid TextEditorCategory = new Guid("A27B4E24-A735-4D1D-B8E7-9716E1E3D8E0");
 
@@ -88,23 +92,38 @@ namespace Quill.Ssms.Features.Highlight
         public void AddRuns(InlineCollection inlines, string text, IList<KeyValuePair<int, int>> marks = null, Brush markBackground = null, Brush markText = null, bool lineBreaks = false)
         {
             if (string.IsNullOrEmpty(text)) return;
-            int n = text.Length;
-            var fore = new Brush[n];
-            List<SqlSpan> spans;
+            List<SqlSpan> spans = null;
             try
             {
-                spans = SqlHighlighter.Spans(n > MaxColoredChars ? text.Substring(0, MaxColoredChars) : text);
+                spans = SqlHighlighter.Spans(text.Length > MaxColoredChars ? text.Substring(0, MaxColoredChars) : text);
             }
             catch (Exception ex)
             {
                 QuillHost.LogOnce("sql-colors", "SQL preview colors: " + ex.Message);
-                spans = new List<SqlSpan>();
             }
-            foreach (var s in spans)
+            AddRuns(inlines, text, spans, 0, Math.Min(text.Length, MaxColoredChars), marks, markBackground, markText, lineBreaks);
+        }
+
+        /// <summary>
+        /// As above with the colors worked out already: only <paramref name="colorFrom"/> to <paramref name="colorTo"/>
+        /// is colored (the rest plain, a few long runs); the marks apply throughout. Add to inlines that are not on
+        /// screen yet: each run added to a shown TextBlock or document costs WPF a pass over everything in it.
+        /// </summary>
+        public void AddRuns(InlineCollection inlines, string text, IList<SqlSpan> spans, int colorFrom, int colorTo,
+            IList<KeyValuePair<int, int>> marks = null, Brush markBackground = null, Brush markText = null, bool lineBreaks = false)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            int n = text.Length;
+            var fore = new Brush[n];
+            if (spans != null)
             {
-                var brush = BrushOf(s.Kind);
-                if (brush == null) continue;
-                for (int k = s.Start; k < s.End && k < n; k++) fore[k] = brush;
+                foreach (var s in spans)
+                {
+                    if (s.End <= colorFrom || s.Start >= colorTo) continue;
+                    var brush = BrushOf(s.Kind);
+                    if (brush == null) continue;
+                    for (int k = Math.Max(s.Start, colorFrom); k < s.End && k < colorTo && k < n; k++) fore[k] = brush;
+                }
             }
             bool[] marked = null;
             if (marks != null && marks.Count > 0)
