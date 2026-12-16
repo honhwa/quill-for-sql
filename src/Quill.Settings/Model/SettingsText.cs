@@ -361,15 +361,16 @@ namespace Quill.Settings.Model
                 "The . command does not repeat them.",
             ["VimSettings.ChangeList"] = "g; goes back to where you last changed the text, again for the change before that; g, goes forward. A count goes further (3g;). " +
                 "Each query window keeps its own list, as in Vim.",
-            ["QuillSettings.Servers"] = "- **Server**: a server registered in SSMS (View > Registered Servers) connects with the sign-in saved there. Any other name connects with your Windows sign-in; * and ? match several servers.\n" +
-                "- **Database**: the database New query and Select in tree use. Blank: the login's default database.\n" +
-                "- **Friendly name**: what the My Servers menu shows, such as Cloud Prod. Blank: the server and database.\n" +
-                "- **Environment**: the environment of the server's databases, for their color and warnings.\n" +
-                "- **Environment for**: the databases it is for, separated by commas, with * and ? wildcards (Orders, Billing*). Blank: every database. Rules on Environments can still give one database its own.\n" +
-                "- **In menu**: listed under My Servers on the toolbar.\n" +
-                "- **At startup**: connected when SSMS starts, instead of SSMS's own Connect dialog.\n" +
-                "- **New query**: whenever Object Explorer connects to the server, open a query window on the database.\n" +
-                "- **Select in tree**: whenever Object Explorer connects to the server, select the database in the tree.",
+            ["QuillSettings.Servers"] = "Click a server to change it.",
+            ["ServerEntry.Server"] = "A server registered in SSMS (View > Registered Servers) connects with the sign-in saved there; any other name with your Windows sign-in. * and ? match several servers.",
+            ["ServerEntry.Database"] = "Where New query opens and what Select in tree selects. Blank: the login's default database.",
+            ["ServerEntry.Name"] = "What the My Servers menu shows, such as Cloud Prod. Blank: the server and database.",
+            ["ServerEntry.Environment"] = "Colors and warnings for the server's databases.",
+            ["ServerEntry.EnvironmentDatabases"] = "The databases it is for, separated by commas, with * and ? wildcards (Orders, Billing*). Blank: every database. A rule on Environments can still give one database its own.",
+            ["ServerEntry.Menu"] = "Listed under My Servers on the toolbar.",
+            ["ServerEntry.ConnectAtStartup"] = "Connected when SSMS starts, instead of SSMS's own Connect dialog.",
+            ["ServerEntry.OpenQuery"] = "Whenever Object Explorer connects to the server, open a query window on the database.",
+            ["ServerEntry.SelectDatabase"] = "Whenever Object Explorer connects to the server, select the database in the tree.",
         };
 
         /// <summary>Strings and numbers with a fixed set of values, shown as a list.</summary>

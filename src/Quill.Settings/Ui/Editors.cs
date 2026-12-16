@@ -7,9 +7,11 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using Quill.Core.Json;
 using Quill.Settings.Model;
 
@@ -151,10 +153,22 @@ namespace Quill.Settings.Ui
         /// <summary>Faint text an empty free-text cell shows, saying what blank means ("any server"); null for none.</summary>
         string Placeholder(OptionDef table, ColumnDef column);
         /// <summary>
-        /// A wide table: its check boxes go on a second line under each row, each with its name, so the fields get
-        /// the width (My Servers).
+        /// Rows as cards (My Servers): each one line until clicked, then a form with each field's help beside it.
+        /// Asked with a null row to learn whether the table is shown so (its Title: the add button's text); null: a
+        /// plain table.
         /// </summary>
-        bool FlagsBelow(OptionDef table);
+        CardFace Card(OptionDef table, object row);
+    }
+
+    /// <summary>A card's line while it is closed: what it is, where, its color, and what it does.</summary>
+    internal sealed class CardFace
+    {
+        public string Title { get; set; } = "";
+        public string Detail { get; set; } = "";
+        /// <summary>The dot's color (#RRGGBB), or null for an empty dot.</summary>
+        public string Color { get; set; }
+        public string ColorTip { get; set; }
+        public string Summary { get; set; } = "";
     }
 
     /// <summary>A value to pick in a table cell, with the color shown beside it.</summary>
@@ -200,21 +214,27 @@ namespace Quill.Settings.Ui
 
         private readonly OptionRow _row;
         private readonly ITablePolicy _policy;
+        private readonly Border _frame;
         private readonly Grid _grid = new Grid();
         private IList _list;
         private string _snapshot;
-        /// <summary>The grid row each item's fields are on (an item can take more than one).</summary>
-        private readonly List<int> _itemRows = new List<int>();
+        // Cards (ITablePolicy.Card): the one open, the lines to update as its fields change, its first text box.
+        private readonly StackPanel _cards = new StackPanel();
+        private object _open;
+        private readonly List<Action> _faces = new List<Action>();
+        private TextBox _openFirst;
 
         public TableEditor(OptionRow row, ITablePolicy policy)
         {
             _row = row;
             _policy = policy;
-            Children.Add(new Border { Child = _grid, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), Padding = new Thickness(0, 2, 0, 2) });
-            ((Border)Children[0]).SetResourceReference(Border.BorderBrushProperty, "Border.Default");
-            ((Border)Children[0]).SetResourceReference(Border.BackgroundProperty, "Bg.Window");
+            _frame = new Border { Child = _grid, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), Padding = new Thickness(0, 2, 0, 2) };
+            _frame.SetResourceReference(Border.BorderBrushProperty, "Border.Default");
+            _frame.SetResourceReference(Border.BackgroundProperty, "Bg.Window");
+            Children.Add(_frame);
             var add = new Button { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 4, 12, 4) };
-            add.Content = new TextBlock { Text = "+  Add a row" };
+            string adds = _policy?.Card(row.Def, null)?.Title;
+            add.Content = new TextBlock { Text = "+  " + (string.IsNullOrEmpty(adds) ? "Add a row" : adds) };
             add.Click += (s, e) => AddRow();
             Children.Add(add);
             row.PropertyChanged += (s, e) =>
@@ -235,7 +255,10 @@ namespace Quill.Settings.Ui
         {
             _snapshot = Snapshot(_list);
             _row.Session.Touch(Def);
+            foreach (var face in _faces) face();
         }
+
+        private bool Cards => _policy?.Card(Def, null) != null;
 
         private void Rebuild()
         {
@@ -244,11 +267,18 @@ namespace Quill.Settings.Ui
             _grid.Children.Clear();
             _grid.RowDefinitions.Clear();
             _grid.ColumnDefinitions.Clear();
-            _itemRows.Clear();
+            _cards.Children.Clear();
+            _faces.Clear();
+            _openFirst = null;
             if (_list == null) return;
-            bool below = _policy?.FlagsBelow(Def) ?? false;
-            var columns = below ? Def.Columns.Where(c => c.Kind != OptionKind.Bool).ToList() : Def.Columns.ToList();
-            var flags = below ? Def.Columns.Where(c => c.Kind == OptionKind.Bool).ToList() : new List<ColumnDef>();
+            if (Cards)
+            {
+                _frame.Child = _cards;
+                BuildCards();
+                return;
+            }
+            _frame.Child = _grid;
+            var columns = Def.Columns;
             foreach (var c in columns)
             {
                 GridLength w;
@@ -288,19 +318,8 @@ namespace Quill.Settings.Ui
             for (int r = 0; r < _list.Count; r++)
             {
                 var item = _list[r];
-                if (flags.Count > 0 && r > 0)
-                {
-                    // Two lines an item: a rule between items, so each one's lines read together.
-                    _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                    var rule = new Border { Height = 1, Margin = new Thickness(8, 4, 8, 4) };
-                    rule.SetResourceReference(Border.BackgroundProperty, "Border.Default");
-                    Grid.SetRow(rule, _grid.RowDefinitions.Count - 1);
-                    Grid.SetColumnSpan(rule, columns.Count + 1);
-                    _grid.Children.Add(rule);
-                }
                 _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                int gridRow = _grid.RowDefinitions.Count - 1;
-                _itemRows.Add(gridRow);
+                int gridRow = r + 1;
                 for (int i = 0; i < columns.Count; i++)
                 {
                     var cell = Cell(item, columns[i]);
@@ -317,11 +336,169 @@ namespace Quill.Settings.Ui
                 Grid.SetRow(actions, gridRow);
                 Grid.SetColumn(actions, columns.Count);
                 _grid.Children.Add(actions);
-                if (flags.Count == 0) continue;
+            }
+        }
 
-                // The check boxes, each with its name, on the line below the fields.
-                _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                var line = new WrapPanel { Margin = new Thickness(10, 4, 8, 4) };
+        // ---------------------------------------------------------------- cards
+
+        private void BuildCards()
+        {
+            if (_list.Count == 0)
+            {
+                var none = new TextBlock { Text = "None yet.", Margin = new Thickness(12, 8, 8, 8) };
+                none.SetResourceReference(TextBlock.ForegroundProperty, "Fg.Faint");
+                _cards.Children.Add(none);
+                return;
+            }
+            if (_open != null && !_list.Contains(_open)) _open = null;
+            for (int r = 0; r < _list.Count; r++)
+            {
+                if (r > 0)
+                {
+                    var rule = new Border { Height = 1, Margin = new Thickness(10, 0, 10, 0) };
+                    rule.SetResourceReference(Border.BackgroundProperty, "Border.Default");
+                    _cards.Children.Add(rule);
+                }
+                _cards.Children.Add(Card(_list[r], r));
+            }
+        }
+
+        /// <summary>One row as a card: its line (click to open or close), and while open its form.</summary>
+        private FrameworkElement Card(object item, int index)
+        {
+            bool open = ReferenceEquals(item, _open);
+            var card = new StackPanel();
+
+            var line = new Grid { Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            foreach (var w in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+            var chevron = new TextBlock
+            {
+                Text = open ? "\uE70D" : "\uE76C",
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                FontSize = 9,
+                Width = 12,
+                Margin = new Thickness(12, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            chevron.SetResourceReference(TextBlock.ForegroundProperty, "Fg.Muted");
+            var dot = new Ellipse { Width = 10, Height = 10, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, StrokeThickness = 1 };
+            var title = new TextBlock { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 280 };
+            title.SetResourceReference(TextBlock.ForegroundProperty, "Fg.Strong");
+            var detail = new TextBlock { Margin = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            detail.SetResourceReference(TextBlock.ForegroundProperty, "Fg.Muted");
+            var summary = new TextBlock { FontSize = 11.5, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            summary.SetResourceReference(TextBlock.ForegroundProperty, "Fg.Faint");
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            actions.Children.Add(Action("\uE74A", "Move up", index > 0, () => Move(item, -1)));
+            actions.Children.Add(Action("\uE74B", "Move down", index < _list.Count - 1, () => Move(item, 1)));
+            actions.Children.Add(Action("\uE74D", "Remove", _policy?.CanRemove(Def, item) ?? true, () => Remove(item)));
+            // The buttons only on the open card and the one under the pointer.
+            actions.Visibility = open ? Visibility.Visible : Visibility.Hidden;
+            int col = 0;
+            foreach (var part in new FrameworkElement[] { chevron, dot, title, detail, summary, actions })
+            {
+                Grid.SetColumn(part, col++);
+                line.Children.Add(part);
+            }
+
+            void Face()
+            {
+                var face = _policy?.Card(Def, item) ?? new CardFace();
+                title.Text = face.Title;
+                detail.Text = face.Detail;
+                summary.Text = face.Summary;
+                var fill = ColorField.Brush(face.Color);
+                dot.Fill = fill ?? Brushes.Transparent;
+                if (fill == null) dot.SetResourceReference(Shape.StrokeProperty, "Fg.Faint");
+                else dot.Stroke = null;
+                dot.ToolTip = string.IsNullOrEmpty(face.ColorTip) ? null : face.ColorTip;
+            }
+            Face();
+            _faces.Add(Face);
+
+            var bar = new Border { Child = line, Padding = new Thickness(0, 9, 0, 9), Background = Brushes.Transparent };
+            bar.MouseEnter += (s, e) =>
+            {
+                bar.SetResourceReference(Border.BackgroundProperty, "Bg.Hover");
+                actions.Visibility = Visibility.Visible;
+            };
+            bar.MouseLeave += (s, e) =>
+            {
+                bar.Background = Brushes.Transparent;
+                if (!ReferenceEquals(item, _open)) actions.Visibility = Visibility.Hidden;
+            };
+            bar.MouseLeftButtonUp += (s, e) =>
+            {
+                _open = open ? null : item;
+                Rebuild();
+                if (_open != null) FocusOpen(select: false);
+            };
+            card.Children.Add(bar);
+            if (open) card.Children.Add(Form(item));
+            return card;
+        }
+
+        /// <summary>
+        /// The open card's fields, one a line, then the check boxes together, then one line of help: what the field
+        /// under the pointer does, else the one being typed in (blank for neither).
+        /// </summary>
+        private FrameworkElement Form(object item)
+        {
+            var grid = new Grid { Margin = new Thickness(42, 2, 16, 12) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 110 });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var help = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, MinHeight = 32, MaxWidth = 620, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
+            help.SetResourceReference(TextBlock.ForegroundProperty, "Fg.Faint");
+            ColumnDef pointed = null, typing = null;
+            void ShowHelp()
+            {
+                var c = pointed ?? typing;
+                help.Inlines.Clear();
+                if (c == null || string.IsNullOrEmpty(c.Description)) return;
+                var name = new Run(c.Label + ": ") { FontWeight = FontWeights.SemiBold };
+                name.SetResourceReference(TextElement.ForegroundProperty, "Fg.Muted");
+                help.Inlines.Add(name);
+                help.Inlines.Add(new Run(c.Description));
+            }
+            void Explains(FrameworkElement e, ColumnDef c)
+            {
+                e.MouseEnter += (s, a) => { pointed = c; ShowHelp(); };
+                e.MouseLeave += (s, a) => { if (pointed == c) pointed = null; ShowHelp(); };
+                e.IsKeyboardFocusWithinChanged += (s, a) =>
+                {
+                    if (e.IsKeyboardFocusWithin) typing = c;
+                    else if (typing == c) typing = null;
+                    ShowHelp();
+                };
+            }
+
+            int row = 0;
+            foreach (var c in Def.Columns.Where(x => x.Kind != OptionKind.Bool))
+            {
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var label = new TextBlock { Text = c.Label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 16, 4) };
+                label.SetResourceReference(TextBlock.ForegroundProperty, "Fg.Muted");
+                var cell = Cell(item, c);
+                cell.Width = cell is ComboBox ? 220 : 340;
+                cell.HorizontalAlignment = HorizontalAlignment.Left;
+                cell.Margin = new Thickness(0, 3, 0, 3);
+                cell.VerticalAlignment = VerticalAlignment.Center;
+                if (_openFirst == null) _openFirst = cell as TextBox ?? (cell as SuggestBox)?.Box;
+                Explains(label, c);
+                Explains(cell, c);
+                Grid.SetRow(label, row);
+                Grid.SetRow(cell, row);
+                Grid.SetColumn(cell, 1);
+                grid.Children.Add(label);
+                grid.Children.Add(cell);
+                row++;
+            }
+            var flags = Def.Columns.Where(x => x.Kind == OptionKind.Bool).ToList();
+            if (flags.Count > 0)
+            {
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var boxes = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
                 foreach (var c in flags)
                 {
                     var cell = Cell(item, c);
@@ -329,14 +506,35 @@ namespace Quill.Settings.Ui
                     {
                         box.Content = c.Label;
                         box.HorizontalAlignment = HorizontalAlignment.Left;
+                        box.ToolTip = null; // the help line says it
                     }
-                    cell.Margin = new Thickness(0, 2, 22, 2);
-                    line.Children.Add(cell);
+                    cell.Margin = new Thickness(0, 2, 24, 2);
+                    Explains(cell, c);
+                    boxes.Children.Add(cell);
                 }
-                Grid.SetRow(line, _grid.RowDefinitions.Count - 1);
-                Grid.SetColumnSpan(line, columns.Count);
-                _grid.Children.Add(line);
+                Grid.SetRow(boxes, row++);
+                Grid.SetColumn(boxes, 1);
+                grid.Children.Add(boxes);
             }
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(help, row);
+            Grid.SetColumn(help, 1);
+            grid.Children.Add(help);
+            return grid;
+        }
+
+        private void FocusOpen(bool select)
+        {
+            var first = _openFirst;
+            if (first == null) return;
+            // Once laid out: focus before that does not take.
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                Keyboard.Focus(first);
+                if (select) first.SelectAll();
+                else first.CaretIndex = first.Text.Length;
+                first.BringIntoView();
+            }));
         }
 
         private static Button Action(string glyph, string tip, bool enabled, Action click)
@@ -448,12 +646,17 @@ namespace Quill.Settings.Ui
             if (_list == null) return;
             var item = _policy?.NewRow(Def) ?? Activator.CreateInstance(Def.ElementType);
             _list.Add(item);
+            if (Cards) _open = item;
             Changed();
             Rebuild();
+            if (Cards)
+            {
+                FocusOpen(select: true);
+                return;
+            }
             // Start typing in the new row's first text cell: its text (a default like *) selected, so typing replaces it.
-            int newRow = _itemRows.Count > 0 ? _itemRows[_itemRows.Count - 1] : -1;
             var first = _grid.Children.OfType<FrameworkElement>()
-                .Where(e => Grid.GetRow(e) == newRow)
+                .Where(e => Grid.GetRow(e) == _list.Count)
                 .Select(e => e as TextBox ?? (e as SuggestBox)?.Box)
                 .FirstOrDefault(t => t != null);
             if (first == null) return;

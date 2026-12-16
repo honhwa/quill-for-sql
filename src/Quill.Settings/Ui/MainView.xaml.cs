@@ -1507,7 +1507,27 @@ namespace Quill.Settings.Ui
             return _settings.Settings.Environments.FirstOrDefault(x => x.Name == value)?.Color;
         }
 
-        bool ITablePolicy.FlagsBelow(OptionDef table) => table.ElementType == typeof(ServerEntry);
+        /// <summary>My Servers as cards: the friendly name (or the server), where, the environment's color, what it does.</summary>
+        CardFace ITablePolicy.Card(OptionDef table, object row)
+        {
+            if (table.ElementType != typeof(ServerEntry)) return null;
+            if (!(row is ServerEntry s)) return new CardFace { Title = "Add a server" };
+            string server = (s.Server ?? "").Trim(), database = (s.Database ?? "").Trim(), name = (s.Name ?? "").Trim();
+            string environment = (s.Environment ?? "").Trim(), only = (s.EnvironmentDatabases ?? "").Trim();
+            var does = new List<string>();
+            if (s.ConnectAtStartup) does.Add("At startup");
+            if (s.OpenQuery) does.Add("New query");
+            if (s.SelectDatabase) does.Add("Select in tree");
+            if (!s.Menu) does.Add("Not in menu");
+            return new CardFace
+            {
+                Title = name.Length > 0 ? name : server.Length > 0 ? server : "New server",
+                Detail = name.Length > 0 ? string.Join(" \u00B7 ", new[] { server, database }.Where(x => x.Length > 0)) : database,
+                Color = environment.Length == 0 ? null : _settings.Settings.Environments.FirstOrDefault(x => x.Name == environment)?.Color,
+                ColorTip = environment.Length == 0 ? "No environment" : environment + (only.Length > 0 ? " (" + only + ")" : ""),
+                Summary = string.Join(" \u00B7 ", does),
+            };
+        }
 
         string ITablePolicy.Placeholder(OptionDef table, ColumnDef column)
         {
