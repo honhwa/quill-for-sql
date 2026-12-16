@@ -37,6 +37,9 @@ namespace Quill.Ssms
         public static ITextBufferUndoManagerProvider UndoManagerProvider { get; set; }
         public static ITextUndoHistoryRegistry UndoHistoryRegistry { get; set; }
         public static ITextDocumentFactoryService DocumentFactory { get; set; }
+        /// <summary>For the colors a query editor really shows (<see cref="Features.Highlight.EditorPalette"/>).</summary>
+        public static Microsoft.VisualStudio.Text.Classification.IClassifierAggregatorService ClassifierAggregator { get; set; }
+        public static Microsoft.VisualStudio.Text.Classification.IClassificationFormatMapService ClassificationFormatMaps { get; set; }
 
         public static ServiceSource Services => _services;
 

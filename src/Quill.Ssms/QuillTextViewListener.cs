@@ -38,6 +38,12 @@ namespace Quill.Ssms
         [Import(AllowDefault = true)]
         internal ICompletionBroker CompletionBroker = null;
 
+        [Import(AllowDefault = true)]
+        internal Microsoft.VisualStudio.Text.Classification.IClassifierAggregatorService ClassifierAggregator = null;
+
+        [Import(AllowDefault = true)]
+        internal Microsoft.VisualStudio.Text.Classification.IClassificationFormatMapService ClassificationFormatMaps = null;
+
         public QuillTextViewListener()
         {
             // Before anything touches Quill.Core (QuillHost does), so our ScriptDom wins over SSMS's copy.
@@ -52,6 +58,8 @@ namespace Quill.Ssms
                 QuillHost.UndoManagerProvider = UndoManagerProvider;
                 QuillHost.UndoHistoryRegistry = UndoHistoryRegistry;
                 QuillHost.DocumentFactory = DocumentFactory;
+                QuillHost.ClassifierAggregator = ClassifierAggregator;
+                QuillHost.ClassificationFormatMaps = ClassificationFormatMaps;
                 if (QuillHost.Services == null) QuillHost.OfferServices(ServiceSource.FromSitedObject(textViewAdapter), fromPackage: false);
 
                 var view = AdaptersFactory?.GetWpfTextView(textViewAdapter);

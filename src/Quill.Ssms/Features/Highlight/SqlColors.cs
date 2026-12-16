@@ -8,10 +8,11 @@ using Quill.Core.Analysis;
 namespace Quill.Ssms.Features.Highlight
 {
     /// <summary>
-    /// Colors for the SQL in Quill's previews (the tab list, execution history, warnings, snippet bodies). They are
-    /// the editor's own Fonts and Colors (Keyword, SQL String, SQL Operator, SQL System Function...) when those were
-    /// made for a background like the preview's; otherwise, or for a color that would not read on it, SSMS's
-    /// defaults for a light or dark background.
+    /// Colors for the SQL in Quill's previews (the tab list, execution history, warnings, snippet bodies), on a
+    /// background like the editor's: the colors an open query editor really shows (<see cref="EditorPalette"/>,
+    /// keyword by keyword), else its Fonts and Colors (Keyword, SQL String, SQL Operator, SQL System Function...).
+    /// On another kind of background, or for a color that would not read on it, SSMS's defaults for a light or
+    /// dark background.
     /// </summary>
     internal sealed class SqlColors
     {
@@ -45,11 +46,23 @@ namespace Quill.Ssms.Features.Highlight
         private static DateTime _readUtc;
 
         private readonly Brush[] _brushes;
+        /// <summary>Keyword, operator, function and type words the editor colors its own way (upper case).</summary>
+        private readonly Dictionary<string, Brush> _words;
 
-        private SqlColors(Brush[] brushes, Brush text)
+        private SqlColors(Brush[] brushes, Brush text, Dictionary<string, Brush> words = null)
         {
             _brushes = brushes;
             Text = text;
+            _words = words;
+        }
+
+        /// <summary>The color for a token of <paramref name="text"/>: its word's own, else its kind's.</summary>
+        private Brush BrushOf(string text, SqlSpan s)
+        {
+            if (_words != null && _words.Count > 0 && (s.Kind == SqlTokenKind.Keyword || s.Kind == SqlTokenKind.Operator || s.Kind == SqlTokenKind.Function || s.Kind == SqlTokenKind.Type)
+                && s.Start >= 0 && s.Start + s.Length <= text.Length && _words.TryGetValue(text.Substring(s.Start, s.Length).ToUpperInvariant(), out var word))
+                return word;
+            return BrushOf(s.Kind);
         }
 
         /// <summary>The editor's plain text color, when it suits the background; null to keep the caller's.</summary>
@@ -66,6 +79,7 @@ namespace Quill.Ssms.Features.Highlight
         public static SqlColors For(Color background)
         {
             ReadStored();
+            EditorPalette.Refresh();
             bool dark = Luminance(background) < 0.25;
             // The editor's colors only when they were picked for the same kind of background.
             bool useStored = _storedBackground.HasValue && (Luminance(_storedBackground.Value) < 0.25) == dark;
@@ -80,7 +94,25 @@ namespace Quill.Ssms.Features.Highlight
             }
             Brush text = null;
             if (useStored && _storedText.HasValue && Contrast(_storedText.Value, background) >= 4) text = Freeze(new SolidColorBrush(_storedText.Value));
-            return new SqlColors(brushes, text);
+            // What an open editor really shows, when it is on the same kind of background.
+            Dictionary<string, Brush> words = null;
+            if (EditorPalette.Background is Color seen && (Luminance(seen) < 0.25) == dark)
+            {
+                foreach (var k in EditorPalette.Kinds)
+                {
+                    int i = (int)k.Key;
+                    if (i >= 0 && i < brushes.Length && Contrast(k.Value, background) >= 2.2) brushes[i] = Freeze(new SolidColorBrush(k.Value));
+                }
+                var shared = new Dictionary<Color, Brush>();
+                words = new Dictionary<string, Brush>(StringComparer.Ordinal);
+                foreach (var w in EditorPalette.Words)
+                {
+                    if (Contrast(w.Value, background) < 2.2) continue;
+                    if (!shared.TryGetValue(w.Value, out var brush)) shared[w.Value] = brush = Freeze(new SolidColorBrush(w.Value));
+                    words[w.Key] = brush;
+                }
+            }
+            return new SqlColors(brushes, text, words);
         }
 
         /// <summary>
@@ -120,7 +152,7 @@ namespace Quill.Ssms.Features.Highlight
                 foreach (var s in spans)
                 {
                     if (s.End <= colorFrom || s.Start >= colorTo) continue;
-                    var brush = BrushOf(s.Kind);
+                    var brush = BrushOf(text, s);
                     if (brush == null) continue;
                     for (int k = Math.Max(s.Start, colorFrom); k < s.End && k < colorTo && k < n; k++) fore[k] = brush;
                 }
