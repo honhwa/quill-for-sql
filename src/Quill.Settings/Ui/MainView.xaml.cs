@@ -1517,7 +1517,7 @@ namespace Quill.Settings.Ui
                     case nameof(ServerEntry.Server): return "registered name or server";
                     case nameof(ServerEntry.Database): return "default database";
                     case nameof(ServerEntry.Environment): return "None";
-                    case nameof(ServerEntry.EnvironmentDatabases): return "all databases";
+                    case nameof(ServerEntry.EnvironmentDatabases): return "Any";
                     default: return null;
                 }
             }
