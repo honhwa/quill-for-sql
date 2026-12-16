@@ -127,6 +127,9 @@ namespace Quill.Ssms.Features.Tabs
             var store = _store;
             var session = _session.Id;
             int keepDays = Settings.KeepClosedDays;
+            bool smartNames = Settings.SmartNames;
+            int maxLength = Settings.MaxNameLength;
+            int sqlVersion = QuillHost.Engine.Settings.Formatting?.SqlVersion ?? 170;
             Write(() =>
             {
                 var ended = new List<TabRecord>();
@@ -141,6 +144,8 @@ namespace Quill.Ssms.Features.Tabs
                 }
                 int removed = store.Cleanup(keepDays, DateTime.UtcNow, session);
                 if (removed > 0) Log.Write($"Tabs: removed {removed} closed window(s) older than {keepDays} days");
+                Redescribe(store, smartNames, maxLength, sqlVersion);
+                ended = ended.Select(r => store.LoadOne(r.Id) ?? r).ToList(); // with their new names and tags
                 if (ended.Count > 0) _ui.BeginInvoke((Action)(() => OfferRecovered(ended)));
             });
         }
@@ -308,7 +313,7 @@ namespace Quill.Ssms.Features.Tabs
                 return;
             }
             string before = state.DisplayName, beforePreview = state.Preview;
-            state.AutoName = NameFor(state, text);
+            Describe(state, text);
             state.Preview = PreviewOf(text);
             if (!string.Equals(before, state.DisplayName, StringComparison.Ordinal) || !string.Equals(beforePreview, state.Preview, StringComparison.Ordinal))
                 ChromeFeature.Refresh(state.Window); // the tab's name and its tooltip
@@ -326,12 +331,35 @@ namespace Quill.Ssms.Features.Tabs
             RaiseChanged();
         }
 
-        private static string NameFor(TabState state, string text)
+        /// <summary>The window's name from its SQL (untitled windows, with the setting on) and its tags (every window).</summary>
+        private static void Describe(TabState state, string text)
         {
             var settings = Settings;
-            if (!settings.SmartNames || !IsUntitled(state.Window)) return null;
-            var engine = QuillHost.Engine;
-            return TabNamer.Suggest(text, settings.MaxNameLength, engine.Settings.Formatting?.SqlVersion ?? 170);
+            var summary = TabNamer.Describe(text, settings.MaxNameLength, QuillHost.Engine.Settings.Formatting?.SqlVersion ?? 170);
+            state.AutoName = settings.SmartNames && IsUntitled(state.Window) ? summary.Name : null;
+            state.Record.Tags = string.Join(" ", summary.Tags);
+            state.Record.Described = TabNamer.Version;
+        }
+
+        /// <summary>
+        /// Closed windows named before the names and tags of this <see cref="TabNamer.Version"/>: described again
+        /// from their kept SQL (once; worker thread). A name the user gave stays.
+        /// </summary>
+        private static void Redescribe(TabStore store, bool smartNames, int maxLength, int sqlVersion)
+        {
+            int done = 0;
+            foreach (var r in store.Load())
+            {
+                if (r.IsOpen || r.Described >= TabNamer.Version) continue;
+                var text = r.Length > 0 ? store.ReadText(r.Id) : null;
+                var summary = text == null ? TabSummary.Empty : TabNamer.Describe(text, maxLength, sqlVersion);
+                r.Tags = string.Join(" ", summary.Tags);
+                if (smartNames && r.CustomName == null && string.IsNullOrEmpty(r.File) && text != null) r.Name = summary.Name ?? r.SsmsName;
+                r.Described = TabNamer.Version;
+                store.Save(r);
+                done++;
+            }
+            if (done > 0) Log.Write($"Tabs: described {done} closed window(s) again (names and tags v{TabNamer.Version})");
         }
 
         /// <summary>Drops the name from the SQL once the window has a file of its own (saved), or the setting went off.</summary>
@@ -473,7 +501,7 @@ namespace Quill.Ssms.Features.Tabs
 
         private static void NameChanged(TabState state)
         {
-            state.AutoName = NameFor(state, state.Text());
+            Describe(state, state.Text());
             ChromeFeature.Refresh(state.Window);
             state.Kept = state.Kept || state.Locked;
             ChromeGuard.Run("tab save", () => Flush(state));

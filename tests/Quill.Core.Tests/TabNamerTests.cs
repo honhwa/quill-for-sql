@@ -10,7 +10,7 @@ namespace Quill.Core.Tests
         [InlineData("select * from dbo.Orders", "Orders")]
         [InlineData("select o.Id from dbo.Orders o join dbo.Customers c on c.Id = o.CustomerId", "Orders, Customers")]
         [InlineData("select * from [Sales].[Order Lines] as l", "Order Lines")]
-        [InlineData("SELECT * FROM a JOIN b ON 1 = 1 LEFT JOIN c ON 1 = 1 CROSS JOIN d", "a, b +2")]
+        [InlineData("SELECT * FROM a JOIN b ON 1 = 1 LEFT JOIN c ON 1 = 1 CROSS JOIN d", "a, b, c, d")]
         [InlineData("select * from Orders, Customers where 1 = 1", "Orders, Customers")]
         [InlineData("select * from (select Id from Orders) x join Customers c on c.Id = x.Id", "Orders, Customers")]
         [InlineData("with recent as (select * from Orders) select * from recent join Customers c on 1 = 1", "Orders, Customers")]
@@ -24,13 +24,13 @@ namespace Quill.Core.Tests
 
         [Theory]
         [InlineData("update Customers set Name = 'x'", "UPDATE Customers")]
-        [InlineData("update c set c.Name = 'x' from dbo.Customers as c join Orders o on o.CustomerId = c.Id", "UPDATE Customers")]
+        [InlineData("update c set c.Name = 'x' from dbo.Customers as c join Orders o on o.CustomerId = c.Id", "UPDATE Customers, Orders")]
         [InlineData("update top (10) dbo.Customers set Name = ''", "UPDATE Customers")]
         [InlineData("delete from dbo.Orders where Id = 1", "DELETE Orders")]
         [InlineData("delete o from Orders o where o.Id = 1", "DELETE Orders")]
         [InlineData("insert into dbo.Audit (a) values (1)", "INSERT Audit")]
-        [InlineData("insert dbo.Audit select * from Staging", "INSERT Audit")]
-        [InlineData("merge into dbo.Target as t using Source s on 1 = 1 when matched then update set a = 1;", "MERGE Target")]
+        [InlineData("insert dbo.Audit select * from Staging", "INSERT Audit, Staging")]
+        [InlineData("merge into dbo.Target as t using Source s on 1 = 1 when matched then update set a = 1;", "MERGE Target, Source")]
         [InlineData("truncate table dbo.Staging", "TRUNCATE Staging")]
         [InlineData("exec dbo.GetOrders @Id = 1", "EXEC GetOrders")]
         [InlineData("execute @rc = dbo.GetOrders", "EXEC GetOrders")]
@@ -88,9 +88,9 @@ namespace Quill.Core.Tests
         [InlineData("select @x = 1\nselect * from Customers", "Customers")]
         [InlineData("set @n = (select count(*) from Orders)", "Orders")]
         [InlineData("if exists (select 1 from Orders where Id = 1) print 'x'", "Orders")]
-        [InlineData("select * from Orders\nselect * from Customers", "Orders")]
+        [InlineData("select * from Orders\nselect * from Customers", "Orders, Customers")]
         [InlineData("select * from Orders union all select * from Archive", "Orders, Archive")]
-        public void FirstStatementThatDoesSomething(string sql, string expected) => Assert.Equal(expected, TabNamer.Suggest(sql));
+        public void StatementsThatDoSomething(string sql, string expected) => Assert.Equal(expected, TabNamer.Suggest(sql));
 
         [Theory]
         [InlineData("")]
@@ -143,6 +143,62 @@ namespace Quill.Core.Tests
         {
             Assert.False(TabNamer.SplitBadge(name, out _, out var rest, out _));
             Assert.Equal(name, rest);
+        }
+
+        [Theory]
+        // Every statement counts, the most telling first: a module, then what removes, changes, runs, reads.
+        [InlineData("select * from Orders\ngo\nalter function dbo.Margin () returns int as begin return 1 end", "FN Margin, Orders", "FN SELECT")]
+        [InlineData("select * from Notes as n\n\ndelete from Notes where NoteId = 3", "DELETE Notes", "DELETE SELECT")]
+        [InlineData("select * from Orders; update Customers set a = 1; exec dbo.Rebuild", "UPDATE Customers, Rebuild, Orders", "UPDATE EXEC SELECT")]
+        [InlineData("drop table if exists dbo.Old, dbo.Older; select * from Orders", "DROP Old, Older, Orders", "DROP SELECT")]
+        // A module's body is its own: its statements add nothing.
+        [InlineData("create proc dbo.Purge as delete from Orders\ngo\nexec dbo.Purge", "SP Purge", "SP EXEC")]
+        // #temp tables and table variables: scratch work, unless that is all there is.
+        [InlineData("create table #work (Id int); insert #work select Id from Orders; select * from #work w join Customers c on 1 = 1", "Orders, Customers", "SELECT")]
+        [InlineData("declare @t table (Id int); insert @t select Id from Orders", "Orders", "SELECT")]
+        [InlineData("drop table #work", "DROP #work", "DROP")]
+        // INSERT ... SELECT and UNION'd SELECTs are one statement.
+        [InlineData("insert Archive select * from Orders union all select * from OldOrders", "INSERT Archive, Orders, OldOrders", "INSERT")]
+        // A title comment still names it; the tags say what it does.
+        [InlineData("-- clean up the dupes\nselect * from Orders\ndelete from Orders where Id = 1", "clean up the dupes", "DELETE SELECT")]
+        public void EveryStatement_NameAndTags(string sql, string name, string tags)
+        {
+            var summary = TabNamer.Describe(sql.Replace("\n", "\r\n"));
+            Assert.Equal(name, summary.Name);
+            Assert.Equal(tags, string.Join(" ", summary.Tags));
+        }
+
+        [Fact]
+        public void ManyObjects_AsManyAsFit()
+        {
+            var name = TabNamer.Suggest("select * from Alpha a join Bravo b on 1 = 1 join Charlie c on 1 = 1 join Delta d on 1 = 1 join Echo e on 1 = 1", maxLength: 30);
+            Assert.Equal("Alpha, Bravo, Charlie +2", name); // with Delta, " +1" would not fit in 30
+        }
+
+        [Theory]
+        [InlineData("2026-12-16 09:00", "Today", true)]
+        [InlineData("2026-12-15 23:00", "Yesterday", true)]
+        [InlineData("2026-12-14 10:00", "Monday, Dec 14", false)]
+        [InlineData("2026-12-10 10:00", "Thursday, Dec 10", false)]
+        [InlineData("2026-12-09 10:00", "Week of Dec 6", false)]
+        [InlineData("2026-11-20 10:00", "Week of Nov 15", false)]
+        [InlineData("2026-11-01 10:00", "November", false)]
+        [InlineData("2026-01-15 10:00", "January", false)]
+        [InlineData("2025-12-31 10:00", "2025", false)]
+        public void ClosedWindows_GroupedByWhen(string when, string label, bool recent)
+        {
+            var saved = System.Globalization.CultureInfo.CurrentCulture;
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("en-US");
+            try
+            {
+                var now = new System.DateTime(2026, 12, 16, 15, 0, 0);
+                var period = TabPeriod.Of(System.DateTime.Parse(when, System.Globalization.CultureInfo.InvariantCulture), now);
+                Assert.Equal((label, recent), (period.Label, period.Recent));
+            }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentCulture = saved;
+            }
         }
     }
 }

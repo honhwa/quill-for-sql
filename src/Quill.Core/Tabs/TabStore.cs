@@ -42,6 +42,12 @@ namespace Quill.Core.Tabs
         public int Length { get; set; }
         /// <summary>Closed because SSMS ended with the window open (found at the next start), not by the user.</summary>
         public bool Ended { get; set; }
+        /// <summary>What its SQL does, space separated: "DELETE SELECT" (<see cref="TabSummary.Tags"/>).</summary>
+        public string Tags { get; set; } = "";
+        /// <summary>The <see cref="TabNamer.Version"/> its name and tags came from (0: before tags).</summary>
+        public int Described { get; set; }
+
+        public string[] TagList => string.IsNullOrWhiteSpace(Tags) ? new string[0] : Tags.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
 
         public bool IsOpen => ClosedUtc == null;
 
@@ -78,6 +84,8 @@ namespace Quill.Core.Tabs
             ClosedUtc = Time(o, "closed");
             Length = o["length"] is JsonNumber n ? (int)n.Value : 0;
             Ended = o["ended"] is JsonBool b && b.Value;
+            Tags = Str(o, "tags") ?? "";
+            Described = o["described"] is JsonNumber d ? (int)d.Value : 0;
         }
 
         public JsonNode WriteJson()
@@ -99,6 +107,8 @@ namespace Quill.Core.Tabs
             o["closed"] = TimeNode(ClosedUtc);
             o["length"] = new JsonNumber(Length);
             o["ended"] = JsonBool.Of(Ended);
+            o["tags"] = new JsonString(Tags ?? "");
+            o["described"] = new JsonNumber(Described);
             return o;
         }
 

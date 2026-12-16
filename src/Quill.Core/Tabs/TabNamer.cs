@@ -3,41 +3,64 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.SqlServer.TransactSql.ScriptDom;
 using Quill.Core.Parsing;
-using Quill.Core.Settings;
 
 namespace Quill.Core.Tabs
 {
-    /// <summary>What a name's label says the window does, for the badge's color.</summary>
-    public enum TabBadge { None, Defines, Runs, Changes, Removes }
+    /// <summary>What a label says the window does, for its tag's color.</summary>
+    public enum TabBadge { None, Defines, Runs, Changes, Removes, Reads }
+
+    /// <summary>What <see cref="TabNamer.Describe"/> makes of a window's SQL.</summary>
+    public sealed class TabSummary
+    {
+        public static readonly TabSummary Empty = new TabSummary(null, new string[0]);
+
+        public TabSummary(string name, IReadOnlyList<string> tags)
+        {
+            Name = name;
+            Tags = tags;
+        }
+
+        /// <summary>The name for the tab ("DELETE Orders, Customers"); null when nothing names it.</summary>
+        public string Name { get; }
+        /// <summary>What the script does, most telling first: SP, DELETE, UPDATE, EXEC, SELECT ... (each once).</summary>
+        public IReadOnlyList<string> Tags { get; }
+    }
 
     /// <summary>
     /// A short name for a query window from what it holds, for tabs that have no name of their own (SSMS's
-    /// SQLQuery1.sql, SQLQuery2.sql ...):
-    /// - a procedure, view, function or trigger the script creates or alters, whatever
-    ///   header comment comes before it ("SP GetOrders");
-    /// - else a comment the text starts with that reads as a title ("-- month-end totals"). In a header block,
-    ///   fields like "Created By:" and "Updated On:", commented-out code ("-- EXEC dbo.p ...") and rulers are
-    ///   passed over; a "Description:" or "Purpose:" line gives its text;
-    /// - else the first statement that does something, by what it touches: "Orders, Customers" for a SELECT,
-    ///   "UPDATE Customers", "EXEC GetOrders".
-    /// What a name starts with (SP, FN, VIEW, TRG, EXEC, UPDATE ...) is a label, in capitals whatever the
-    /// keyword case: Quill's tab list shows it as a colored badge (<see cref="SplitBadge"/>), a tab as text.
-    /// Works from the lexer alone, so half-typed SQL still gets a name. Null when nothing names it (empty,
-    /// SELECT 1, only declarations).
+    /// SQLQuery1.sql, SQLQuery2.sql ...), and tags for what it does. Every statement counts, most telling first:
+    /// a procedure, view, function or trigger it creates or alters, then DROP / DELETE / TRUNCATE, UPDATE /
+    /// INSERT / MERGE, CREATE TABLE and the like, EXEC, and last SELECT.
+    /// - The name is the first one's label and the objects the script touches, as many as fit: "SP GetOrders,
+    ///   Orders", "DELETE Orders, Customers +2", "Orders, Customers" for SELECTs alone. #temp tables and table
+    ///   variables count only when nothing else does. A module's body is its own, so it adds nothing.
+    /// - A comment the text starts with that reads as a title ("-- month-end totals") names it instead, except
+    ///   for a module. In a header block, fields like "Created By:" and "Updated On:", commented-out code ("--
+    ///   EXEC dbo.p ...") and rulers are passed over; a "Description:" or "Purpose:" line gives its text.
+    /// Labels are capitals whatever the keyword case: Quill's tab list shows them as colored tags
+    /// (<see cref="SplitBadge"/>, <see cref="KindOf"/>), a tab as text. Works from the lexer alone, so half-typed
+    /// SQL still gets a name. Null when nothing names it (empty, SELECT 1, only declarations).
     /// </summary>
     public static class TabNamer
     {
         public const int DefaultMaxLength = 40;
+        /// <summary>Goes up when names or tags come out differently, so kept windows are described again.</summary>
+        public const int Version = 2;
+        private const int MaxScan = 100000;
 
-        /// <summary>The labels a name may start with, by what the window does.</summary>
+        /// <summary>The labels a name may start with (SELECT never does), by what the window does.</summary>
         private static readonly Dictionary<string, TabBadge> Badges = new Dictionary<string, TabBadge>(StringComparer.Ordinal)
         {
             ["SP"] = TabBadge.Defines, ["FN"] = TabBadge.Defines, ["VIEW"] = TabBadge.Defines, ["TRG"] = TabBadge.Defines,
             ["TABLE"] = TabBadge.Defines, ["INDEX"] = TabBadge.Defines, ["TYPE"] = TabBadge.Defines, ["SCHEMA"] = TabBadge.Defines,
             ["EXEC"] = TabBadge.Runs,
             ["UPDATE"] = TabBadge.Changes, ["INSERT"] = TabBadge.Changes, ["MERGE"] = TabBadge.Changes,
-            ["DELETE"] = TabBadge.Removes, ["TRUNCATE"] = TabBadge.Removes,
+            ["DELETE"] = TabBadge.Removes, ["TRUNCATE"] = TabBadge.Removes, ["DROP"] = TabBadge.Removes,
         };
+
+        /// <summary>A tag's kind, for its color: SELECT reads, SP defines, DELETE removes ...</summary>
+        public static TabBadge KindOf(string label) =>
+            label == "SELECT" ? TabBadge.Reads : label != null && Badges.TryGetValue(label, out var kind) ? kind : TabBadge.None;
 
         /// <summary>
         /// "SP GetOrders" -> badge "SP" (<paramref name="kind"/> Defines) and "GetOrders". False, the name whole in
@@ -57,11 +80,14 @@ namespace Quill.Core.Tabs
             rest = name.Substring(space + 1).TrimStart();
             return true;
         }
-        private const int MaxScan = 100000;
 
-        public static string Suggest(string sql, int maxLength = DefaultMaxLength, int sqlVersion = 170)
+        public static string Suggest(string sql, int maxLength = DefaultMaxLength, int sqlVersion = 170) =>
+            Describe(sql, maxLength, sqlVersion).Name;
+
+        /// <summary>The window's name and tags. Never null (<see cref="TabSummary.Empty"/>).</summary>
+        public static TabSummary Describe(string sql, int maxLength = DefaultMaxLength, int sqlVersion = 170)
         {
-            if (string.IsNullOrWhiteSpace(sql)) return null;
+            if (string.IsNullOrWhiteSpace(sql)) return TabSummary.Empty;
             if (sql.Length > MaxScan) sql = sql.Substring(0, MaxScan);
             IList<TSqlParserToken> tokens;
             try
@@ -70,12 +96,19 @@ namespace Quill.Core.Tabs
             }
             catch (Exception)
             {
-                return null;
+                return TabSummary.Empty;
             }
-            if (tokens == null) return null;
-            string statement = FromStatements(tokens.Where(IsCode).Select(t => new Tok(t)).ToList(), out bool module);
-            string name = module ? statement : LeadingComment(tokens) ?? statement;
-            return name == null ? null : Clip(name, Math.Max(8, maxLength));
+            if (tokens == null) return TabSummary.Empty;
+            int max = Math.Max(8, maxLength);
+            var entries = Entries(tokens.Where(IsCode).Select(t => new Tok(t)).ToList());
+            var real = entries.Where(e => !e.Scratch).ToList();
+            // Only #temp tables and table variables: the first statement still names it, as it is all there is.
+            bool scratch = real.Count == 0;
+            var ordered = (scratch ? entries.Take(1) : real).OrderBy(Rank).ThenBy(e => e.Order).ToList();
+            var tags = ordered.Select(e => e.Label).Distinct().ToList();
+            string fromCode = Compose(ordered, scratch, max);
+            string name = ordered.Any(e => e.Module) ? fromCode : LeadingComment(tokens) ?? fromCode;
+            return new TabSummary(name == null ? null : Clip(name, max), tags);
         }
 
         // ---------------------------------------------------------------- a leading comment
@@ -150,7 +183,7 @@ namespace Quill.Core.Tabs
             return text.IndexOfAny(new[] { '.', '[', '*', '@', '=', '(' }) >= 0;
         }
 
-        // ---------------------------------------------------------------- the first statement that does something
+        // ---------------------------------------------------------------- what each statement does
 
         private sealed class Tok
         {
@@ -168,9 +201,75 @@ namespace Quill.Core.Tabs
             public bool IsName => Type == TSqlTokenType.Identifier || Type == TSqlTokenType.QuotedIdentifier || Type == TSqlTokenType.Variable;
         }
 
+        /// <summary>One statement: its label (SP, DELETE, SELECT ...) and the objects it touches, its target first.</summary>
+        private sealed class Entry
+        {
+            public Entry(string label, params string[] objects)
+            {
+                Label = label;
+                foreach (var o in objects) Add(o);
+            }
+
+            public string Label;
+            /// <summary>Creates or alters a procedure, view, function or trigger.</summary>
+            public bool Module;
+            public readonly List<string> Objects = new List<string>();
+            public int Order;
+            /// <summary>Touches only #temp tables and table variables.</summary>
+            public bool Scratch => Objects.Count > 0 && Objects.All(IsScratch);
+
+            public void Add(string name)
+            {
+                if (!string.IsNullOrEmpty(name) && !Objects.Contains(name, StringComparer.OrdinalIgnoreCase)) Objects.Add(name);
+            }
+        }
+
+        private static bool IsScratch(string name) => name.StartsWith("#", StringComparison.Ordinal) || name.StartsWith("@", StringComparison.Ordinal);
+
+        /// <summary>Modules first, then what removes, changes, defines, runs and reads.</summary>
+        private static int Rank(Entry e)
+        {
+            if (e.Module) return 0;
+            switch (KindOf(e.Label))
+            {
+                case TabBadge.Removes: return 1;
+                case TabBadge.Changes: return 2;
+                case TabBadge.Defines: return 3;
+                case TabBadge.Runs: return 4;
+                default: return 5;
+            }
+        }
+
+        /// <summary>The first entry's label, then the objects, as many as fit in <paramref name="max"/>, and "+N" for the rest.</summary>
+        private static string Compose(List<Entry> ordered, bool scratch, int max)
+        {
+            if (ordered.Count == 0) return null;
+            var objects = new List<string>();
+            foreach (var e in ordered)
+            {
+                foreach (var o in e.Objects)
+                {
+                    if ((scratch || !IsScratch(o)) && !objects.Contains(o, StringComparer.OrdinalIgnoreCase)) objects.Add(o);
+                }
+            }
+            if (objects.Count == 0) return null;
+            string label = ordered[0].Label;
+            string name = (label == "SELECT" ? "" : label + " ") + objects[0];
+            int shown = 1;
+            while (shown < objects.Count)
+            {
+                string next = name + ", " + objects[shown];
+                int left = objects.Count - shown - 1;
+                if (next.Length + (left > 0 ? (" +" + left).Length : 0) > max) break;
+                name = next;
+                shown++;
+            }
+            return shown < objects.Count ? name + " +" + (objects.Count - shown) : name;
+        }
+
         private static readonly HashSet<string> Verbs = new HashSet<string>
         {
-            "SELECT", "UPDATE", "DELETE", "INSERT", "MERGE", "EXEC", "EXECUTE", "CREATE", "ALTER", "TRUNCATE",
+            "SELECT", "UPDATE", "DELETE", "INSERT", "MERGE", "EXEC", "EXECUTE", "CREATE", "ALTER", "TRUNCATE", "DROP",
         };
 
         /// <summary>Words that start another statement, so a SELECT's tables end there.</summary>
@@ -187,10 +286,10 @@ namespace Quill.Core.Tabs
             "AS", "APPLY", "PIVOT", "UNPIVOT", "TABLESAMPLE", "WINDOW", "INTO", "FROM", "DEFAULT", "EXEC", "EXECUTE",
         };
 
-        /// <summary>The first statement's name; <paramref name="module"/>: it creates or alters a procedure, view, function or trigger.</summary>
-        private static string FromStatements(List<Tok> code, out bool module)
+        /// <summary>Every statement that does something, in order. A module's body (up to GO) is skipped.</summary>
+        private static List<Entry> Entries(List<Tok> code)
         {
-            module = false;
+            var list = new List<Entry>();
             var ctes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < code.Count; i++)
             {
@@ -199,15 +298,51 @@ namespace Quill.Core.Tabs
                 {
                     // WITH a AS (...) SELECT ...: the statement after the CTEs, reading the CTEs' tables too.
                     i = CteNames(code, i, ctes);
-                    if (i >= code.Count) return null;
+                    if (i >= code.Count) break;
                 }
                 if (!Verbs.Contains(code[i].Upper)) continue;
-                string name = Statement(code, start, i, ctes);
-                if (name == null) continue;
-                module = (code[i].Upper == "CREATE" || code[i].Upper == "ALTER") && IsModule(code, i + 1);
-                return name;
+                var entry = Statement(code, start, i, ctes);
+                if (entry != null)
+                {
+                    entry.Order = list.Count;
+                    list.Add(entry);
+                }
+                int end = entry != null && entry.Module ? NextGo(code, i) : End(code, i);
+                if (end > i + 1) i = end - 1;
             }
-            return null;
+            return list;
+        }
+
+        /// <summary>
+        /// Where the statement whose verb is at <paramref name="v"/> ends: a semicolon, GO or the next statement
+        /// (SET in an UPDATE, a UNION'd SELECT, INSERT ... SELECT go on), or the parenthesis around it.
+        /// </summary>
+        private static int End(List<Tok> code, int v)
+        {
+            string verb = code[v].Upper;
+            bool insert = verb == "INSERT";
+            int depth = 0;
+            for (int i = v + 1; i < code.Count; i++)
+            {
+                var t = code[i];
+                if (t.Type == TSqlTokenType.LeftParenthesis) depth++;
+                else if (t.Type == TSqlTokenType.RightParenthesis)
+                {
+                    if (--depth < 0) return i;
+                }
+                else if (t.Type == TSqlTokenType.Semicolon && depth == 0) return i + 1;
+                else if (depth == 0 && StatementStarts.Contains(t.Upper) && !Continues(code, i, verb, insert)) return i;
+            }
+            return code.Count;
+        }
+
+        private static int NextGo(List<Tok> code, int from)
+        {
+            for (int i = from + 1; i < code.Count; i++)
+            {
+                if (code[i].Upper == "GO") return i;
+            }
+            return code.Count;
         }
 
         /// <summary>After CREATE / ALTER (and OR ALTER): PROC, PROCEDURE, VIEW, FUNCTION or TRIGGER.</summary>
@@ -236,18 +371,16 @@ namespace Quill.Core.Tabs
             return i;
         }
 
-        /// <summary>The name for the statement whose verb is at <paramref name="v"/> (its WITH, if any, at <paramref name="start"/>).</summary>
-        private static string Statement(List<Tok> code, int start, int v, HashSet<string> ctes)
+        /// <summary>What the statement whose verb is at <paramref name="v"/> does (its WITH, if any, at <paramref name="start"/>); null for nothing to name.</summary>
+        private static Entry Statement(List<Tok> code, int start, int v, HashSet<string> ctes)
         {
             string verb = code[v].Upper;
-            string K(string word) => word;
             switch (verb)
             {
                 case "SELECT":
                 {
                     var tables = Tables(code, start, v, ctes, out _);
-                    if (tables.Count == 0) return null;
-                    return tables.Count <= 2 ? string.Join(", ", tables) : string.Join(", ", tables.Take(2)) + " +" + (tables.Count - 2);
+                    return tables.Count == 0 ? null : new Entry("SELECT", tables.ToArray());
                 }
                 case "UPDATE":
                 case "DELETE":
@@ -258,25 +391,20 @@ namespace Quill.Core.Tabs
                     string target = ReadName(code, ref i);
                     if (target == null) return null;
                     // UPDATE c SET ... FROM dbo.Customers AS c: the alias stands for a table in FROM.
-                    Tables(code, start, v, ctes, out var aliases);
+                    var tables = Tables(code, start, v, ctes, out var aliases);
                     if (aliases.TryGetValue(target, out var table)) target = table;
-                    return K(verb) + " " + target;
+                    return Change(verb, target, tables);
                 }
                 case "INSERT":
-                {
-                    int i = v + 1;
-                    if (At(code, i, "TOP")) i = SkipTop(code, i);
-                    if (At(code, i, "INTO")) i++;
-                    string target = ReadName(code, ref i);
-                    return target == null ? null : K("INSERT") + " " + target;
-                }
                 case "MERGE":
                 {
                     int i = v + 1;
                     if (At(code, i, "TOP")) i = SkipTop(code, i);
                     if (At(code, i, "INTO")) i++;
                     string target = ReadName(code, ref i);
-                    return target == null ? null : K("MERGE") + " " + target;
+                    if (target == null) return null;
+                    // INSERT ... SELECT FROM Staging, MERGE ... USING Source: what it reads comes next.
+                    return Change(verb, target, Tables(code, start, v, ctes, out _));
                 }
                 case "TRUNCATE":
                 {
@@ -284,7 +412,22 @@ namespace Quill.Core.Tabs
                     if (!At(code, i, "TABLE")) return null;
                     i++;
                     string target = ReadName(code, ref i);
-                    return target == null ? null : K("TRUNCATE") + " " + target;
+                    return target == null ? null : new Entry("TRUNCATE", target);
+                }
+                case "DROP":
+                {
+                    int i = v + 1;
+                    if (i >= code.Count || !DropKinds.Contains(code[i].Upper)) return null;
+                    i++;
+                    if (At(code, i, "IF", "EXISTS")) i += 2;
+                    var entry = new Entry("DROP");
+                    while (true)
+                    {
+                        entry.Add(ReadName(code, ref i));
+                        if (i < code.Count && code[i].Type == TSqlTokenType.Comma) i++;
+                        else break;
+                    }
+                    return entry.Objects.Count == 0 ? null : entry;
                 }
                 case "EXEC":
                 case "EXECUTE":
@@ -294,11 +437,12 @@ namespace Quill.Core.Tabs
                     if (i + 1 < code.Count && code[i].Type == TSqlTokenType.Variable && code[i + 1].Type == TSqlTokenType.EqualsSign) i += 2;
                     if (i >= code.Count || code[i].Type == TSqlTokenType.Variable || code[i].Type == TSqlTokenType.LeftParenthesis) return null;
                     string proc = ReadName(code, ref i);
-                    return proc == null ? null : K("EXEC") + " " + proc;
+                    return proc == null ? null : new Entry("EXEC", proc);
                 }
                 default: // CREATE / ALTER
                 {
                     int i = v + 1;
+                    bool module = IsModule(code, i);
                     if (At(code, i, "OR") && At(code, i + 1, "ALTER")) i += 2;
                     while (i < code.Count && (code[i].Upper == "UNIQUE" || code[i].Upper == "CLUSTERED" || code[i].Upper == "NONCLUSTERED")) i++;
                     if (i >= code.Count) return null;
@@ -318,10 +462,25 @@ namespace Quill.Core.Tabs
                     }
                     i++;
                     string name = ReadName(code, ref i);
-                    return name == null ? null : K(kind) + " " + name;
+                    return name == null ? null : new Entry(kind, name) { Module = module };
                 }
             }
         }
+
+        /// <summary>A change to <paramref name="target"/>, reading <paramref name="tables"/>. Into a #temp table or table variable, it is a read of those tables.</summary>
+        private static Entry Change(string verb, string target, IEnumerable<string> tables)
+        {
+            var entry = new Entry(verb, target);
+            foreach (var t in tables) entry.Add(t);
+            if (!IsScratch(target)) return entry;
+            var read = new Entry("SELECT", entry.Objects.Skip(1).Where(o => !IsScratch(o)).ToArray());
+            return read.Objects.Count > 0 ? read : entry;
+        }
+
+        private static readonly HashSet<string> DropKinds = new HashSet<string>
+        {
+            "TABLE", "VIEW", "PROC", "PROCEDURE", "FUNCTION", "TRIGGER", "INDEX", "TYPE", "SCHEMA", "SYNONYM", "SEQUENCE",
+        };
 
         /// <summary>
         /// The tables a statement reads, in order, without its CTEs: names after FROM, JOIN, APPLY-less joins and

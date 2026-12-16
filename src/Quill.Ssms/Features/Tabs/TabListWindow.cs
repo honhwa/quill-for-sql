@@ -38,8 +38,11 @@ namespace Quill.Ssms.Features.Tabs
         private readonly StackPanel _rowsPanel = new StackPanel();
         private readonly ScrollViewer _rowsScroll;
         private readonly TextBlock _previewTitle;
-        private readonly Border _previewTitleLine = new Border();
         private readonly TextBlock _previewInfo;
+        private readonly Border _previewTags = new Border { Margin = new Thickness(0, 4, 0, 0) };
+        private readonly Button _reopen;
+        /// <summary>Closed-window groups opened or closed by a click (Today, Yesterday, Monday, Week of ..., November ...), for this run of SSMS.</summary>
+        private static readonly Dictionary<string, bool> GroupOpen = new Dictionary<string, bool>();
         private readonly TextBlock _preview;
         private readonly SqlColors _sql;
         private readonly ScrollViewer _previewScroll;
@@ -147,10 +150,20 @@ namespace Quill.Ssms.Features.Tabs
             var close = _t.IconButton("\uE8BB", "Close (Esc)");
             close.Margin = new Thickness(8, 0, 0, 0);
             close.Click += (s, e) => CloseList();
+            _reopen = _t.Button("Reopen closed tab");
+            _reopen.Margin = new Thickness(10, 0, 0, 0);
+            _reopen.ToolTip = "Opens the query window you closed last, with its SQL and connection (Ctrl+Shift+T)";
+            _reopen.Click += (s, e) =>
+            {
+                CloseList();
+                TabsFeature.ReopenLastClosed();
+            };
             var top = new DockPanel { Margin = new Thickness(12, 12, 8, 8) };
             DockPanel.SetDock(close, Dock.Right);
+            DockPanel.SetDock(_reopen, Dock.Right);
             DockPanel.SetDock(_counts, Dock.Right);
             top.Children.Add(close);
+            top.Children.Add(_reopen);
             top.Children.Add(_counts);
             top.Children.Add(filterBox);
             // Ctrl+Tab: no filter (Ctrl is held), just the windows.
@@ -180,9 +193,9 @@ namespace Quill.Ssms.Features.Tabs
             _previewTitle = new TextBlock { FontWeight = FontWeights.SemiBold, Foreground = _t.Strong, TextTrimming = TextTrimming.CharacterEllipsis };
             _previewInfo = new TextBlock { Foreground = _t.Faint, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
             var previewHead = new StackPanel { Margin = new Thickness(14, 10, 14, 8) };
-            _previewTitleLine.Child = _previewTitle;
-            previewHead.Children.Add(_previewTitleLine);
+            previewHead.Children.Add(_previewTitle);
             previewHead.Children.Add(_previewInfo);
+            previewHead.Children.Add(_previewTags);
             _sql = SqlColors.For((_t.Editor as SolidColorBrush)?.Color ?? Colors.Black);
             _preview = new TextBlock { FontFamily = _t.Mono, FontSize = _t.MonoSize, Foreground = _sql.Text ?? _t.Text, Margin = new Thickness(14, 8, 14, 14) };
             _previewScroll = new ScrollViewer
@@ -628,7 +641,20 @@ namespace Quill.Ssms.Features.Tabs
             if (others.Count > 0) _rowsPanel.Children.Add(Heading("Other windows"));
             foreach (var r in others) Add(r, false);
             if (closed.Count > 0) _rowsPanel.Children.Add(Heading(closedMatches > closed.Count ? $"Closed (latest {closed.Count} of {closedMatches})" : "Closed"));
-            foreach (var r in closed) Add(r, false);
+            // By when you last worked in them: days for the last week, then weeks, months and years. Today and
+            // Yesterday start open (or the newest group, without those); a filter opens every group it matches in.
+            var now = DateTime.Now;
+            bool first = true;
+            foreach (var group in closed.GroupBy(r => TabPeriod.Of(r.Closed.LastWorkedUtc.ToLocalTime(), now)))
+            {
+                var period = group.Key;
+                bool isOpen = terms.Length > 0 || (GroupOpen.TryGetValue(period.Key, out var o) ? o : period.Recent || (first && !closed.Any(c => TabPeriod.Of(c.Closed.LastWorkedUtc.ToLocalTime(), now).Recent)));
+                first = false;
+                _rowsPanel.Children.Add(GroupHeading(period, group.Count(), isOpen, terms.Length == 0));
+                if (isOpen) foreach (var r in group) Add(r, false);
+            }
+            _reopen.IsEnabled = _closed.Count > 0;
+            _reopen.Opacity = _reopen.IsEnabled ? 1 : 0.5;
             if (_rows.Count == 0)
             {
                 _rowsPanel.Children.Add(new TextBlock
@@ -665,6 +691,39 @@ namespace Quill.Ssms.Features.Tabs
             Margin = new Thickness(14, 10, 14, 4),
         };
 
+        /// <summary>A group of closed windows: a click opens or closes it (not while filtering, when all are open).</summary>
+        private UIElement GroupHeading(TabPeriod period, int count, bool isOpen, bool canToggle)
+        {
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 4, 14, 3) };
+            if (canToggle)
+            {
+                line.Children.Add(new TextBlock
+                {
+                    Text = isOpen ? "\uE70D" : "\uE76C",
+                    FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                    FontSize = 9,
+                    Foreground = _t.Faint,
+                    Width = 14,
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+            }
+            line.Children.Add(new TextBlock { Text = period.Label, Foreground = _t.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+            line.Children.Add(new TextBlock { Text = "  " + count, Foreground = _t.Faint, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center });
+            var border = new Border { Child = line, Background = Brushes.Transparent };
+            if (!canToggle) return border;
+            border.Cursor = Cursors.Hand;
+            border.ToolTip = isOpen ? "Hide these" : "Show these";
+            border.MouseLeftButtonUp += (s, e) =>
+            {
+                GroupOpen[period.Key] = !isOpen;
+                double offset = _rowsScroll.VerticalOffset;
+                Build();
+                _rowsScroll.ScrollToVerticalOffset(offset);
+                _filter.Focus();
+            };
+            return border;
+        }
+
         private void Add(Row row, bool isActive)
         {
             var r = row.Open != null ? Fresh(row.Open) : row.Record;
@@ -690,20 +749,30 @@ namespace Quill.Ssms.Features.Tabs
                 FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
-            // SP, EXEC, UPDATE ... as a chip before the name.
-            names.Children.Add(TabBadgeChip.WithName(string.IsNullOrEmpty(r.Name) ? r.SsmsName : r.Name, name, _t));
+            name.Text = TabBadgeChip.ShownName(r);
+            names.Children.Add(name);
             var where = new List<string>();
             if (!string.IsNullOrEmpty(r.Server)) where.Add(string.IsNullOrEmpty(r.Database) ? r.Server : r.Server + "  ·  " + r.Database);
             if (!string.IsNullOrEmpty(r.Name) && !string.Equals(r.Name, r.SsmsName, StringComparison.OrdinalIgnoreCase)) where.Add(r.SsmsName);
             if (r.CustomName != null) where.Add("name kept");
             if (ShownFile(r).Length > 0) where.Add(ShownFile(r));
-            names.Children.Add(new TextBlock
+            // What its SQL does (SP, DELETE, SELECT ...) as tags, then where it ran.
+            var info = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 1, 0, 0) };
+            var tags = row.Other == null ? TabBadgeChip.Tags(r.TagList, _t) : null;
+            if (tags != null)
+            {
+                DockPanel.SetDock(tags, Dock.Left);
+                info.Children.Add(tags);
+            }
+            info.Children.Add(new TextBlock
             {
                 Text = where.Count == 0 ? (row.Other != null ? "not a query window" : "not connected") : string.Join("    ", where),
                 Foreground = _t.Faint,
                 FontSize = 11.5,
                 TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
             });
+            names.Children.Add(info);
             Grid.SetColumn(names, 1);
             grid.Children.Add(names);
 
@@ -716,7 +785,7 @@ namespace Quill.Ssms.Features.Tabs
             when.Children.Add(new TextBlock
             {
                 Text = how,
-                Foreground = r.Ended && row.Closed != null ? _t.Warning : _t.Faint,
+                Foreground = _t.Faint,
                 FontSize = 11.5,
                 HorizontalAlignment = HorizontalAlignment.Right,
             });
@@ -811,13 +880,13 @@ namespace Quill.Ssms.Features.Tabs
             {
                 _previewTitle.Text = "";
                 _previewInfo.Text = "";
+                _previewTags.Child = null;
                 return;
             }
-            var r = row.Record;
-            // The title moves into a new line with its chip (or back on its own): out of the last one first.
-            _previewTitleLine.Child = null;
-            if (_previewTitle.Parent is Panel holder) holder.Children.Remove(_previewTitle);
-            _previewTitleLine.Child = TabBadgeChip.WithName(string.IsNullOrEmpty(r.Name) ? r.SsmsName : r.Name, _previewTitle, _t);
+            var r = row.Open != null ? Fresh(row.Open) : row.Record;
+            _previewTitle.Text = TabBadgeChip.ShownName(r);
+            _previewTags.Child = row.Other == null ? TabBadgeChip.Tags(r.TagList, _t) : null;
+            _previewTags.Visibility = _previewTags.Child == null ? Visibility.Collapsed : Visibility.Visible;
             _previewInfo.Text = (string.IsNullOrEmpty(r.Server) ? "not connected" : r.Server + (string.IsNullOrEmpty(r.Database) ? "" : "." + r.Database))
                 + (ShownFile(r).Length == 0 ? "" : "    " + ShownFile(r));
             if (row.Other != null)
