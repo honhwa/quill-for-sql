@@ -1507,6 +1507,8 @@ namespace Quill.Settings.Ui
             return _settings.Settings.Environments.FirstOrDefault(x => x.Name == value)?.Color;
         }
 
+        bool ITablePolicy.FlagsBelow(OptionDef table) => table.ElementType == typeof(ServerEntry);
+
         string ITablePolicy.Placeholder(OptionDef table, ColumnDef column)
         {
             if (column.Property.DeclaringType == typeof(ServerEntry))

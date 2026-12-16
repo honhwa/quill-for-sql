@@ -363,7 +363,9 @@ namespace Quill.Settings.Model
                 "Each query window keeps its own list, as in Vim.",
             ["QuillSettings.Servers"] = "- **Server**: a server registered in SSMS (View > Registered Servers) connects with the sign-in saved there. Any other name connects with your Windows sign-in; * and ? match several servers.\n" +
                 "- **Database**: the database New query and Select in tree use. Blank: the login's default database.\n" +
-                "- **Environment**: the environment of the whole server, for its color and warnings. Environments has rules for wildcards and for single databases.\n" +
+                "- **Friendly name**: what the My Servers menu shows, such as Cloud Prod. Blank: the server and database.\n" +
+                "- **Environment**: the environment of the server's databases, for their color and warnings.\n" +
+                "- **Environment for**: the databases it is for, separated by commas, with * and ? wildcards (Orders, Billing*). Blank: every database. Rules on Environments can still give one database its own.\n" +
                 "- **In menu**: listed under My Servers on the toolbar.\n" +
                 "- **At startup**: connected when SSMS starts, instead of SSMS's own Connect dialog.\n" +
                 "- **New query**: whenever Object Explorer connects to the server, open a query window on the database.\n" +

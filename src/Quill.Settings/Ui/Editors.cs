@@ -150,6 +150,11 @@ namespace Quill.Settings.Ui
         Func<IReadOnlyList<Suggestion>> Autocomplete(OptionDef table, object row, ColumnDef column);
         /// <summary>Faint text an empty free-text cell shows, saying what blank means ("any server"); null for none.</summary>
         string Placeholder(OptionDef table, ColumnDef column);
+        /// <summary>
+        /// A wide table: its check boxes go on a second line under each row, each with its name, so the fields get
+        /// the width (My Servers).
+        /// </summary>
+        bool FlagsBelow(OptionDef table);
     }
 
     /// <summary>A value to pick in a table cell, with the color shown beside it.</summary>
@@ -198,6 +203,8 @@ namespace Quill.Settings.Ui
         private readonly Grid _grid = new Grid();
         private IList _list;
         private string _snapshot;
+        /// <summary>The grid row each item's fields are on (an item can take more than one).</summary>
+        private readonly List<int> _itemRows = new List<int>();
 
         public TableEditor(OptionRow row, ITablePolicy policy)
         {
@@ -237,8 +244,11 @@ namespace Quill.Settings.Ui
             _grid.Children.Clear();
             _grid.RowDefinitions.Clear();
             _grid.ColumnDefinitions.Clear();
+            _itemRows.Clear();
             if (_list == null) return;
-            var columns = Def.Columns;
+            bool below = _policy?.FlagsBelow(Def) ?? false;
+            var columns = below ? Def.Columns.Where(c => c.Kind != OptionKind.Bool).ToList() : Def.Columns.ToList();
+            var flags = below ? Def.Columns.Where(c => c.Kind == OptionKind.Bool).ToList() : new List<ColumnDef>();
             foreach (var c in columns)
             {
                 GridLength w;
@@ -248,7 +258,8 @@ namespace Quill.Settings.Ui
                     case OptionKind.Int: w = new GridLength(80); break;
                     case OptionKind.Enum: w = new GridLength(170); break;
                     case OptionKind.Color: w = GridLength.Auto; break;
-                    default: w = new GridLength(1, GridUnitType.Star); break;
+                    // The first column (a server's name, usually the longest) a little wider.
+                    default: w = new GridLength(ReferenceEquals(c, columns[0]) ? 1.4 : 1, GridUnitType.Star); break;
                 }
                 _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = w, MinWidth = c.Kind == OptionKind.Text ? 110 : 0 });
             }
@@ -277,8 +288,19 @@ namespace Quill.Settings.Ui
             for (int r = 0; r < _list.Count; r++)
             {
                 var item = _list[r];
+                if (flags.Count > 0 && r > 0)
+                {
+                    // Two lines an item: a rule between items, so each one's lines read together.
+                    _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    var rule = new Border { Height = 1, Margin = new Thickness(8, 4, 8, 4) };
+                    rule.SetResourceReference(Border.BackgroundProperty, "Border.Default");
+                    Grid.SetRow(rule, _grid.RowDefinitions.Count - 1);
+                    Grid.SetColumnSpan(rule, columns.Count + 1);
+                    _grid.Children.Add(rule);
+                }
                 _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                int gridRow = r + 1;
+                int gridRow = _grid.RowDefinitions.Count - 1;
+                _itemRows.Add(gridRow);
                 for (int i = 0; i < columns.Count; i++)
                 {
                     var cell = Cell(item, columns[i]);
@@ -295,6 +317,25 @@ namespace Quill.Settings.Ui
                 Grid.SetRow(actions, gridRow);
                 Grid.SetColumn(actions, columns.Count);
                 _grid.Children.Add(actions);
+                if (flags.Count == 0) continue;
+
+                // The check boxes, each with its name, on the line below the fields.
+                _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var line = new WrapPanel { Margin = new Thickness(10, 4, 8, 4) };
+                foreach (var c in flags)
+                {
+                    var cell = Cell(item, c);
+                    if (cell is CheckBox box)
+                    {
+                        box.Content = c.Label;
+                        box.HorizontalAlignment = HorizontalAlignment.Left;
+                    }
+                    cell.Margin = new Thickness(0, 2, 22, 2);
+                    line.Children.Add(cell);
+                }
+                Grid.SetRow(line, _grid.RowDefinitions.Count - 1);
+                Grid.SetColumnSpan(line, columns.Count);
+                _grid.Children.Add(line);
             }
         }
 
@@ -381,6 +422,9 @@ namespace Quill.Settings.Ui
                         return combo;
                     }
                     var offer = editable ? _policy?.Autocomplete(Def, item, c) : null;
+                    // A placeholder needs the SuggestBox: one with nothing to offer never opens its list.
+                    if (offer == null && editable && !string.IsNullOrEmpty(_policy?.Placeholder(Def, c)))
+                        offer = () => Array.Empty<Suggestion>();
                     if (offer != null)
                     {
                         var field = new SuggestBox(offer);
@@ -407,8 +451,9 @@ namespace Quill.Settings.Ui
             Changed();
             Rebuild();
             // Start typing in the new row's first text cell: its text (a default like *) selected, so typing replaces it.
+            int newRow = _itemRows.Count > 0 ? _itemRows[_itemRows.Count - 1] : -1;
             var first = _grid.Children.OfType<FrameworkElement>()
-                .Where(e => Grid.GetRow(e) == _list.Count)
+                .Where(e => Grid.GetRow(e) == newRow)
                 .Select(e => e as TextBox ?? (e as SuggestBox)?.Box)
                 .FirstOrDefault(t => t != null);
             if (first == null) return;
