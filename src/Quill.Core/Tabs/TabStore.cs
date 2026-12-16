@@ -42,12 +42,15 @@ namespace Quill.Core.Tabs
         public int Length { get; set; }
         /// <summary>Closed because SSMS ended with the window open (found at the next start), not by the user.</summary>
         public bool Ended { get; set; }
-        /// <summary>What its SQL does, space separated: "DELETE SELECT" (<see cref="TabSummary.Tags"/>).</summary>
+        /// <summary>What its SQL does, | between: "ALTER SP|DELETE|SELECT" (<see cref="TabSummary.Tags"/>).</summary>
         public string Tags { get; set; } = "";
         /// <summary>The <see cref="TabNamer.Version"/> its name and tags came from (0: before tags).</summary>
         public int Described { get; set; }
 
-        public string[] TagList => string.IsNullOrWhiteSpace(Tags) ? new string[0] : Tags.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        public string[] TagList => string.IsNullOrWhiteSpace(Tags) ? new string[0] : Tags.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+
+        /// <summary>Tags as <see cref="Tags"/> keeps them.</summary>
+        public static string JoinTags(IEnumerable<string> tags) => string.Join("|", tags);
 
         public bool IsOpen => ClosedUtc == null;
 

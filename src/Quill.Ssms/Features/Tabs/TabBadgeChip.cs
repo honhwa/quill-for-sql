@@ -38,13 +38,43 @@ namespace Quill.Ssms.Features.Tabs
             };
         }
 
-        /// <summary>The tags in a row, or null for none.</summary>
-        public static StackPanel Tags(IReadOnlyList<string> tags, TabTheme t)
+        /// <summary>
+        /// The environment (when the connection has one with a color) as a solid chip in its color, then the tags;
+        /// null for neither.
+        /// </summary>
+        public static StackPanel Tags(IReadOnlyList<string> tags, TabTheme t, string environment = null, Color? environmentColor = null)
         {
-            if (tags == null || tags.Count == 0) return null;
+            bool env = !string.IsNullOrEmpty(environment) && environmentColor != null;
+            if (!env && (tags == null || tags.Count == 0)) return null;
             var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
-            foreach (var tag in tags) panel.Children.Add(Create(tag, t));
+            if (env) panel.Children.Add(Environment(environment, environmentColor.Value));
+            if (tags != null) foreach (var tag in tags) panel.Children.Add(Create(tag, t));
             return panel;
+        }
+
+        /// <summary>An environment's name on its color (solid, so it reads apart from the tags), in black or white text.</summary>
+        public static Border Environment(string name, Color color)
+        {
+            var fill = new SolidColorBrush(color);
+            fill.Freeze();
+            double luminance = (0.299 * color.R + 0.587 * color.G + 0.114 * color.B) / 255;
+            return new Border
+            {
+                Background = fill,
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(4, 0, 4, 0),
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Environment: " + name,
+                Child = new TextBlock
+                {
+                    Text = name,
+                    Foreground = luminance > 0.6 ? Brushes.Black : Brushes.White,
+                    FontSize = 9.5,
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
         }
 
         /// <summary>The name to show beside the tags: without its label (SP GetOrders -> GetOrders), unless the user named it.</summary>

@@ -758,12 +758,6 @@ namespace Quill.Ssms.Features.Tabs
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var color = EnvironmentColor(r);
-            if (color != null)
-            {
-                var dot = new Ellipse { Width = 8, Height = 8, Fill = new SolidColorBrush(color.Value), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 5, 0, 0), ToolTip = r.Environment };
-                grid.Children.Add(dot);
-            }
 
             var names = new StackPanel();
             var name = new TextBlock
@@ -781,7 +775,7 @@ namespace Quill.Ssms.Features.Tabs
             if (ShownFile(r).Length > 0) where.Add(ShownFile(r));
             // What its SQL does (SP, DELETE, SELECT ...) as tags, then where it ran.
             var info = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 1, 0, 0) };
-            var tags = row.Other == null ? TabBadgeChip.Tags(r.TagList, _t) : null;
+            var tags = row.Other == null ? TagLine(r) : null;
             if (tags != null)
             {
                 DockPanel.SetDock(tags, Dock.Left);
@@ -838,13 +832,23 @@ namespace Quill.Ssms.Features.Tabs
         /// <summary>The window's file, when it is one of the user's (not SSMS's temp file for an untitled window, which older records kept).</summary>
         private static string ShownFile(TabRecord r) => string.IsNullOrEmpty(r.File) || TabsFeature.IsTempQueryFile(r.File) ? "" : r.File;
 
-        private static Color? EnvironmentColor(TabRecord r)
+        /// <summary>The environment chip (when the connection's environment has a color) and what the SQL does.</summary>
+        private StackPanel TagLine(TabRecord r)
         {
+            var color = EnvironmentColor(r, out var environment);
+            return TabBadgeChip.Tags(r.TagList, _t, environment, color);
+        }
+
+        private static Color? EnvironmentColor(TabRecord r, out string name)
+        {
+            name = null;
             if (string.IsNullOrEmpty(r.Server)) return null;
             try
             {
                 var env = QuillHost.Engine.ResolveEnvironment(r.Server, r.Database);
-                return env == null ? null : ChromeGuard.ParseColor(env.Color);
+                var color = env == null ? null : ChromeGuard.ParseColor(env.Color);
+                if (color != null) name = string.IsNullOrEmpty(env.Name) ? r.Environment : env.Name;
+                return color;
             }
             catch (Exception)
             {
@@ -911,7 +915,7 @@ namespace Quill.Ssms.Features.Tabs
             }
             var r = row.Open != null ? Fresh(row.Open) : row.Record;
             _previewTitle.Text = TabBadgeChip.ShownName(r);
-            _previewTags.Child = row.Other == null ? TabBadgeChip.Tags(r.TagList, _t) : null;
+            _previewTags.Child = row.Other == null ? TagLine(r) : null;
             _previewTags.Visibility = _previewTags.Child == null ? Visibility.Collapsed : Visibility.Visible;
             _previewInfo.Text = (string.IsNullOrEmpty(r.Server) ? "not connected" : r.Server + (string.IsNullOrEmpty(r.Database) ? "" : "." + r.Database))
                 + (ShownFile(r).Length == 0 ? "" : "    " + ShownFile(r));

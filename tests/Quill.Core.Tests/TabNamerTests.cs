@@ -147,25 +147,28 @@ namespace Quill.Core.Tests
 
         [Theory]
         // Every statement counts, the most telling first: a module, then what removes, changes, runs, reads.
-        [InlineData("select * from Orders\ngo\nalter function dbo.Margin () returns int as begin return 1 end", "FN Margin, Orders", "FN SELECT")]
-        [InlineData("select * from Notes as n\n\ndelete from Notes where NoteId = 3", "DELETE Notes", "DELETE SELECT")]
-        [InlineData("select * from Orders; update Customers set a = 1; exec dbo.Rebuild", "UPDATE Customers, Rebuild, Orders", "UPDATE EXEC SELECT")]
-        [InlineData("drop table if exists dbo.Old, dbo.Older; select * from Orders", "DROP Old, Older, Orders", "DROP SELECT")]
+        [InlineData("select * from Orders\ngo\nalter function dbo.Margin () returns int as begin return 1 end", "FN Margin, Orders", "ALTER FN|SELECT")]
+        [InlineData("select * from Notes as n\n\ndelete from Notes where NoteId = 3", "DELETE Notes", "DELETE|SELECT")]
+        [InlineData("select * from Orders; update Customers set a = 1; exec dbo.Rebuild", "UPDATE Customers, Rebuild, Orders", "UPDATE|EXEC|SELECT")]
+        [InlineData("drop table if exists dbo.Old, dbo.Older; select * from Orders", "DROP Old, Older, Orders", "DROP TABLE|SELECT")]
         // A module's body is its own: its statements add nothing.
-        [InlineData("create proc dbo.Purge as delete from Orders\ngo\nexec dbo.Purge", "SP Purge", "SP EXEC")]
+        [InlineData("create proc dbo.Purge as delete from Orders\ngo\nexec dbo.Purge", "SP Purge", "CREATE SP|EXEC")]
         // #temp tables and table variables: scratch work, unless that is all there is.
         [InlineData("create table #work (Id int); insert #work select Id from Orders; select * from #work w join Customers c on 1 = 1", "Orders, Customers", "SELECT")]
         [InlineData("declare @t table (Id int); insert @t select Id from Orders", "Orders", "SELECT")]
-        [InlineData("drop table #work", "DROP #work", "DROP")]
+        [InlineData("drop table #work", "DROP #work", "DROP TABLE")]
         // INSERT ... SELECT and UNION'd SELECTs are one statement.
         [InlineData("insert Archive select * from Orders union all select * from OldOrders", "INSERT Archive, Orders, OldOrders", "INSERT")]
+        // Definitions say how: CREATE, ALTER, CREATE OR ALTER (CREATE/ALTER), DROP.
+        [InlineData("create or alter view dbo.Open as select 1 from Orders\ngo\ndrop procedure if exists dbo.Old\ngo\nalter table dbo.Orders add Note int", "VIEW Open, Old, Orders", "CREATE/ALTER VIEW|DROP SP|ALTER TABLE")]
+        [InlineData("create trigger dbo.Audit on T after insert as select 1", "TRG Audit", "CREATE TRG")]
         // A title comment still names it; the tags say what it does.
-        [InlineData("-- clean up the dupes\nselect * from Orders\ndelete from Orders where Id = 1", "clean up the dupes", "DELETE SELECT")]
+        [InlineData("-- clean up the dupes\nselect * from Orders\ndelete from Orders where Id = 1", "clean up the dupes", "DELETE|SELECT")]
         public void EveryStatement_NameAndTags(string sql, string name, string tags)
         {
             var summary = TabNamer.Describe(sql.Replace("\n", "\r\n"));
             Assert.Equal(name, summary.Name);
-            Assert.Equal(tags, string.Join(" ", summary.Tags));
+            Assert.Equal(tags, string.Join("|", summary.Tags));
         }
 
         [Fact]

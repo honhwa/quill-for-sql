@@ -391,7 +391,7 @@ namespace Quill.Ssms.Features.Tabs
             var settings = Settings;
             var summary = TabNamer.Describe(text, settings.MaxNameLength, QuillHost.Engine.Settings.Formatting?.SqlVersion ?? 170);
             state.AutoName = settings.SmartNames && IsUntitled(state.Window) ? summary.Name : null;
-            state.Record.Tags = string.Join(" ", summary.Tags);
+            state.Record.Tags = TabRecord.JoinTags(summary.Tags);
             state.Record.Described = TabNamer.Version;
         }
 
@@ -407,7 +407,7 @@ namespace Quill.Ssms.Features.Tabs
                 if (r.IsOpen || r.Described >= TabNamer.Version) continue;
                 var text = r.Length > 0 ? store.ReadText(r.Id) : null;
                 var summary = text == null ? TabSummary.Empty : TabNamer.Describe(text, maxLength, sqlVersion);
-                r.Tags = string.Join(" ", summary.Tags);
+                r.Tags = TabRecord.JoinTags(summary.Tags);
                 if (smartNames && r.CustomName == null && string.IsNullOrEmpty(r.File) && text != null) r.Name = summary.Name ?? r.SsmsName;
                 r.Described = TabNamer.Version;
                 store.Save(r);

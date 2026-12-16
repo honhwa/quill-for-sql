@@ -22,7 +22,7 @@ namespace Quill.Core.Tabs
 
         /// <summary>The name for the tab ("DELETE Orders, Customers"); null when nothing names it.</summary>
         public string Name { get; }
-        /// <summary>What the script does, most telling first: SP, DELETE, UPDATE, EXEC, SELECT ... (each once).</summary>
+        /// <summary>What the script does, most telling first: ALTER SP, DROP TABLE, DELETE, UPDATE, EXEC, SELECT ... (each once).</summary>
         public IReadOnlyList<string> Tags { get; }
     }
 
@@ -45,7 +45,7 @@ namespace Quill.Core.Tabs
     {
         public const int DefaultMaxLength = 40;
         /// <summary>Goes up when names or tags come out differently, so kept windows are described again.</summary>
-        public const int Version = 2;
+        public const int Version = 3;
         private const int MaxScan = 100000;
 
         /// <summary>The labels a name may start with (SELECT never does), by what the window does.</summary>
@@ -58,9 +58,15 @@ namespace Quill.Core.Tabs
             ["DELETE"] = TabBadge.Removes, ["TRUNCATE"] = TabBadge.Removes, ["DROP"] = TabBadge.Removes,
         };
 
-        /// <summary>A tag's kind, for its color: SELECT reads, SP defines, DELETE removes ...</summary>
-        public static TabBadge KindOf(string label) =>
-            label == "SELECT" ? TabBadge.Reads : label != null && Badges.TryGetValue(label, out var kind) ? kind : TabBadge.None;
+        /// <summary>A tag's kind, for its color: SELECT reads, ALTER SP and CREATE TABLE define, DROP TABLE and DELETE remove ...</summary>
+        public static TabBadge KindOf(string label)
+        {
+            if (label == null) return TabBadge.None;
+            if (label == "SELECT") return TabBadge.Reads;
+            if (label.StartsWith("DROP", StringComparison.Ordinal)) return TabBadge.Removes;
+            if (label.StartsWith("CREATE", StringComparison.Ordinal) || label.StartsWith("ALTER", StringComparison.Ordinal)) return TabBadge.Defines;
+            return Badges.TryGetValue(label, out var kind) ? kind : TabBadge.None;
+        }
 
         /// <summary>
         /// "SP GetOrders" -> badge "SP" (<paramref name="kind"/> Defines) and "GetOrders". False, the name whole in
@@ -105,7 +111,7 @@ namespace Quill.Core.Tabs
             // Only #temp tables and table variables: the first statement still names it, as it is all there is.
             bool scratch = real.Count == 0;
             var ordered = (scratch ? entries.Take(1) : real).OrderBy(Rank).ThenBy(e => e.Order).ToList();
-            var tags = ordered.Select(e => e.Label).Distinct().ToList();
+            var tags = ordered.Select(e => e.Tag).Distinct().ToList();
             string fromCode = Compose(ordered, scratch, max);
             string name = ordered.Any(e => e.Module) ? fromCode : LeadingComment(tokens) ?? fromCode;
             return new TabSummary(name == null ? null : Clip(name, max), tags);
@@ -210,7 +216,15 @@ namespace Quill.Core.Tabs
                 foreach (var o in objects) Add(o);
             }
 
+            /// <summary>For the name: SP, TABLE, DROP, DELETE, SELECT ...</summary>
             public string Label;
+            /// <summary>For the tags, with the verb where it tells something: ALTER SP, CREATE TABLE, DROP VIEW (else the label).</summary>
+            public string Tag
+            {
+                get => _tag ?? Label;
+                set => _tag = value;
+            }
+            private string _tag;
             /// <summary>Creates or alters a procedure, view, function or trigger.</summary>
             public bool Module;
             public readonly List<string> Objects = new List<string>();
@@ -418,9 +432,10 @@ namespace Quill.Core.Tabs
                 {
                     int i = v + 1;
                     if (i >= code.Count || !DropKinds.Contains(code[i].Upper)) return null;
+                    string what = Short(code[i].Upper);
                     i++;
                     if (At(code, i, "IF", "EXISTS")) i += 2;
-                    var entry = new Entry("DROP");
+                    var entry = new Entry("DROP") { Tag = "DROP " + what };
                     while (true)
                     {
                         entry.Add(ReadName(code, ref i));
@@ -443,7 +458,12 @@ namespace Quill.Core.Tabs
                 {
                     int i = v + 1;
                     bool module = IsModule(code, i);
-                    if (At(code, i, "OR") && At(code, i + 1, "ALTER")) i += 2;
+                    string how = verb;
+                    if (At(code, i, "OR") && At(code, i + 1, "ALTER"))
+                    {
+                        i += 2;
+                        how = "CREATE/ALTER";
+                    }
                     while (i < code.Count && (code[i].Upper == "UNIQUE" || code[i].Upper == "CLUSTERED" || code[i].Upper == "NONCLUSTERED")) i++;
                     if (i >= code.Count) return null;
                     string kind;
@@ -462,7 +482,7 @@ namespace Quill.Core.Tabs
                     }
                     i++;
                     string name = ReadName(code, ref i);
-                    return name == null ? null : new Entry(kind, name) { Module = module };
+                    return name == null ? null : new Entry(kind, name) { Module = module, Tag = how + " " + kind };
                 }
             }
         }
@@ -475,6 +495,19 @@ namespace Quill.Core.Tabs
             if (!IsScratch(target)) return entry;
             var read = new Entry("SELECT", entry.Objects.Skip(1).Where(o => !IsScratch(o)).ToArray());
             return read.Objects.Count > 0 ? read : entry;
+        }
+
+        /// <summary>The short word for a kind of object: SP for PROC and PROCEDURE, FN for FUNCTION, TRG for TRIGGER.</summary>
+        private static string Short(string kind)
+        {
+            switch (kind)
+            {
+                case "PROC":
+                case "PROCEDURE": return "SP";
+                case "FUNCTION": return "FN";
+                case "TRIGGER": return "TRG";
+                default: return kind;
+            }
         }
 
         private static readonly HashSet<string> DropKinds = new HashSet<string>
@@ -564,7 +597,8 @@ namespace Quill.Core.Tabs
             i++;
             while (i + 1 < code.Count && code[i].Type == TSqlTokenType.Dot)
             {
-                if (code[i + 1].IsName)
+                // After a dot any word is a name, keywords too (dbo.Open, sales.[Order]).
+                if (code[i + 1].IsName || IsWord(code[i + 1].Text))
                 {
                     last = Unquote(code[i + 1].Text);
                     i += 2;
@@ -578,7 +612,10 @@ namespace Quill.Core.Tabs
             return last.Length == 0 ? null : last;
         }
 
-        private static int SkipTop(List<Tok> code, int top)
+        private static bool IsWord(string text) =>
+            !string.IsNullOrEmpty(text) && (char.IsLetter(text[0]) || text[0] == '_') && text.All(c => char.IsLetterOrDigit(c) || c == '_' || c == '$' || c == '#' || c == '@');
+
+                private static int SkipTop(List<Tok> code, int top)
         {
             int i = top + 1;
             if (i < code.Count && code[i].Type == TSqlTokenType.LeftParenthesis) i = SkipParens(code, i);
