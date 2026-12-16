@@ -24,6 +24,9 @@ namespace Quill.Ssms.Features
     /// Bindings change one command at a time through DTE, so every other shortcut stays (importing a whole
     /// .vssettings file would replace them all). The database list command has no name and DTE cannot rebind
     /// it, so that one goes through a keyboard settings import made from an export of the current shortcuts.
+    /// The export is read once SSMS (and a virus scanner) let go of it; the request stays until the database
+    /// list has really moved, so a failed try is tried again on the next start (three times at most, unless
+    /// Setup asks again).
     /// Ctrl+C, V, N and Q keep their SSMS meaning: they also work outside the editor (no visual block needed).
     /// </summary>
     internal static class SsmsShortcuts
@@ -72,13 +75,18 @@ namespace Quill.Ssms.Features
         private const string DatabaseListGuid = "{52692960-56BC-4989-B5D3-94C47A513E8D}";
         private const int DatabaseListId = 4;
 
+        /// <summary>Tries at the database list before the request is dropped (a line "folder|tries" counts them).</summary>
+        private const int MaxTries = 3;
+
+        private static string RequestPath => Path.Combine(QuillHost.Store.Directory, RequestFile);
+
         public static void Run()
         {
-            string request = Path.Combine(QuillHost.Store.Directory, RequestFile);
+            string request = RequestPath;
             if (!File.Exists(request)) return;
             string install = InstallKey();
             var pending = File.ReadAllLines(request).Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
-            if (!pending.Any(l => string.Equals(l.TrimEnd('\\'), install, StringComparison.OrdinalIgnoreCase))) return;
+            if (!pending.Any(l => IsFor(l, install))) return;
 
             var dte = Dte.Get();
             if (dte == null)
@@ -136,20 +144,73 @@ namespace Quill.Ssms.Features
                     Log.Write($"Shortcuts: could not add {binding} to {name}: {ex.Message}");
                 }
             }
+            Log.Write($"Shortcuts: applied to {install} ({changed} commands changed, {count} looked at, {watch.ElapsedMilliseconds} ms)");
             try
             {
-                if (MoveDatabaseList(dte, commands)) changed++;
+                if (!DatabaseListNeedsMove(commands, out var before))
+                {
+                    Finish(install, true);
+                    return;
+                }
+                string export = Export(dte);
+                WhenReadable(export, text =>
+                {
+                    bool moved = false;
+                    try
+                    {
+                        moved = text != null && MoveDatabaseList(dte, commands, text, export, before);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Shortcuts: database list Ctrl+U to Alt+D", ex);
+                    }
+                    Finish(install, moved);
+                });
             }
             catch (Exception ex)
             {
                 Log.Error("Shortcuts: database list Ctrl+U to Alt+D", ex);
+                Finish(install, false);
             }
-            Log.Write($"Shortcuts: applied to {install} ({changed} commands changed, {count} looked at, {watch.ElapsedMilliseconds} ms)");
-            QuillHost.SetStatus("Quill gave the editor's Ctrl keys to Vim: F5 or Alt+X executes, Alt+R results pane, Alt+D databases, Ctrl+Shift+N new query");
+        }
 
-            pending.RemoveAll(l => string.Equals(l.TrimEnd('\\'), install, StringComparison.OrdinalIgnoreCase));
-            if (pending.Count == 0) File.Delete(request);
-            else File.WriteAllLines(request, pending);
+        /// <summary>
+        /// Done with this install's request: it leaves the request file, unless the database list still has Ctrl+U,
+        /// which is tried again on the next start (the other changes are made already and stay as they are).
+        /// </summary>
+        private static void Finish(string install, bool databaseListMoved)
+        {
+            try
+            {
+                string request = RequestPath;
+                var pending = File.Exists(request) ? File.ReadAllLines(request).Select(l => l.Trim()).Where(l => l.Length > 0).ToList() : new List<string>();
+                int tries = pending.Where(l => IsFor(l, install)).Select(Tries).DefaultIfEmpty(0).Max() + 1;
+                pending.RemoveAll(l => IsFor(l, install));
+                bool again = !databaseListMoved && tries < MaxTries;
+                if (again) pending.Add(install + "|" + tries);
+                if (pending.Count == 0) File.Delete(request);
+                else File.WriteAllLines(request, pending);
+                if (!databaseListMoved)
+                    Log.Write(again ? $"Shortcuts: Ctrl+U is still the database list; trying again when SSMS next starts (try {tries} of {MaxTries})"
+                                    : "Shortcuts: Ctrl+U is still the database list; gave up after " + MaxTries + " tries");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Shortcuts: updating the request", ex);
+            }
+            QuillHost.SetStatus(databaseListMoved
+                ? "Quill gave the editor's Ctrl keys to Vim: F5 or Alt+X executes, Alt+R results pane, Alt+D databases, Ctrl+Shift+N new query"
+                : "Quill gave the editor's Ctrl keys to Vim, except Ctrl+U (the database list): Quill tries that again when SSMS next starts");
+        }
+
+        /// <summary>A request line for <paramref name="install"/>: its folder, maybe with "|tries".</summary>
+        private static bool IsFor(string line, string install) =>
+            string.Equals(line.Split('|')[0].Trim().TrimEnd('\\'), install, StringComparison.OrdinalIgnoreCase);
+
+        private static int Tries(string line)
+        {
+            var parts = line.Split('|');
+            return parts.Length > 1 && int.TryParse(parts[1].Trim(), out int n) ? n : 0;
         }
 
         private static bool Drop(string command, string binding)
@@ -165,30 +226,92 @@ namespace Quill.Ssms.Features
             return false;
         }
 
+        /// <summary>The database list command (its bindings in <paramref name="now"/>) is still on Ctrl+U in the query editor, or not on Alt+D yet.</summary>
+        private static bool DatabaseListNeedsMove(object commands, out List<string> now)
+        {
+            now = Bindings(commands);
+            return now.Any(b => Same(b, QueryEditor + "::Ctrl+U")) || !now.Any(b => Same(b, QueryEditor + "::Alt+D"));
+        }
+
+        private static List<string> Bindings(object commands) =>
+            ((Late.Get(Late.Call(commands, "Item", DatabaseListGuid, DatabaseListId), "Bindings") as object[]) ?? new object[0]).OfType<string>().ToList();
+
+        /// <summary>Exports the current settings to a new file in %TEMP%\quill-shortcuts (SSMS may still be writing it on return).</summary>
+        private static string Export(object dte)
+        {
+            string temp = Path.Combine(Path.GetTempPath(), "quill-shortcuts");
+            Directory.CreateDirectory(temp);
+            foreach (var old in Directory.GetFiles(temp, "*.vssettings"))
+            {
+                try
+                {
+                    if (DateTime.UtcNow - File.GetLastWriteTimeUtc(old) > TimeSpan.FromHours(1)) File.Delete(old);
+                }
+                catch (Exception)
+                {
+                    // Still held: next time.
+                }
+            }
+            string export = Path.Combine(temp, "export-" + Guid.NewGuid().ToString("N") + ".vssettings");
+            Late.Call(dte, "ExecuteCommand", "Tools.ImportandExportSettings", $"/export:\"{export}\"");
+            return export;
+        }
+
+        /// <summary>
+        /// Hands <paramref name="path"/>'s text to <paramref name="then"/> once it reads as whole XML, polling without
+        /// holding up SSMS: SSMS may not have closed the export yet, and a virus scanner may be reading it. Null
+        /// when that took more than 20 seconds.
+        /// </summary>
+        private static void WhenReadable(string path, Action<string> then)
+        {
+            var watch = Stopwatch.StartNew();
+            string last = "";
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            void Try()
+            {
+                try
+                {
+                    using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var reader = new StreamReader(stream))
+                    {
+                        string text = reader.ReadToEnd();
+                        XDocument.Parse(text);
+                        timer.Stop();
+                        if (watch.ElapsedMilliseconds > 300) Log.Write($"Shortcuts: the settings export could be read after {watch.ElapsedMilliseconds} ms");
+                        then(text);
+                        return;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Xml.XmlException)
+                {
+                    last = ex.Message;
+                }
+                if (watch.Elapsed > TimeSpan.FromSeconds(20))
+                {
+                    timer.Stop();
+                    Log.Write("Shortcuts: could not read the settings export: " + last);
+                    then(null);
+                }
+            }
+            timer.Tick += (s, e) => Try();
+            timer.Start();
+        }
+
         /// <summary>
         /// Ctrl+U to Alt+D on the unnamed database list command. Setting its Bindings through DTE fails
         /// (E_FAIL), but a keyboard settings import works. An import replaces every keyboard customization,
-        /// so the current ones are exported first (after the DTE changes above), only this command is changed
-        /// in the export, and that is imported. The first export is kept in Quill's backups folder.
+        /// so it is made from <paramref name="exported"/>, the current ones (after the DTE changes above),
+        /// with only this command changed. The first export is kept in Quill's backups folder. True when
+        /// Ctrl+U is off the database list afterwards.
         /// </summary>
-        private static bool MoveDatabaseList(object dte, object commands)
+        private static bool MoveDatabaseList(object dte, object commands, string exported, string exportPath, List<string> before)
         {
-            var command = Late.Call(commands, "Item", DatabaseListGuid, DatabaseListId);
-            var now = ((Late.Get(command, "Bindings") as object[]) ?? new object[0]).OfType<string>().ToList();
-            string want = QueryEditor + "::Alt+D";
-            if (now.Any(b => Same(b, want)) && !now.Any(b => Same(b, QueryEditor + "::Ctrl+U"))) return false;
-
-            string temp = Path.Combine(Path.GetTempPath(), "quill-shortcuts");
-            Directory.CreateDirectory(temp);
-            string export = Path.Combine(temp, "export.vssettings");
-            string import = Path.Combine(temp, "keyboard.vssettings");
-            Late.Call(dte, "ExecuteCommand", "Tools.ImportandExportSettings", $"/export:\"{export}\"");
             string backups = Path.Combine(QuillHost.Store.Directory, "backups");
             Directory.CreateDirectory(backups);
             string backup = Path.Combine(backups, "ssms-settings-before-vim-keys.vssettings");
-            if (!File.Exists(backup)) File.Copy(export, backup);
+            if (!File.Exists(backup)) File.WriteAllText(backup, exported);
 
-            var doc = XDocument.Load(export);
+            var doc = XDocument.Parse(exported);
             var root = doc.Root;
             foreach (var n in root.Elements().ToList())
             {
@@ -208,20 +331,23 @@ namespace Quill.Ssms.Features
             user.Elements().Where(e => (string)e.Attribute("Command") == commandText).Remove();
             user.Add(new XElement("RemoveShortcut", new XAttribute("Command", commandText), new XAttribute("Scope", QueryEditor), "Ctrl+U"));
             user.Add(new XElement("Shortcut", new XAttribute("Command", commandText), new XAttribute("Scope", QueryEditor), "Alt+D"));
+            string import = Path.Combine(Path.GetDirectoryName(exportPath), "keyboard-" + Guid.NewGuid().ToString("N") + ".vssettings");
             doc.Save(import);
             Late.Call(dte, "ExecuteCommand", "Tools.ImportandExportSettings", $"/import:\"{import}\"");
-            try
+            foreach (var file in new[] { exportPath, import })
             {
-                File.Delete(export);
-                File.Delete(import);
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (Exception)
+                {
+                    // Temp files, cleared on a later run.
+                }
             }
-            catch (Exception)
-            {
-                // Temp files.
-            }
-            var after = ((Late.Get(Late.Call(commands, "Item", DatabaseListGuid, DatabaseListId), "Bindings") as object[]) ?? new object[0]).OfType<string>();
-            Log.Write($"Shortcuts: database list is now {string.Join("; ", after)} (was {string.Join("; ", now)})");
-            return true;
+            bool moved = !DatabaseListNeedsMove(commands, out var after);
+            Log.Write($"Shortcuts: database list is now {string.Join("; ", after)} (was {string.Join("; ", before)})");
+            return moved;
         }
 
         /// <summary>"SQL Query Editor::Ctrl+B, Ctrl+I" -> ("SQL Query Editor", "Ctrl+B, Ctrl+I").</summary>

@@ -369,7 +369,9 @@ namespace Quill.Setup
             string file = Path.Combine(Installer.SettingsFolder, "ssms-shortcuts-pending.txt");
             Directory.CreateDirectory(Installer.SettingsFolder);
             var lines = File.Exists(file) ? File.ReadAllLines(file).Where(l => l.Trim().Length > 0).ToList() : new List<string>();
-            if (!lines.Any(l => string.Equals(l.Trim().TrimEnd('\\'), t.Ide.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) lines.Add(t.Ide);
+            // Asked again: a fresh line (Quill notes failed tries as "folder|tries" and gives up after a few).
+            lines.RemoveAll(l => string.Equals(l.Split('|')[0].Trim().TrimEnd('\\'), t.Ide.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+            lines.Add(t.Ide);
             File.WriteAllLines(file, lines);
             _log($"{t.Title}: Quill sets your shortcuts the next time it starts");
         }
