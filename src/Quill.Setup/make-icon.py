@@ -1,4 +1,4 @@
-"""Draws Quill.ico and QuillLogo.png next to this script, and the SSMS menu icon (the feather alone, no tile)
+"""Draws Quill.ico and QuillLogo.png next to this script, and the SSMS menu icons (the feather alone, no tile; My Servers)
 into ../Quill.Ssms/Resources. Needs Pillow: pip install pillow."""
 import math
 from PIL import Image, ImageDraw
@@ -85,6 +85,16 @@ def menu_feather(size):
     img = img.crop((int(cx - side / 2), int(cy - side / 2), int(cx + side / 2), int(cy + side / 2)))
     return img.resize((size, size), Image.LANCZOS)
 
+def menu_server(size):
+    """Two stacked server units with a light each, in the feather's blue: for My Servers."""
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    for top in (150, 560):
+        d.rounded_rectangle((110, top, 914, top + 330), radius=70, fill=FEATHER + (255,))
+        d.ellipse((690, top + 115, 790, top + 215), fill=(0, 0, 0, 0))
+        d.rounded_rectangle((220, top + 140, 560, top + 190), radius=25, fill=(0, 0, 0, 0))
+    return img.resize((size, size), Image.LANCZOS)
+
 if __name__ == "__main__":
     import os
     here = os.path.dirname(os.path.abspath(__file__))
@@ -94,4 +104,8 @@ if __name__ == "__main__":
     feather(128).save(os.path.join(here, "QuillLogo.png"))
     menu = os.path.join(here, "..", "Quill.Ssms", "Resources")
     os.makedirs(menu, exist_ok=True)
-    menu_feather(16).save(os.path.join(menu, "QuillMenu.png"))
+    # A strip of 16 px images, in the order of usedList in Quill.vsct: the feather, then My Servers.
+    strip = Image.new("RGBA", (32, 16), (0, 0, 0, 0))
+    strip.paste(menu_feather(16), (0, 0))
+    strip.paste(menu_server(16), (16, 0))
+    strip.save(os.path.join(menu, "QuillMenu.png"))

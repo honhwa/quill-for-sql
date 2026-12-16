@@ -36,8 +36,8 @@
       </Menu>
       <Menu guid="guidQuillCmdSet" id="menuMyServers" priority="0x0100" type="Menu">
         <Parent guid="guidQuillCmdSet" id="grpStandardToolbarQuill" />
-        <Icon guid="ImageCatalogGuid" id="ServerDatabase" />
-        <CommandFlag>IconIsMoniker</CommandFlag>
+        <!-- A bitmap, like the feather: SSMS draws no image-catalog icon on a submenu. -->
+        <Icon guid="guidQuillImages" id="bmpServers" />
         <CommandFlag>IconAndText</CommandFlag>
         <Strings>
           <ButtonText>My Servers</ButtonText>
@@ -322,9 +322,9 @@
       </Button>
     </Buttons>
 
-    <!-- The feather beside Tools > Quill (src/Quill.Setup/make-icon.py draws it). -->
+    <!-- The feather beside Tools > Quill and the servers beside My Servers (src/Quill.Setup/make-icon.py draws them). -->
     <Bitmaps>
-      <Bitmap guid="guidQuillImages" href="Resources\QuillMenu.png" usedList="bmpQuill" />
+      <Bitmap guid="guidQuillImages" href="Resources\QuillMenu.png" usedList="bmpQuill, bmpServers" />
     </Bitmaps>
   </Commands>
 
@@ -333,8 +333,8 @@
     <CommandPlacement guid="guidQuillCmdSet" id="menuQuill" priority="0x0100">
       <Parent guid="guidQuillCmdSet" id="grpSqlEditorContextQuill" />
     </CommandPlacement>
-    <!-- My Servers also appears in the Quill menu, with the other tools. -->
-    <CommandPlacement guid="guidQuillCmdSet" id="menuMyServers" priority="0x0050">
+    <!-- My Servers also appears in the Quill menu, first of the tools. -->
+    <CommandPlacement guid="guidQuillCmdSet" id="menuMyServers" priority="0x0040">
       <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
     </CommandPlacement>
     <!-- Copy Results as CSV also appears in the results grid context menu. -->
@@ -408,6 +408,7 @@
     <GuidSymbol name="guidTextEditorScope" value="{8B382828-6202-11D1-8870-0000F87579D2}" />
     <GuidSymbol name="guidQuillImages" value="{beac3450-1f9d-490b-8008-2dd9e8dc95eb}">
       <IDSymbol name="bmpQuill" value="1" />
+      <IDSymbol name="bmpServers" value="2" />
     </GuidSymbol>
   </Symbols>
 </CommandTable>
