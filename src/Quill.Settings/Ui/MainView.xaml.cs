@@ -1513,6 +1513,7 @@ namespace Quill.Settings.Ui
             {
                 switch (column.Property.Name)
                 {
+                    case nameof(ServerEntry.Name): return "optional";
                     case nameof(ServerEntry.Server): return "registered name or server";
                     case nameof(ServerEntry.Database): return "default database";
                     case nameof(ServerEntry.Environment): return "None";

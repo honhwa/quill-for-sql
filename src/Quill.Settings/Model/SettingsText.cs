@@ -242,6 +242,7 @@ namespace Quill.Settings.Model
 
             // Servers
             ["QuillSettings.Servers"] = "Servers",
+            ["ServerEntry.Name"] = "Name",
             ["ServerEntry.Server"] = "Server",
             ["ServerEntry.Database"] = "Database",
             ["ServerEntry.Environment"] = "Environment",

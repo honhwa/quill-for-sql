@@ -107,11 +107,14 @@ namespace Quill.Ssms.Features.ObjectExplorer
             Pick(rows[index]);
         }
 
-        /// <summary>"server" or "server (database)", with &amp; doubled so it is not read as an access key.</summary>
+        /// <summary>
+        /// The row's name (Cloud Prod), else "server" or "server (database)"; &amp; doubled so it is not read as an
+        /// access key.
+        /// </summary>
         private static string Label(ServerEntry row)
         {
-            string server = row.Server.Trim(), database = (row.Database ?? "").Trim();
-            string label = database.Length > 0 ? server + " (" + database + ")" : server;
+            string server = row.Server.Trim(), database = (row.Database ?? "").Trim(), name = (row.Name ?? "").Trim();
+            string label = name.Length > 0 ? name : database.Length > 0 ? server + " (" + database + ")" : server;
             return label.Replace("&", "&&");
         }
 

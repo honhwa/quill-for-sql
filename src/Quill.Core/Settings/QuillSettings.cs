@@ -48,6 +48,8 @@ namespace Quill.Core.Settings
     /// <summary>A row of <see cref="QuillSettings.Servers"/>.</summary>
     public sealed class ServerEntry
     {
+        /// <summary>What the My Servers menu calls it, such as Cloud Prod; blank: the server and database.</summary>
+        public string Name { get; set; } = "";
         /// <summary>
         /// A server registered in SSMS (its name in View > Registered Servers), which connects with the sign-in
         /// saved there; or a server name as Object Explorer shows it, which connects with Windows sign-in. * and ?
