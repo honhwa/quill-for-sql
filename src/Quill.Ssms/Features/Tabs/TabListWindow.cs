@@ -295,6 +295,33 @@ namespace Quill.Ssms.Features.Tabs
             var footerBorder = new Border { Child = footer, Background = _t.Header, BorderBrush = _t.Border, BorderThickness = new Thickness(0, 1, 0, 0) };
 
             var root = new DockPanel();
+            // No title bar: a grip along the top (and the top row's empty space) moves the list.
+            var grip = new Border
+            {
+                Height = 12,
+                Background = Brushes.Transparent,
+                Cursor = Cursors.SizeAll,
+                ToolTip = "Drag to move",
+                Child = new TextBlock
+                {
+                    Text = "\uE76F",
+                    FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                    FontSize = 12,
+                    Foreground = _t.Faint,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+            grip.MouseLeftButtonDown += (s, e) => Drag(e);
+            top.Background = Brushes.Transparent;
+            top.MouseLeftButtonDown += (s, e) =>
+            {
+                if (ReferenceEquals(e.OriginalSource, top) || ReferenceEquals(e.OriginalSource, _counts)) Drag(e);
+            };
+            top.Margin = new Thickness(12, 0, 8, 8);
+            if (_switcher) grip.Visibility = Visibility.Collapsed;
+            DockPanel.SetDock(grip, Dock.Top);
+            root.Children.Add(grip);
             DockPanel.SetDock(top, Dock.Top);
             DockPanel.SetDock(_banner, Dock.Top);
             DockPanel.SetDock(footerBorder, Dock.Bottom);
@@ -477,6 +504,20 @@ namespace Quill.Ssms.Features.Tabs
                 default: return;
             }
             e.Handled = true;
+        }
+
+        private void Drag(MouseButtonEventArgs e)
+        {
+            if (e.ButtonState != MouseButtonState.Pressed) return;
+            e.Handled = true;
+            try
+            {
+                DragMove();
+            }
+            catch (InvalidOperationException)
+            {
+                // the button went up before the move started
+            }
         }
 
         /// <summary>Esc: closes a row's menu if one is open, else the list.</summary>
