@@ -264,6 +264,29 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
+        public void AfterJoinedTable_SuggestsOnConditionAndNoSecondAs()
+        {
+            var list = At("select * from Sales.SalesOrderHeader as soh join Sales.Customer as c |");
+            Assert.Equal("on c.CustomerID = soh.CustomerID", list.Items[0].InsertText);
+            Assert.DoesNotContain("as", Inserts(list));
+            Assert.Contains("where", Inserts(list));
+        }
+
+        [Fact]
+        public void AfterJoinedTable_TypingOnKeepsTheCondition()
+        {
+            var list = At("select * from Sales.SalesOrderHeader as soh left join Sales.Customer as c o|");
+            Assert.Equal("on c.CustomerID = soh.CustomerID", list.Items[0].InsertText);
+        }
+
+        [Fact]
+        public void AfterFromOrCrossJoin_NoOnCondition()
+        {
+            Assert.DoesNotContain(At("select * from Sales.SalesOrderHeader as soh |").Items, i => i.Kind == CompletionKind.Join);
+            Assert.DoesNotContain(At("select * from Sales.SalesOrderHeader as soh cross join Sales.Customer as c |").Items, i => i.Kind == CompletionKind.Join);
+        }
+
+        [Fact]
         public void On_ReverseOffPutsEarlierTableFirst()
         {
             var engine = new CompletionEngine(new CompletionSettings { ReverseJoinCondition = false }, TestProfiles.LowerCaseLeadingCommas(), 170);

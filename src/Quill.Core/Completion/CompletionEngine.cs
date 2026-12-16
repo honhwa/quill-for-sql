@@ -287,9 +287,16 @@ namespace Quill.Core.Completion
                         AddTableNames();
                         return;
                     case Clause.AfterSource:
+                    {
                         if (_c.HasQualifier) return;
-                        AddKeywords(AfterSourceKeywords, 0);
+                        // After a joined table: its ON conditions first ("on c.CustomerID = soh.CustomerID"). AS
+                        // only while it has no alias yet.
+                        var after = _c.AfterSourceOf;
+                        bool on = _c.WantsOn(after);
+                        if (on) AddOnConditions(after, 0, _e.Kw("on") + " ");
+                        AddKeywords(after?.Alias != null ? AfterSourceKeywords.Where(k => k != "as") : AfterSourceKeywords, on ? 1 : 0);
                         return;
+                    }
                     case Clause.JoinCondition:
                         AddJoinCondition();
                         return;
@@ -732,7 +739,7 @@ namespace Quill.Core.Completion
             /// named after the other table plus Id against that table's key, <see cref="JoinNaming"/>), then same-named
             /// key columns. All above the column list.
             /// </summary>
-            private void AddOnConditions(Source joined, int group)
+            private void AddOnConditions(Source joined, int group, string lead = "")
             {
                 var db = Db;
                 string jRef = _e.Id(joined.RefName);
@@ -747,8 +754,8 @@ namespace Quill.Core.Completion
                         {
                             bool jParent = Same(fk.ParentSchema, fk.ParentTable, joined.Object) && Same(fk.ReferencedSchema, fk.ReferencedTable, other.Object);
                             bool jRefd = Same(fk.ReferencedSchema, fk.ReferencedTable, joined.Object) && Same(fk.ParentSchema, fk.ParentTable, other.Object);
-                            if (jParent) any |= AddCondition(fk.Columns.Select(p => (p.Key, p.Value)), jRef, oRef, group, "foreign key " + fk.Name, 0, added);
-                            if (jRefd) any |= AddCondition(fk.Columns.Select(p => (p.Value, p.Key)), jRef, oRef, group, "foreign key " + fk.Name, 0, added);
+                            if (jParent) any |= AddCondition(fk.Columns.Select(p => (p.Key, p.Value)), jRef, oRef, group, "foreign key " + fk.Name, 0, added, lead);
+                            if (jRefd) any |= AddCondition(fk.Columns.Select(p => (p.Value, p.Key)), jRef, oRef, group, "foreign key " + fk.Name, 0, added, lead);
                         }
                     }
                     if (any) continue;
@@ -765,7 +772,7 @@ namespace Quill.Core.Completion
                         if (!m.Found) continue;
                         foreach (var t in JoinNaming.Targets(oName, oShape, jc.Name, jc.DataType, m.Ending))
                             if (!(self && string.Equals(t.Column, jc.Name, StringComparison.OrdinalIgnoreCase)))
-                                AddCondition(new[] { (jc.Name, t.Column) }, jRef, oRef, group, Named(jc.Name, oName, t.Column), 1 + t.Rank + (m.Prefixed ? 8 : 0), added);
+                                AddCondition(new[] { (jc.Name, t.Column) }, jRef, oRef, group, Named(jc.Name, oName, t.Column), 1 + t.Rank + (m.Prefixed ? 8 : 0), added, lead);
                     }
                     foreach (var oc in other.Columns)
                     {
@@ -773,7 +780,7 @@ namespace Quill.Core.Completion
                         if (!m.Found) continue;
                         foreach (var t in JoinNaming.Targets(jName, jShape, oc.Name, oc.DataType, m.Ending))
                             if (!(self && string.Equals(t.Column, oc.Name, StringComparison.OrdinalIgnoreCase)))
-                                AddCondition(new[] { (t.Column, oc.Name) }, jRef, oRef, group, Named(oc.Name, jName, t.Column), 1 + t.Rank + (m.Prefixed ? 8 : 0), added);
+                                AddCondition(new[] { (t.Column, oc.Name) }, jRef, oRef, group, Named(oc.Name, jName, t.Column), 1 + t.Rank + (m.Prefixed ? 8 : 0), added, lead);
                     }
 
                     // Then same-named columns where one side is a key, or named like an id (not two surrogate keys both called Id).
@@ -782,12 +789,12 @@ namespace Quill.Core.Completion
                         var oc = other.Columns.FirstOrDefault(x => string.Equals(x.Name, jc.Name, StringComparison.OrdinalIgnoreCase));
                         if (oc == null || JoinNaming.IsGeneric(jc.Name) || !JoinNaming.Compatible(jc.DataType, oc.DataType)) continue;
                         bool keyish = jc.IsPrimaryKey || oc.IsPrimaryKey || jc.Name.EndsWith("id", StringComparison.OrdinalIgnoreCase) || jc.Name.EndsWith("key", StringComparison.OrdinalIgnoreCase) || jc.Name.EndsWith("code", StringComparison.OrdinalIgnoreCase);
-                        if (keyish) AddCondition(new[] { (jc.Name, oc.Name) }, jRef, oRef, group, "matching column names", 30, added);
+                        if (keyish) AddCondition(new[] { (jc.Name, oc.Name) }, jRef, oRef, group, "matching column names", 30, added, lead);
                     }
                 }
             }
 
-            private bool AddCondition(IEnumerable<(string joinedCol, string otherCol)> pairs, string jRef, string oRef, int group, string why, int order, HashSet<string> added)
+            private bool AddCondition(IEnumerable<(string joinedCol, string otherCol)> pairs, string jRef, string oRef, int group, string why, int order, HashSet<string> added, string lead = "")
             {
                 var parts = pairs.Select(p =>
                 {
@@ -796,7 +803,7 @@ namespace Quill.Core.Completion
                     return S.ReverseJoinCondition ? left + " = " + right : right + " = " + left;
                 }).ToList();
                 if (parts.Count == 0) return false;
-                string text = string.Join(" " + _e.Kw("and") + " ", parts);
+                string text = lead + string.Join(" " + _e.Kw("and") + " ", parts);
                 if (!added.Add(text)) return true;
                 _items.Add(new CompletionItem { Label = text, InsertText = text, FilterText = text, Kind = CompletionKind.Join, Group = group, Order = order, Description = why });
                 return true;

@@ -225,6 +225,8 @@ namespace Quill.Core.Completion
         public Source JoinTarget;
         /// <summary>JoinCondition with nothing typed after ON yet.</summary>
         public bool RightAfterOn;
+        /// <summary>AfterSource: the source the caret follows (its alias, whether a JOIN still wants its ON).</summary>
+        public Source AfterSourceOf;
         /// <summary>UPDATE / INSERT / MERGE target (SET and INSERT column lists).</summary>
         public Source Target;
         /// <summary>The procedure named after EXEC (for its parameters).</summary>
@@ -496,6 +498,17 @@ namespace Quill.Core.Completion
         }
 
         private Tok At(int i) => i >= 0 && i < T.Count ? T[i] : null;
+
+        /// <summary>
+        /// The source came in with JOIN (INNER, LEFT ...), not CROSS JOIN or APPLY, so it takes an ON: true while
+        /// the caret is right after it.
+        /// </summary>
+        public bool WantsOn(Source s)
+        {
+            if (s == null || !s.Joined) return false;
+            var join = At(s.StartTok - 1);
+            return join != null && join.Is("JOIN") && !(At(s.StartTok - 2)?.Is("CROSS") ?? false);
+        }
 
         // ---------------------------------------------------------------- caret word and qualifier
 
@@ -1743,8 +1756,9 @@ namespace Quill.Core.Completion
                             clause = Clause.AfterSource;
                             if (next > i + 1) i = next - 1;
                         }
-                        else if (WordIndex >= 0 && parsed != null && parsed.Alias != null && T[WordIndex].Name == parsed.Alias)
+                        else if (WordIndex >= 0 && parsed != null && parsed.Alias != null && (T[WordIndex].Name == parsed.Alias || next == WordIndex))
                         {
+                            // The alias being typed, or a word after it (o for ON, w for WHERE): the source is done.
                             sourceDone = true;
                             clause = Clause.AfterSource;
                         }
@@ -1761,6 +1775,8 @@ namespace Quill.Core.Completion
             if (clause == Clause.SelectList) clause = Clause.Expression;
             if (clause == Clause.TableName && HasQualifier && WordIndex < 0 && !expectSource && !sourceDone) { }
             Clause = clause;
+            if (Clause == Clause.AfterSource)
+                AfterSourceOf = Sources.LastOrDefault(s => s.StartTok < (WordIndex >= 0 ? WordIndex : Pos));
             if (Clause == Clause.JoinCondition)
             {
                 RightAfterOn = afterOn && !HasQualifier;
