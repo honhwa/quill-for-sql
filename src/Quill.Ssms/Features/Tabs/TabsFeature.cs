@@ -49,6 +49,8 @@ namespace Quill.Ssms.Features.Tabs
         public int SavedVersion { get; set; } = -1;
         /// <summary>Compared with the windows of an SSMS that ended (<see cref="TabsFeature.TakeBack"/>), once it had text.</summary>
         public bool TakeBackChecked { get; set; }
+        /// <summary>The window had its text when Quill first saw it (SSMS recovered or opened it), rather than starting empty.</summary>
+        public bool OpenedWithText { get; set; }
 
         /// <summary>The window's text now (UI thread).</summary>
         public string Text()
@@ -187,16 +189,28 @@ namespace Quill.Ssms.Features.Tabs
         /// A window open now with exactly the SQL of a window of an SSMS that ended (SSMS's own recovery opened it
         /// again): it takes that window's record back (name, times), so the tab list has it once. When SSMS's backup
         /// was older than Quill's copy the texts differ, and Quill's copy stays a closed window of its own.
+        /// Only a window that opened with its text (a new window starts empty: typing the same SQL into it, even on
+        /// another server, must not take over the ended window's record) and, when it is connected, to the server
+        /// the record was on.
         /// </summary>
         internal static void TakeBack(TabState state, string text)
         {
             if (state.TakeBackChecked || _endedTexts.Count == 0 || state.Closed) return;
+            if (!state.OpenedWithText)
+            {
+                state.TakeBackChecked = true;
+                return;
+            }
             var same = Same(text);
             if (string.IsNullOrEmpty(same)) return;
             state.TakeBackChecked = true;
             var id = _endedTexts.FirstOrDefault(p => p.Value == same).Key;
             var record = id == null ? null : Recovered.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
             if (record == null) return;
+            var c = state.Window.Connection;
+            if (c != null && c.Connected && !string.IsNullOrEmpty(c.Server) && !string.IsNullOrEmpty(record.Server) &&
+                !string.Equals(c.Server, record.Server, StringComparison.OrdinalIgnoreCase))
+                return;
             _endedTexts.Remove(id);
             Recovered.Remove(record);
             var own = state.Record;
@@ -264,6 +278,14 @@ namespace Quill.Ssms.Features.Tabs
             ChromeGuard.Run("close without asking to save", ExitWithoutSaving.Install);
             var state = new TabState(window);
             state.Record.Session = SessionId;
+            try
+            {
+                state.OpenedWithText = window.View.TextBuffer.CurrentSnapshot.Length > 0;
+            }
+            catch (Exception)
+            {
+                // Unknown: never takes back a record.
+            }
             lock (Gate)
             {
                 if (_adopt != null && DateTime.UtcNow < _adoptUntil)
