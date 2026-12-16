@@ -55,6 +55,8 @@
     <PackageReference Include="Microsoft.VisualStudio.Language.Intellisense" Version="14.3.25407" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VisualStudio.OLE.Interop" Version="7.10.6070" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VisualStudio.Shell.Interop" Version="7.10.6071" ExcludeAssets="runtime" PrivateAssets="all" />
+    <!-- IVsFontAndColorStorage: the editor's colors for SQL previews. -->
+    <PackageReference Include="Microsoft.VisualStudio.Shell.Interop.8.0" Version="8.0.50727" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VisualStudio.TextManager.Interop" Version="7.10.6070" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.14.2142" PrivateAssets="all" />
     <!-- Execution History > Import from SQL Complete: its history is a LiteDB 5 file (pure managed; SQL Complete

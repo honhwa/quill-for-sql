@@ -35,6 +35,7 @@ namespace Quill.Ssms.Features.Tabs
         public static TabTheme Current()
         {
             bool dark = true;
+            Color? editor = null;
             var t = new TabTheme();
             try
             {
@@ -43,6 +44,7 @@ namespace Quill.Ssms.Features.Tabs
                 {
                     var c = background.Color;
                     dark = (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255 < 0.5;
+                    if (c.A == 255) editor = c;
                 }
                 var text = view?.FormattedLineSource?.DefaultTextProperties;
                 if (text != null)
@@ -70,8 +72,14 @@ namespace Quill.Ssms.Features.Tabs
             t.Input = B(dark ? "#1E1E1E" : "#FFFFFF");
             t.Match = B(dark ? "#613214" : "#FFE28A");
             t.Warning = B(dark ? "#E2B93B" : "#9A6A00");
-            t.Editor = B(dark ? "#1E1E1E" : "#FFFFFF");
+            t.Editor = editor.HasValue ? Frozen(new SolidColorBrush(editor.Value)) : B(dark ? "#1E1E1E" : "#FFFFFF");
             return t;
+        }
+
+        private static SolidColorBrush Frozen(SolidColorBrush b)
+        {
+            b.Freeze();
+            return b;
         }
 
         private static SolidColorBrush B(string hex)

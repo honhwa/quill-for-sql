@@ -14,6 +14,7 @@ using System.Windows.Threading;
 using Quill.Core.Settings;
 using Quill.Core.Tabs;
 using Quill.Ssms.Features.Chrome;
+using Quill.Ssms.Features.Highlight;
 
 namespace Quill.Ssms.Features.Tabs
 {
@@ -39,6 +40,7 @@ namespace Quill.Ssms.Features.Tabs
         private readonly TextBlock _previewTitle;
         private readonly TextBlock _previewInfo;
         private readonly TextBlock _preview;
+        private readonly SqlColors _sql;
         private readonly ScrollViewer _previewScroll;
         private readonly Border _previewHead;
         private readonly Border _banner;
@@ -54,7 +56,8 @@ namespace Quill.Ssms.Features.Tabs
         private Dictionary<string, string> _closedTexts = new Dictionary<string, string>();
         private bool _textsLoaded;
         private int _selected = -1;
-        private Row _hover;
+        /// <summary>Where the pointer last was, in screen pixels; null until it first moves over the list.</summary>
+        private Point? _pointer;
         private Row _shown;
         private bool _closing;
 
@@ -170,12 +173,6 @@ namespace Quill.Ssms.Features.Tabs
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 Focusable = false,
             };
-            _rowsPanel.MouseLeave += (s, e) =>
-            {
-                _hover = null;
-                Paint();
-                ShowPreview();
-            };
 
             // Preview
             _previewTitle = new TextBlock { FontWeight = FontWeights.SemiBold, Foreground = _t.Strong, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -183,7 +180,8 @@ namespace Quill.Ssms.Features.Tabs
             var previewHead = new StackPanel { Margin = new Thickness(14, 10, 14, 8) };
             previewHead.Children.Add(_previewTitle);
             previewHead.Children.Add(_previewInfo);
-            _preview = new TextBlock { FontFamily = _t.Mono, FontSize = _t.MonoSize, Foreground = _t.Text, Margin = new Thickness(14, 8, 14, 14) };
+            _sql = SqlColors.For((_t.Editor as SolidColorBrush)?.Color ?? Colors.Black);
+            _preview = new TextBlock { FontFamily = _t.Mono, FontSize = _t.MonoSize, Foreground = _sql.Text ?? _t.Text, Margin = new Thickness(14, 8, 14, 14) };
             _previewScroll = new ScrollViewer
             {
                 Content = _preview,
@@ -589,7 +587,6 @@ namespace Quill.Ssms.Features.Tabs
             var active = TabsFeature.ActiveState();
             _rows.Clear();
             _rowsPanel.Children.Clear();
-            _hover = null;
             if (_switcher)
             {
                 var activeKey = TabSwitcher.Key(TabSwitcher.ActiveFrame());
@@ -720,9 +717,12 @@ namespace Quill.Ssms.Features.Tabs
             grid.Children.Add(when);
 
             var border = new Border { Child = grid, Background = Brushes.Transparent, Cursor = Cursors.Hand };
-            border.MouseEnter += (s, e) =>
+            // Pointing at a row picks it, so its SQL stays in the preview when the mouse moves over there to scroll.
+            // Only a real move counts: the window opening under the pointer, or rows scrolling under it, does not.
+            border.MouseMove += (s, e) =>
             {
-                _hover = row;
+                if (!PointerMoved(e) || _selected == index) return;
+                _selected = index;
                 Paint();
                 ShowPreview();
             };
@@ -763,12 +763,22 @@ namespace Quill.Ssms.Features.Tabs
             return string.Join("\n", parts);
         }
 
+        /// <summary>True when the pointer is somewhere new on the screen (WPF also raises moves when layout changes under it).</summary>
+        private bool PointerMoved(MouseEventArgs e)
+        {
+            var at = PointToScreen(e.GetPosition(this));
+            bool first = _pointer == null;
+            if (!first && Math.Abs(at.X - _pointer.Value.X) < 1 && Math.Abs(at.Y - _pointer.Value.Y) < 1) return false;
+            _pointer = at;
+            return !first;
+        }
+
         private void Paint()
         {
             for (int i = 0; i < _rows.Count; i++)
             {
                 var row = _rows[i];
-                row.Element.Background = i == _selected ? _t.Selected : ReferenceEquals(row, _hover) ? _t.Hover : Brushes.Transparent;
+                row.Element.Background = i == _selected ? _t.Selected : Brushes.Transparent;
             }
         }
 
@@ -783,7 +793,7 @@ namespace Quill.Ssms.Features.Tabs
 
         private void ShowPreview()
         {
-            var row = _hover ?? (_selected >= 0 && _selected < _rows.Count ? _rows[_selected] : null);
+            var row = _selected >= 0 && _selected < _rows.Count ? _rows[_selected] : null;
             if (row != null && ReferenceEquals(row, _shown) && row.Text != null) return;
             _shown = row;
             _preview.Inlines.Clear();
@@ -819,8 +829,9 @@ namespace Quill.Ssms.Features.Tabs
             if (text.Length > MaxPreviewChars) text = text.Substring(0, MaxPreviewChars) + "\n...";
             var terms = TabSearch.Terms(_filter.Text);
             int first = TabSearch.FirstMatch(text, terms);
+            var marks = new List<KeyValuePair<int, int>>();
             int at = 0;
-            while (at < text.Length)
+            while (at < text.Length && terms.Length > 0)
             {
                 int next = -1, length = 0;
                 foreach (var term in terms)
@@ -832,15 +843,11 @@ namespace Quill.Ssms.Features.Tabs
                         length = term.Length;
                     }
                 }
-                if (next < 0)
-                {
-                    _preview.Inlines.Add(new Run(text.Substring(at)));
-                    break;
-                }
-                if (next > at) _preview.Inlines.Add(new Run(text.Substring(at, next - at)));
-                _preview.Inlines.Add(new Run(text.Substring(next, length)) { Background = _t.Match, Foreground = _t.Strong });
+                if (next < 0) break;
+                marks.Add(new KeyValuePair<int, int>(next, length));
                 at = next + length;
             }
+            _sql.AddRuns(_preview.Inlines, text, marks, _t.Match, _t.Strong);
             // Scroll so the first match shows, a few lines down.
             int line = first < 0 ? 0 : text.Take(first).Count(c => c == '\n');
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, (Action)(() =>
@@ -878,7 +885,6 @@ namespace Quill.Ssms.Features.Tabs
             if (_rows.Count == 0) return;
             int from = _selected < 0 ? 0 : _selected;
             _selected = wrap ? ((from + by) % _rows.Count + _rows.Count) % _rows.Count : Math.Max(0, Math.Min(_rows.Count - 1, from + by));
-            _hover = null;
             Paint();
             ShowPreview();
             Reveal(_selected);

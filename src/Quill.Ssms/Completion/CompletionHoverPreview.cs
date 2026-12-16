@@ -11,6 +11,7 @@ using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using Microsoft.VisualStudio.Language.Intellisense;
 using Microsoft.VisualStudio.Text.Editor;
+using Quill.Ssms.Features.Highlight;
 
 namespace Quill.Ssms.CodeCompletion
 {
@@ -239,7 +240,10 @@ namespace Quill.Ssms.CodeCompletion
             int split = text.IndexOf("\n\n", StringComparison.Ordinal);
             var panel = new StackPanel();
             if (split > 0) panel.Children.Add(new TextBlock { Text = text.Substring(0, split), TextWrapping = TextWrapping.Wrap, MaxWidth = 520, Margin = new Thickness(0, 0, 0, 4) });
-            panel.Children.Add(new TextBlock { Text = split > 0 ? text.Substring(split + 2) : text, FontFamily = EditorFont() });
+            var body = new TextBlock { FontFamily = EditorFont() };
+            var background = dark ? Color.FromRgb(0x42, 0x42, 0x45) : Color.FromRgb(0xF6, 0xF6, 0xF6);
+            SqlColors.For(background).AddRuns(body.Inlines, split > 0 ? text.Substring(split + 2) : text);
+            panel.Children.Add(body);
             return panel;
         }
 

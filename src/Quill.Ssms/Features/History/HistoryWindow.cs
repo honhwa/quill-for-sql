@@ -8,12 +8,14 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.VisualStudio.Shell.Interop;
 using Quill.Core.History;
+using Quill.Ssms.Features.Highlight;
 
 namespace Quill.Ssms.Features.History
 {
@@ -28,6 +30,7 @@ namespace Quill.Ssms.Features.History
         private const int MaxRows = 2000;
         private const string AllServers = "(all servers)";
         private const string AllDatabases = "(all databases)";
+        private const int MaxColoredPreview = 60000;
 
         private static HistoryWindow _instance;
 
@@ -40,7 +43,10 @@ namespace Quill.Ssms.Features.History
         private readonly ListView _list = new ListView();
         private readonly TextBox _empty = new TextBox();
         private readonly TextBlock _details = new TextBlock { Margin = new Thickness(0, 6, 0, 4), TextTrimming = TextTrimming.CharacterEllipsis };
-        private readonly TextBox _preview = new TextBox();
+        /// <summary>The SQL, colored. Entries past <see cref="MaxColoredPreview"/> characters show in <see cref="_plainPreview"/> instead, which stays fast.</summary>
+        private readonly RichTextBox _preview = new RichTextBox();
+        private readonly TextBox _plainPreview = new TextBox();
+        private SqlColors _sql;
         private readonly TextBlock _status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly Button _copy = MakeButton("_Copy");
         private readonly Button _open = MakeButton("_Open in New Query");
@@ -230,12 +236,25 @@ namespace Quill.Ssms.Features.History
             _preview.IsReadOnlyCaretVisible = true;
             _preview.AcceptsReturn = true;
             _preview.AcceptsTab = true;
-            _preview.TextWrapping = TextWrapping.NoWrap;
             _preview.FontFamily = new FontFamily("Consolas, Courier New");
             _preview.FontSize = 13;
             _preview.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
             _preview.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            previewArea.Children.Add(_preview);
+            _preview.Document = new FlowDocument { PagePadding = new Thickness(2) };
+            _plainPreview.IsReadOnly = true;
+            _plainPreview.IsReadOnlyCaretVisible = true;
+            _plainPreview.AcceptsReturn = true;
+            _plainPreview.AcceptsTab = true;
+            _plainPreview.TextWrapping = TextWrapping.NoWrap;
+            _plainPreview.FontFamily = _preview.FontFamily;
+            _plainPreview.FontSize = _preview.FontSize;
+            _plainPreview.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
+            _plainPreview.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            _plainPreview.Visibility = Visibility.Collapsed;
+            var previewBox = new Grid();
+            previewBox.Children.Add(_preview);
+            previewBox.Children.Add(_plainPreview);
+            previewArea.Children.Add(previewBox);
             Grid.SetRow(previewArea, 3);
             root.Children.Add(previewArea);
 
@@ -474,7 +493,7 @@ namespace Quill.Ssms.Features.History
             {
                 _previewId = null;
                 _previewText = null;
-                _preview.Text = "";
+                ShowText(null, "");
                 _details.Text = "";
                 return;
             }
@@ -502,8 +521,56 @@ namespace Quill.Ssms.Features.History
                 Log.Error("History: loading the SQL", ex);
             }
             _previewText = text;
-            _preview.Text = text ?? "(This entry was deleted.)";
+            ShowText(text, "(This entry was deleted.)");
+        }
+
+        /// <summary>Shows the SQL in the preview, colored unless it is very long; <paramref name="missing"/> when there is none.</summary>
+        private void ShowText(string text, string missing)
+        {
+            bool plain = text != null && text.Length > MaxColoredPreview;
+            _plainPreview.Visibility = plain ? Visibility.Visible : Visibility.Collapsed;
+            _preview.Visibility = plain ? Visibility.Collapsed : Visibility.Visible;
+            if (plain)
+            {
+                _plainPreview.Text = text;
+                _plainPreview.ScrollToHome();
+                _preview.Document = new FlowDocument { PagePadding = new Thickness(2) };
+                return;
+            }
+            _plainPreview.Text = "";
+            var paragraph = new Paragraph { Margin = new Thickness(0) };
+            if (string.IsNullOrEmpty(text))
+            {
+                paragraph.Inlines.Add(new Run(missing) { Foreground = SystemColors.GrayTextBrush });
+            }
+            else
+            {
+                if (_sql == null) _sql = SqlColors.For(SystemColors.WindowColor);
+                _sql.AddRuns(paragraph.Inlines, text.Replace("\r\n", "\n"), lineBreaks: true);
+            }
+            // No wrapping: the page is as wide as the longest line.
+            var document = new FlowDocument(paragraph) { PagePadding = new Thickness(2), PageWidth = PageWidthFor(text) };
+            _preview.Document = document;
             _preview.ScrollToHome();
+        }
+
+        private double PageWidthFor(string text)
+        {
+            int columns = 0;
+            if (text != null)
+            {
+                int column = 0;
+                foreach (char c in text)
+                {
+                    if (c == '\n') column = 0;
+                    else if (c == '\t') column += 4 - column % 4;
+                    else if (c != '\r') column++;
+                    if (column > columns) columns = column;
+                }
+            }
+            var typeface = new Typeface(_preview.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+            var sample = new FormattedText("MMMMMMMMMM", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, _preview.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            return Math.Max(200, columns * sample.WidthIncludingTrailingWhitespace / 10 + 40);
         }
 
         private void UpdateButtons()

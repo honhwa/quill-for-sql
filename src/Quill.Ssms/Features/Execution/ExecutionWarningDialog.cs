@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using Quill.Ssms.Features.Highlight;
 using Microsoft.VisualStudio.Shell.Interop;
 
 namespace Quill.Ssms.Features.Execution
@@ -168,13 +169,19 @@ namespace Quill.Ssms.Features.Execution
 
             var kind = new TextBlock { Text = item.Kind, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromRgb(0xB7, 0x1C, 0x1C)) };
             var line = new TextBlock { Text = "line " + item.Line, Foreground = new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x70)) };
+            var colors = SqlColors.For(Colors.White);
             var text = new TextBlock
             {
-                Text = item.Statement,
                 FontFamily = new FontFamily("Consolas"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                ToolTip = string.IsNullOrEmpty(item.FullStatement) ? null : new ToolTip { Content = new TextBlock { Text = item.FullStatement, FontFamily = new FontFamily("Consolas"), MaxWidth = 900, TextWrapping = TextWrapping.Wrap } },
             };
+            colors.AddRuns(text.Inlines, item.Statement);
+            if (!string.IsNullOrEmpty(item.FullStatement))
+            {
+                var full = new TextBlock { FontFamily = new FontFamily("Consolas"), MaxWidth = 900, TextWrapping = TextWrapping.Wrap };
+                SqlColors.For(SystemColors.InfoColor).AddRuns(full.Inlines, item.FullStatement);
+                text.ToolTip = new ToolTip { Content = full };
+            }
             Grid.SetColumn(line, 1);
             Grid.SetColumn(text, 2);
             grid.Children.Add(kind);

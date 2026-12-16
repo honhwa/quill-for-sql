@@ -1,12 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using ICSharpCode.AvalonEdit;
 using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Rendering;
-using Microsoft.SqlServer.TransactSql.ScriptDom;
+using Quill.Core.Analysis;
 
 namespace Quill.Settings.Ui
 {
@@ -80,34 +79,9 @@ namespace Quill.Settings.Ui
         }
     }
 
-    /// <summary>Colors T-SQL by ScriptDom's tokens: keywords, strings, numbers, comments, variables, types and functions.</summary>
+    /// <summary>Colors T-SQL by its tokens (<see cref="SqlHighlighter"/>): keywords, strings, numbers, comments, variables, types and functions.</summary>
     internal sealed class SqlColorizer : DocumentColorizingTransformer
     {
-        private static readonly HashSet<string> Types = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "bigint", "int", "smallint", "tinyint", "bit", "decimal", "numeric", "money", "smallmoney", "float", "real",
-            "date", "datetime", "datetime2", "datetimeoffset", "smalldatetime", "time", "char", "varchar", "nchar",
-            "nvarchar", "text", "ntext", "binary", "varbinary", "image", "uniqueidentifier", "xml", "sql_variant",
-            "rowversion", "hierarchyid", "geography", "geometry", "sysname", "cursor",
-        };
-
-        private static readonly HashSet<string> Functions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "getdate", "getutcdate", "sysdatetime", "dateadd", "datediff", "datepart", "datename", "eomonth", "isnull",
-            "coalesce", "nullif", "cast", "convert", "try_cast", "try_convert", "count", "sum", "min", "max", "avg",
-            "row_number", "rank", "dense_rank", "ntile", "lag", "lead", "iif", "choose", "len", "datalength", "left",
-            "right", "substring", "replace", "ltrim", "rtrim", "trim", "upper", "lower", "concat", "string_agg",
-            "format", "abs", "round", "floor", "ceiling", "newid", "scope_identity", "error_message", "error_number",
-            "suser_sname", "object_id", "db_name", "exists", "string_split", "json_value", "openjson",
-        };
-
-        private static readonly HashSet<string> SoftKeywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "returns", "output", "nocount", "try", "catch", "rows", "only", "offset", "fetch", "next", "partition", "over",
-            "local", "fast_forward", "schemabinding", "recompile", "owner", "matched", "target", "source", "action",
-            "maxdop", "page", "data_compression", "json", "path", "after", "instead", "inserted", "deleted", "holdlock",
-        };
-
         private readonly List<(int Start, int End, string Brush)> _spans = new List<(int, int, string)>();
         private string _text;
 
@@ -145,55 +119,27 @@ namespace Quill.Settings.Ui
         {
             _text = text;
             _spans.Clear();
-            IList<TSqlParserToken> tokens;
-            try
+            foreach (var span in SqlHighlighter.Spans(text))
             {
-                tokens = new TSql170Parser(true).GetTokenStream(new StringReader(text), out _);
-            }
-            catch (Exception)
-            {
-                return;
-            }
-            if (tokens == null) return;
-            foreach (var t in tokens)
-            {
-                if (t.Offset < 0 || string.IsNullOrEmpty(t.Text)) continue;
-                string brush = Classify(t);
-                if (brush != null) _spans.Add((t.Offset, Math.Min(text.Length, t.Offset + t.Text.Length), brush));
+                string brush = BrushOf(span.Kind);
+                if (brush != null) _spans.Add((span.Start, span.End, brush));
             }
         }
 
-        private static string Classify(TSqlParserToken t)
+        private static string BrushOf(SqlTokenKind kind)
         {
-            switch (t.TokenType)
+            switch (kind)
             {
-                case TSqlTokenType.SingleLineComment:
-                case TSqlTokenType.MultilineComment:
-                    return "Syn.Comment";
-                case TSqlTokenType.AsciiStringLiteral:
-                case TSqlTokenType.UnicodeStringLiteral:
-                case TSqlTokenType.AsciiStringOrQuotedIdentifier:
-                    return "Syn.String";
-                case TSqlTokenType.Integer:
-                case TSqlTokenType.Numeric:
-                case TSqlTokenType.Real:
-                case TSqlTokenType.Money:
-                case TSqlTokenType.HexLiteral:
-                    return "Syn.Number";
-                case TSqlTokenType.Variable:
-                    return "Syn.Variable";
-                case TSqlTokenType.Identifier:
-                    if (Types.Contains(t.Text)) return "Syn.Type";
-                    if (Functions.Contains(t.Text)) return "Syn.Function";
-                    if (SoftKeywords.Contains(t.Text)) return "Syn.Keyword";
-                    return null;
-                case TSqlTokenType.QuotedIdentifier:
-                case TSqlTokenType.WhiteSpace:
-                    return null;
+                case SqlTokenKind.Keyword:
+                case SqlTokenKind.Operator: return "Syn.Keyword";
+                case SqlTokenKind.String: return "Syn.String";
+                case SqlTokenKind.Number: return "Syn.Number";
+                case SqlTokenKind.Comment: return "Syn.Comment";
+                case SqlTokenKind.Variable: return "Syn.Variable";
+                case SqlTokenKind.Function: return "Syn.Function";
+                case SqlTokenKind.Type: return "Syn.Type";
+                default: return null;
             }
-            foreach (char c in t.Text)
-                if (!char.IsLetter(c) && c != '_') return null;
-            return "Syn.Keyword";
         }
     }
 
