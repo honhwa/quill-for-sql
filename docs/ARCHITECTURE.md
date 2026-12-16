@@ -272,7 +272,8 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     `Core/Tabs/TabRecord`: names, connection, created / last edited / last run / closed times. 1.5 s after
     typing stops (and when a run starts) the window is named from its SQL (`TabNamer`, untitled windows only:
     no file, or SSMS's temp file for one, `SQLQuery1.sql` up to SSMS 21 and `~vstka3ridp.sql` in SSMS 22;
-    the caption code uses the name as `$File$`, or alone when caption templates are off), its tooltip gets
+    the caption code uses the name as `$File$`, or alone when caption templates are off; SSMS's connection
+    suffix is blanked unless `tabs.connectionOnTab`, and moves to the tooltip), its tooltip gets
     the first lines, and the record and text are written by `TabStore` on a worker queue (one write at a
     time; text over `tabs.maxTextKb` is not kept). Double-click on the tab (`DocumentTab.SetDoubleClick`)
     renames it (`CustomName`, kept in the record, so a reopened window and one SSMS recovers get it back;

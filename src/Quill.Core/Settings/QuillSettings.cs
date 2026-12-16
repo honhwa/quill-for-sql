@@ -48,8 +48,6 @@ namespace Quill.Core.Settings
     /// <summary>A row of <see cref="QuillSettings.Servers"/>.</summary>
     public sealed class ServerEntry
     {
-        /// <summary>What the My Servers menu calls it, such as Cloud Prod; blank: the server and database.</summary>
-        public string Name { get; set; } = "";
         /// <summary>
         /// A server registered in SSMS (its name in View > Registered Servers), which connects with the sign-in
         /// saved there; or a server name as Object Explorer shows it, which connects with Windows sign-in. * and ?
@@ -58,6 +56,8 @@ namespace Quill.Core.Settings
         public string Server { get; set; } = "";
         /// <summary>The database the query window opens on and the tree selects; blank: the login's default.</summary>
         public string Database { get; set; } = "";
+        /// <summary>What the My Servers menu calls it, such as Cloud Prod; blank: the server and database.</summary>
+        public string Name { get; set; } = "";
         /// <summary>
         /// The environment of the whole server (every database on it), as an <see cref="EnvironmentRule"/> naming the
         /// server with any database would give; blank: none from this row (<see cref="QuillSettings.EnvironmentRules"/>).
@@ -299,6 +299,11 @@ namespace Quill.Core.Settings
         public bool SmartNames { get; set; } = true;
         /// <summary>Longer names end in an ellipsis.</summary>
         public int MaxNameLength { get; set; } = 40;
+        /// <summary>
+        /// Tabs show SSMS's server, database and login after the name; off, the name alone (the connection is in the
+        /// tab's tooltip).
+        /// </summary>
+        public bool ConnectionOnTab { get; set; }
         /// <summary>The tab well's list button (at the end of the tabs) opens Quill's tab list instead of SSMS's.</summary>
         public bool ReplaceListButton { get; set; } = true;
         /// <summary>

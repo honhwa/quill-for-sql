@@ -190,6 +190,7 @@ namespace Quill.Settings.Model
             ["UpdateSettings.IncludePrereleases"] = "Include pre-releases",
             ["TabSettings.SmartNames"] = "Name untitled query windows from their SQL",
             ["TabSettings.MaxNameLength"] = "Longest name (characters)",
+            ["TabSettings.ConnectionOnTab"] = "Show the connection on tabs",
             ["TabSettings.ReplaceListButton"] = "Use Quill's tab list for the list button",
             ["TabSettings.CtrlTabSwitcher"] = "Switch windows with Ctrl+Tab in Quill's tab list",
             ["TabSettings.CtrlTabOrder"] = "Ctrl+Tab order",
@@ -242,9 +243,9 @@ namespace Quill.Settings.Model
 
             // Servers
             ["QuillSettings.Servers"] = "Servers",
-            ["ServerEntry.Name"] = "Name",
             ["ServerEntry.Server"] = "Server",
             ["ServerEntry.Database"] = "Database",
+            ["ServerEntry.Name"] = "Friendly name",
             ["ServerEntry.Environment"] = "Environment",
             ["ServerEntry.Menu"] = "In menu",
             ["ServerEntry.ConnectAtStartup"] = "At startup",
@@ -316,6 +317,7 @@ namespace Quill.Settings.Model
                 "- Double-click a tab to rename it (Enter keeps the name it shows). The name stays when you close and reopen it, after SSMS restarts too.\n" +
                 "- Right-click it to rename it, or to go back to the automatic name.",
             ["TabSettings.MaxNameLength"] = "Longer names end in an ellipsis.",
+            ["TabSettings.ConnectionOnTab"] = "SSMS puts the server, database and login after every tab's name (SQLQuery1.sql - SERVER.db (login)), which leaves little room for the name. Off: the tab shows just the name, and the connection shows when you point at the tab.",
             ["TabSettings.ReplaceListButton"] = "The button at the end of the tabs opens Quill's list: sorted by when you last worked in each window, filtered as you type, with a preview.\n" +
                 "Quill > Tabs (Ctrl+K, Ctrl+T) opens it either way.",
             ["TabSettings.CtrlTabSwitcher"] = "Ctrl+Tab opens the list of open windows with the next one picked and its SQL showing. Hold Ctrl:\n" +
