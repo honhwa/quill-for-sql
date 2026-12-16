@@ -65,6 +65,8 @@ namespace Quill.Ssms.Features.Tabs
         private Point? _pointer;
         private Row _shown;
         private bool _closing;
+        /// <summary>Ctrl+Tab's "Show all tabs" was clicked: the full list opens as this closes.</summary>
+        private bool _openListAfter;
 
         private sealed class Row
         {
@@ -251,9 +253,23 @@ namespace Quill.Ssms.Features.Tabs
                 Foreground = _t.Faint,
                 VerticalAlignment = VerticalAlignment.Center,
                 Text = _switcher
-                    ? "Tab, Shift+Tab: move    Let go of Ctrl: switch    Esc: stay"
+                    ? "Tab, Shift+Tab: move    Let go of Ctrl: switch"
                     : "Up, Down: pick    Enter: switch to it or reopen it    Shift+Delete: forget a closed tab    Esc: close",
             };
+            // Ctrl+Tab: the full list (closed windows, the filter) one click away; Esc is no way out while Ctrl is
+            // held (Ctrl+Esc is Windows' Start menu).
+            TextBlock allTabs = null;
+            if (_switcher)
+            {
+                allTabs = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 18, 0) };
+                var all = new Hyperlink(new Run("Show all tabs")) { Foreground = _t.Accent, TextDecorations = null };
+                all.Click += (s, e) =>
+                {
+                    _openListAfter = true;
+                    CloseList();
+                };
+                allTabs.Inlines.Add(all);
+            }
             var settings = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
             var link = new Hyperlink(new Run("Tabs settings")) { Foreground = _t.Accent, TextDecorations = null };
             link.Click += (s, e) =>
@@ -265,6 +281,11 @@ namespace Quill.Ssms.Features.Tabs
             var footer = new DockPanel { Margin = new Thickness(12, 7, 12, 8) };
             DockPanel.SetDock(settings, Dock.Right);
             footer.Children.Add(settings);
+            if (allTabs != null)
+            {
+                DockPanel.SetDock(allTabs, Dock.Right);
+                footer.Children.Add(allTabs);
+            }
             footer.Children.Add(keys);
             var footerBorder = new Border { Child = footer, Background = _t.Header, BorderBrush = _t.Border, BorderThickness = new Thickness(0, 1, 0, 0) };
 
@@ -293,6 +314,8 @@ namespace Quill.Ssms.Features.Tabs
             Closed += (s, e) =>
             {
                 if (_switcher) SwitcherMarker.Hide(forget: true);
+                // "Show all tabs": the full list once this one is gone (it is the open instance until then).
+                if (_openListAfter) Dispatcher.BeginInvoke(DispatcherPriority.Normal, (Action)(() => ShowOrActivate()));
                 _keys?.Dispose();
                 _keys = null;
                 _ctrlWatch?.Stop();
