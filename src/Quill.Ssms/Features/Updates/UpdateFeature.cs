@@ -49,7 +49,7 @@ namespace Quill.Ssms.Features.Updates
                 bool startup = first;
                 first = false;
                 _timer.Interval = Tick;
-                if (startup && OfferPending()) return;
+                if (startup && (AnnounceUpdated() || OfferPending())) return;
                 CheckIfDue(startup);
             };
             _timer.Start();
@@ -186,7 +186,72 @@ namespace Quill.Ssms.Features.Updates
             ReleaseClient.Download(release, Agent, progress, cancel, Log.Write);
 
         /// <summary>Starts the downloaded Setup in update mode (it asks for admin rights). False when the UAC prompt was declined.</summary>
-        public static bool StartSetup(string path) => ReleaseClient.StartSetup(path, Log.Write);
+        /// <summary>Starts Setup to update this SSMS alone, asking nothing; <paramref name="reopen"/>: open it again afterwards.</summary>
+        public static bool StartSetup(string path, bool reopen) => ReleaseClient.StartSetup(path, Log.Write, IdeFolder, reopen);
+
+        /// <summary>This SSMS's Common7\IDE folder, or null.</summary>
+        private static string IdeFolder
+        {
+            get
+            {
+                try
+                {
+                    using (var self = Process.GetCurrentProcess()) return Path.GetDirectoryName(self.MainModule.FileName);
+                }
+                catch (Exception)
+                {
+                    return null; // Setup then offers every install
+                }
+            }
+        }
+
+        /// <summary>
+        /// At startup: Quill was updated since this SSMS last ran (usually unattended, as SSMS closed). A note says so,
+        /// and clicking it shows what's new. True when it was shown.
+        /// </summary>
+        private static bool AnnounceUpdated()
+        {
+            try
+            {
+                string folder = IdeFolder;
+                if (folder == null) return false;
+                string key = ReleaseClient.FolderKey(folder);
+                var state = UpdateState.Read();
+                state.Ran.TryGetValue(key, out string before);
+                string now = Installed.ToString();
+                if (before == now) return false;
+                state.Ran[key] = now;
+                Save(state);
+                var previous = Releases.Normalize(Releases.ParseVersion(before ?? ""));
+                if (previous == null || previous >= Installed) return false; // first start with Quill, or older again
+                Log.Write($"Updates: Quill {previous} -> {Installed} since this SSMS last ran");
+                var content = new ToastContent
+                {
+                    Title = $"Quill updated to {Installed}",
+                    Accent = Color.FromRgb(0x2E, 0x9E, 0x5B),
+                    DurationSeconds = 12,
+                };
+                content.Lines.Add("Click to see what's new.");
+                string page = Releases.PageUrl + "/tag/v" + Installed;
+                NotificationToast.Show(content, () =>
+                {
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(page) { UseShellExecute = true })?.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Updates: opening the release page", ex);
+                    }
+                }, OwnerHandle());
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Updates: announcing the update", ex);
+                return false;
+            }
+        }
 
         /// <summary>"Skip this version": not announced again (Check for Updates still shows it).</summary>
         public static void Skip(ReleaseInfo release)

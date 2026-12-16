@@ -153,6 +153,9 @@ namespace Quill.Core.Updates
         public string NotifiedVersion { get; set; }
         public DateTime? NotifiedUtc { get; set; }
 
+        /// <summary>The Quill version each SSMS last started with, by <see cref="ReleaseClient.FolderKey"/>.</summary>
+        public Dictionary<string, string> Ran { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
         public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quill", "updates", "state.txt");
 
         /// <summary>Tell about <paramref name="release"/> now? Not when skipped, nor when the same version was told about in the last 20 hours.</summary>
@@ -182,6 +185,9 @@ namespace Quill.Core.Updates
                         case "skipped": state.SkippedVersion = value.Length > 0 ? value : null; break;
                         case "notified": state.NotifiedVersion = value.Length > 0 ? value : null; break;
                         case "notifiedAt": state.NotifiedUtc = ParseTime(value); break;
+                        default:
+                            if (key.StartsWith("ran.", StringComparison.Ordinal) && value.Length > 0) state.Ran[key.Substring(4)] = value;
+                            break;
                     }
                 }
             }
@@ -201,6 +207,7 @@ namespace Quill.Core.Updates
             if (SkippedVersion != null) lines.Add("skipped=" + SkippedVersion);
             if (NotifiedVersion != null) lines.Add("notified=" + NotifiedVersion);
             if (NotifiedUtc != null) lines.Add("notifiedAt=" + NotifiedUtc.Value.ToString("o", CultureInfo.InvariantCulture));
+            foreach (var ran in Ran) lines.Add("ran." + ran.Key + "=" + ran.Value);
             File.WriteAllLines(path, lines);
         }
 

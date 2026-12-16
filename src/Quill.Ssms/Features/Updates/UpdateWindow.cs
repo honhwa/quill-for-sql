@@ -164,13 +164,13 @@ namespace Quill.Ssms.Features.Updates
                 null,
                 ("Update when I close SSMS", false, () => Start(version, path, closeSsms: false)),
                 ("Close SSMS and update", true, () => Start(version, path, closeSsms: true)));
-            AddNote("Either way, Windows asks for admin rights now. Setup then waits in the taskbar, updates Quill once SSMS has closed, " +
-                    "and offers to open SSMS again. Closing SSMS asks about unsaved windows the usual way.");
+            AddNote("Either way, Windows asks for admin rights now. Setup then waits in the taskbar and updates Quill in this SSMS once it has closed, " +
+                    "with nothing to answer. Close SSMS and update opens SSMS again afterwards; closing asks about unsaved windows the usual way.");
         }
 
         private void Start(Version version, string path, bool closeSsms)
         {
-            if (!UpdateFeature.StartSetup(path))
+            if (!UpdateFeature.StartSetup(path, reopen: closeSsms))
             {
                 Show("Setup did not start", "Windows asks for admin rights to update Quill, and the request was declined.", null,
                     ("Close", false, Close), ("Try again", true, () => Ready(version, path)));

@@ -121,8 +121,11 @@ namespace Quill.Core.Tests
             try
             {
                 var when = new DateTime(2026, 12, 20, 12, 0, 0, DateTimeKind.Utc);
-                new UpdateState { LastCheckUtc = when, SkippedVersion = "0.3.0", NotifiedVersion = "0.4.0", NotifiedUtc = when.AddHours(1) }.Write(path);
+                var state = new UpdateState { LastCheckUtc = when, SkippedVersion = "0.3.0", NotifiedVersion = "0.4.0", NotifiedUtc = when.AddHours(1) };
+                state.Ran[ReleaseClient.FolderKey(@"C:\SSMS 22\Common7\IDE\")] = "0.4.1";
+                state.Write(path);
                 var read = UpdateState.Read(path);
+                Assert.Equal("0.4.1", read.Ran[ReleaseClient.FolderKey(@"c:\ssms 22\common7\ide")]);
                 Assert.Equal(when, read.LastCheckUtc);
                 Assert.Equal(DateTimeKind.Utc, read.LastCheckUtc.Value.Kind);
                 Assert.Equal("0.3.0", read.SkippedVersion);

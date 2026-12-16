@@ -93,20 +93,44 @@ namespace Quill.Core.Updates
         }
 
         /// <summary>Starts the downloaded Setup in update mode (it asks for admin rights). False when the UAC prompt was declined.</summary>
-        public static bool StartSetup(string path, Action<string> log = null)
+        public static bool StartSetup(string path, Action<string> log = null, string ssmsFolder = null, bool reopen = false)
         {
             try
             {
-                using (Process.Start(new ProcessStartInfo(path, "/update") { UseShellExecute = true, Verb = "runas" }))
+                string arguments = SetupArguments(ssmsFolder, reopen);
+                using (Process.Start(new ProcessStartInfo(path, arguments) { UseShellExecute = true, Verb = "runas" }))
                 {
                 }
-                log?.Invoke("Updates: started " + path + " /update");
+                log?.Invoke("Updates: started " + path + " " + arguments);
                 return true;
             }
             catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
             {
                 log?.Invoke("Updates: Setup was not allowed to start (UAC declined)");
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// "/update": Setup waits for SSMS to close, then updates. With <paramref name="ssmsFolder"/> (its Common7\IDE)
+        /// it updates that SSMS alone and asks nothing, then closes; with <paramref name="reopen"/> it opens that SSMS
+        /// again afterwards.
+        /// </summary>
+        public static string SetupArguments(string ssmsFolder, bool reopen)
+        {
+            string arguments = "/update";
+            if (!string.IsNullOrEmpty(ssmsFolder)) arguments += " /ssms \"" + ssmsFolder.TrimEnd('\\') + "\"";
+            if (reopen) arguments += " /reopen";
+            return arguments;
+        }
+
+        /// <summary>A short key for an SSMS folder (state.txt keeps what each SSMS last ran).</summary>
+        public static string FolderKey(string folder)
+        {
+            using (var sha = SHA256.Create())
+            {
+                var hash = sha.ComputeHash(Encoding.UTF8.GetBytes((folder ?? "").TrimEnd('\\').ToLowerInvariant()));
+                return BitConverter.ToString(hash, 0, 6).Replace("-", "").ToLowerInvariant();
             }
         }
 

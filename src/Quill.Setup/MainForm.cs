@@ -23,6 +23,23 @@ namespace Quill.Setup
         /// <summary>Started by Quill's Update (/update): updates what has Quill once SSMS has closed, by itself.</summary>
         private readonly bool _updateMode;
         private bool _updateStarted;
+
+        /// <summary>Update started in this SSMS (its Common7\IDE folder): update it alone, without asking anything.</summary>
+        private readonly string _onlyIde;
+
+        /// <summary>Open that SSMS again afterwards (Close SSMS and update).</summary>
+        private readonly bool _reopenAfter;
+
+        /// <summary>Updating <see cref="_onlyIde"/> unattended: it has Quill. False when it can't be found here (all with Quill are offered instead).</summary>
+        private bool _quiet;
+
+        private readonly DateTime _startedUtc = DateTime.UtcNow;
+
+        /// <summary>
+        /// Close SSMS and update reopens SSMS only when it closed soon after: closing could be cancelled (unsaved
+        /// windows), and SSMS closed hours later at the end of the day should stay closed.
+        /// </summary>
+        private static readonly TimeSpan ReopenWithin = TimeSpan.FromMinutes(10);
         /// <summary>Update mode: the SSMS folders seen open while waiting, offered to open again afterwards.</summary>
         private readonly HashSet<string> _seenRunning = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private Button _reopen;
@@ -87,10 +104,12 @@ namespace Quill.Setup
             public SsmsTarget Ssms => Target as SsmsTarget;
         }
 
-        public MainForm(bool uninstallMode, bool updateMode = false)
+        public MainForm(bool uninstallMode, bool updateMode = false, string onlyIde = null, bool reopenAfter = false)
         {
             _uninstallMode = uninstallMode;
             _updateMode = updateMode && !uninstallMode;
+            _onlyIde = _updateMode && !string.IsNullOrWhiteSpace(onlyIde) ? onlyIde : null;
+            _reopenAfter = reopenAfter;
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -124,7 +143,13 @@ namespace Quill.Setup
             Detect(firstTime: true);
             _timer.Start();
             // Started by Quill's Update while SSMS is open: wait out of the way, in the taskbar, until it closes.
-            if (_updateMode && !_updateStarted)
+            if (_quiet)
+            {
+                // Updating one SSMS for Quill's Update in it: all from the taskbar (it may have started already).
+                WindowState = FormWindowState.Minimized;
+                if (!_updateStarted) Text = $"Quill Setup - updates {QuietName} when it closes";
+            }
+            else if (_updateMode && !_updateStarted)
             {
                 WindowState = FormWindowState.Minimized;
                 Text = "Quill Setup - updates when SSMS closes";
@@ -645,6 +670,11 @@ namespace Quill.Setup
             if (Payload.HasVsix) targets.AddRange(CodeTarget.FindAll());
             _running = SsmsTarget.RunningIdeFolders();
             _settingsRunning = FileLocks.RunningSettings();
+            if (firstTime && _onlyIde != null)
+            {
+                _quiet = targets.OfType<SsmsTarget>().Any(s => IsOnly(s) && s.Quill != QuillState.NotInstalled);
+                Log(_quiet ? "Update: " + _onlyIde + " alone, without asking" : "Update: no Quill in " + _onlyIde + ", offering every install");
+            }
 
             _list.SuspendLayout();
             _list.Controls.Clear();
@@ -663,6 +693,7 @@ namespace Quill.Setup
             {
                 // Updating touches only what has Quill: the rest is not listed.
                 if (_updateMode && t.Quill == QuillState.NotInstalled) continue;
+                if (_quiet && !(t is SsmsTarget only && IsOnly(only))) continue;
                 var row = new Row { Target = t };
                 row.Check = new CheckBox
                 {
@@ -845,8 +876,8 @@ namespace Quill.Setup
             if (_updateMode && !_updateStarted && !_busy && Checked.Any() && open.Count == 0 && settingsOpen.Count == 0)
             {
                 _updateStarted = true;
-                Text = "Quill Setup";
-                if (WindowState == FormWindowState.Minimized)
+                Text = _quiet ? "Quill Setup - updating " + QuietName : "Quill Setup";
+                if (!_quiet && WindowState == FormWindowState.Minimized)
                 {
                     // SSMS has closed: come up to show the update and offer to open SSMS again.
                     WindowState = FormWindowState.Normal;
@@ -858,10 +889,15 @@ namespace Quill.Setup
             }
         }
 
+        private bool IsOnly(SsmsTarget t) => _onlyIde != null && string.Equals(t.Ide.TrimEnd('\\'), _onlyIde, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>"SSMS 22": the one being updated unattended.</summary>
+        private string QuietName => "SSMS " + (_rows.Select(r => r.Ssms).FirstOrDefault(t => t != null)?.Major.ToString() ?? "");
+
         /// <summary>After an update: the SSMS that was open while Setup waited, started as the signed-in user (not elevated, as Setup is).</summary>
         private void ReopenSsms()
         {
-            var target = _rows.Select(r => r.Ssms).Where(t => t != null && _seenRunning.Contains(t.Ide) && File.Exists(t.Exe))
+            var target = _rows.Select(r => r.Ssms).Where(t => t != null && (_quiet || _seenRunning.Contains(t.Ide)) && File.Exists(t.Exe))
                 .OrderByDescending(t => t.Major).FirstOrDefault();
             if (target == null) return;
             try
@@ -964,6 +1000,23 @@ namespace Quill.Setup
 
             Detect(firstTime: false);
             ShowResult(install, done, error, extrasDone, problems);
+            if (_quiet && install)
+            {
+                if (error == null && problems.Count == 0)
+                {
+                    // Nothing to ask: SSMS again if that was the plan, and away.
+                    Log("Update: done");
+                    if (_reopenAfter && DateTime.UtcNow - _startedUtc < ReopenWithin) ReopenSsms();
+                    else Close();
+                    return;
+                }
+                // Something needs a look: come up with what happened.
+                WindowState = FormWindowState.Normal;
+                Text = "Quill Setup";
+                TopMost = true;
+                TopMost = false;
+                Activate();
+            }
             if (_updateMode && install && error == null)
             {
                 var reopen = _rows.Select(r => r.Ssms).Where(t => t != null && _seenRunning.Contains(t.Ide)).OrderByDescending(t => t.Major).FirstOrDefault();

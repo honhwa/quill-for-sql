@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,9 +13,10 @@ namespace Quill.Settings.Ui
 {
     /// <summary>
     /// The card at the top of the Updates page: the installed version, when Quill last checked, Check now, and what
-    /// it found. A newer release can be downloaded here and installed the same way as from SSMS: Setup starts, waits
-    /// in the taskbar until SSMS has closed (Close SSMS and update closes it now), and asks Quill Settings to close
-    /// too, since it can't replace Quill's files while they run.
+    /// it found. A newer release can be downloaded here and installed the same way as from SSMS: Setup updates the
+    /// SSMS this Quill Settings belongs to, from the taskbar and asking nothing, once that SSMS has closed (Close SSMS
+    /// and update closes it now, and opens it again after). It asks Quill Settings to close too, since it can't
+    /// replace Quill's files while they run.
     /// </summary>
     internal sealed class UpdateRow : Row
     {
@@ -167,7 +169,7 @@ namespace Quill.Settings.Ui
 
         private void Install(bool closeSsms)
         {
-            if (!ReleaseClient.StartSetup(_readyPath))
+            if (!ReleaseClient.StartSetup(_readyPath, null, OwnSsms, reopen: closeSsms))
             {
                 _message = "Setup did not start: Windows asks for admin rights to update Quill, and the request was declined.";
                 RaiseAll();
@@ -181,7 +183,7 @@ namespace Quill.Settings.Ui
                     {
                         try
                         {
-                            p.CloseMainWindow(); // SSMS asks about unsaved windows the usual way
+                            if (IsOwnSsms(p)) p.CloseMainWindow(); // SSMS asks about unsaved windows the usual way
                         }
                         catch (Exception)
                         {
@@ -191,7 +193,7 @@ namespace Quill.Settings.Ui
                 }
             }
             Set(Stage.Started, closeSsms
-                ? "Setup is waiting for SSMS to close, then it asks Quill Settings to close and updates Quill."
+                ? "Setup is waiting for SSMS to close. Then it asks Quill Settings to close, updates Quill and opens SSMS again."
                 : SsmsOpen() ? $"Quill {_readyVersion} installs when you close SSMS. Setup waits in the taskbar." : "Setup is updating Quill: it asks Quill Settings to close first.");
         }
 
@@ -204,11 +206,52 @@ namespace Quill.Settings.Ui
             RaiseAll();
         }
 
+        /// <summary>The SSMS this Quill Settings belongs to is open.</summary>
         private static bool SsmsOpen()
         {
-            var running = Process.GetProcessesByName("Ssms");
-            foreach (var p in running) p.Dispose();
-            return running.Length > 0;
+            bool open = false;
+            foreach (var p in Process.GetProcessesByName("Ssms"))
+            {
+                using (p) open |= IsOwnSsms(p);
+            }
+            return open;
+        }
+
+        /// <summary>
+        /// The Common7\IDE folder of the SSMS this Quill Settings belongs to (it runs from that SSMS's
+        /// Extensions\Quill), or null when it runs from elsewhere: then every SSMS counts, and Setup offers every install.
+        /// </summary>
+        private static string OwnSsms
+        {
+            get
+            {
+                try
+                {
+                    string quill = Path.GetDirectoryName(typeof(UpdateRow).Assembly.Location);
+                    string extensions = Path.GetDirectoryName(quill);
+                    if (!string.Equals(Path.GetFileName(quill), "Quill", StringComparison.OrdinalIgnoreCase)
+                        || !string.Equals(Path.GetFileName(extensions), "Extensions", StringComparison.OrdinalIgnoreCase)) return null;
+                    return Path.GetDirectoryName(extensions);
+                }
+                catch (Exception)
+                {
+                    return null;
+                }
+            }
+        }
+
+        private static bool IsOwnSsms(Process p)
+        {
+            string own = OwnSsms;
+            if (own == null) return true;
+            try
+            {
+                return string.Equals(Path.GetDirectoryName(p.MainModule.FileName).TrimEnd('\\'), own.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return true; // Windows won't say where it runs from: count it, to be safe
+            }
         }
 
         private void ReadLastCheck()
