@@ -286,7 +286,7 @@ namespace Quill.Settings.Ui
         public bool IsCustomized => Session.IsCustomized(Def);
 
         public Visibility DirtyVisibility => IsDirty ? Visibility.Visible : Visibility.Collapsed;
-        public Visibility ResetVisibility => IsCustomized ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility ResetVisibility => IsCustomized && Def.CanReset ? Visibility.Visible : Visibility.Collapsed;
 
         public string DefaultText => Def.ValueText(Def.GetValue(Session.Defaults));
 

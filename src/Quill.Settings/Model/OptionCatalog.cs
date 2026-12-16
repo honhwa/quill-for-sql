@@ -46,6 +46,12 @@ namespace Quill.Settings.Model
         public IReadOnlyList<EnumChoice> Choices { get; internal set; } = Array.Empty<EnumChoice>();
         /// <summary>Long text (a title pattern, a folder): edited full width under the label.</summary>
         public bool Wide { get; internal set; }
+
+        /// <summary>
+        /// Shows the "back to Quill's default" button when changed. Off for lists of the user's own things and for
+        /// text whose description says blank means the default: there, emptying it is the obvious way back.
+        /// </summary>
+        public bool CanReset { get; internal set; } = true;
         /// <summary>Picked from a list: an enum, or a string or number with a fixed set of values.</summary>
         public bool HasChoices => Choices.Count > 0;
         /// <summary>The type of one row (Kind Table) or one item (Kind StringList).</summary>

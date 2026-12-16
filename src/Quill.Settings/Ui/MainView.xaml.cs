@@ -1484,6 +1484,14 @@ namespace Quill.Settings.Ui
             return null;
         }
 
+        string ITablePolicy.SuggestionColor(OptionDef table, ColumnDef column, string value)
+        {
+            bool environment = column.Property.Name == nameof(EnvironmentRule.Environment)
+                && (column.Property.DeclaringType == typeof(EnvironmentRule) || column.Property.DeclaringType == typeof(ServerEntry));
+            if (!environment || string.IsNullOrEmpty(value)) return null;
+            return _settings.Settings.Environments.FirstOrDefault(x => x.Name == value)?.Color;
+        }
+
         string ITablePolicy.Placeholder(OptionDef table, ColumnDef column)
         {
             if (column.Property.DeclaringType == typeof(ServerEntry))

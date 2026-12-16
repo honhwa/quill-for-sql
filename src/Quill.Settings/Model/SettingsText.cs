@@ -410,6 +410,16 @@ namespace Quill.Settings.Model
             [typeof(TabSwitchOrder)] = new Dictionary<string, string> { ["TabOrder"] = "Tab order", ["RecentlyUsed"] = "Most recently used" },
         };
 
+        /// <summary>
+        /// No reset button: what is in these is the user's own (servers, rules, environments, databases, keys), so
+        /// Quill's default is no use to go back to; a blank folder already means the default.
+        /// </summary>
+        private static readonly HashSet<string> NoReset = new HashSet<string>
+        {
+            "QuillSettings.Servers", "QuillSettings.Environments", "QuillSettings.EnvironmentRules", "AliasSettings.Rules",
+            "CompletionSettings.ExcludedDatabases", "CompletionSettings.CommitCharacters", "TabSettings.Folder", "HistorySettings.Folder",
+        };
+
         private static readonly HashSet<string> WideText = new HashSet<string> { "MainWindowTemplate", "TabTemplate", "Folder", "Name" };
 
         private static readonly Dictionary<string, (int Min, int Max)> Ranges = new Dictionary<string, (int, int)>
@@ -444,6 +454,7 @@ namespace Quill.Settings.Model
             }
             if (def.Kind == OptionKind.Enum) def.Choices = Choices(p.PropertyType, docs);
             def.Wide = def.Kind == OptionKind.Text && WideText.Contains(p.Name);
+            def.CanReset = !NoReset.Contains(p.DeclaringType.Name + "." + p.Name);
             // A string or number with a fixed set of values: a list like an enum's.
             if (fixedChoices != null) def.Choices = fixedChoices;
         }

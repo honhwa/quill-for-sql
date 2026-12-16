@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -134,6 +135,8 @@ namespace Quill.Settings.Ui
     {
         /// <summary>Values to pick a text cell from (the environment of a rule), or null for free text.</summary>
         IEnumerable<string> Suggestions(OptionDef table, ColumnDef column);
+        /// <summary>A color shown beside one of those values (an environment's), or null for none.</summary>
+        string SuggestionColor(OptionDef table, ColumnDef column, string value);
         bool CanEdit(OptionDef table, object row, ColumnDef column);
         bool CanRemove(OptionDef table, object row);
         object NewRow(OptionDef table);
@@ -146,6 +149,23 @@ namespace Quill.Settings.Ui
         Func<IReadOnlyList<Suggestion>> Autocomplete(OptionDef table, object row, ColumnDef column);
         /// <summary>Faint text an empty free-text cell shows, saying what blank means ("any server"); null for none.</summary>
         string Placeholder(OptionDef table, ColumnDef column);
+    }
+
+    /// <summary>A value to pick in a table cell, with the color shown beside it.</summary>
+    internal sealed class SuggestionChoice
+    {
+        public SuggestionChoice(string value, string label, Brush swatch)
+        {
+            Value = value;
+            Label = label;
+            Swatch = swatch;
+        }
+
+        public string Value { get; }
+        public string Label { get; }
+        public Brush Swatch { get; }
+        public Visibility SwatchVisibility => Swatch == null ? Visibility.Hidden : Visibility.Visible;
+        public override string ToString() => Label;
     }
 
     /// <summary>Puts a <see cref="TableEditor"/> in a row template: <c>&lt;ui:TableHost Row="{Binding}" /&gt;</c>.</summary>
@@ -169,6 +189,9 @@ namespace Quill.Settings.Ui
     /// </summary>
     internal sealed class TableEditor : StackPanel
     {
+        /// <summary>A choice with its color in a square before the name (an environment's); the square keeps its place when there is none, so names line up.</summary>
+        private static readonly DataTemplate SwatchTemplate = MakeSwatchTemplate();
+
         private readonly OptionRow _row;
         private readonly ITablePolicy _policy;
         private readonly Grid _grid = new Grid();
@@ -345,11 +368,14 @@ namespace Quill.Settings.Ui
                         if (!suggestions.Contains(current)) suggestions.Insert(0, current);
                         // A blank choice shows the column's placeholder ("None").
                         string blank = _policy?.Placeholder(Def, c) ?? "";
-                        var items = suggestions.Select(v => new ComboBoxItem { Content = v.Length == 0 ? blank : v, Tag = v }).ToList();
-                        var combo = new ComboBox { ItemsSource = items, SelectedItem = items.First(i => (string)i.Tag == current), IsEnabled = editable };
+                        var items = suggestions.Select(v => new SuggestionChoice(v, v.Length == 0 ? blank : v, ColorField.Brush(_policy?.SuggestionColor(Def, c, v)))).ToList();
+                        var combo = new ComboBox { ItemsSource = items, SelectedItem = items.First(i => i.Value == current), IsEnabled = editable };
+                        TextSearch.SetTextPath(combo, nameof(SuggestionChoice.Label));
+                        if (items.Any(i => i.Swatch != null)) combo.ItemTemplate = SwatchTemplate;
+                        else combo.DisplayMemberPath = nameof(SuggestionChoice.Label);
                         combo.SelectionChanged += (s, e) =>
                         {
-                            if (combo.SelectedItem is ComboBoxItem i && i.Tag is string v) Set(v);
+                            if (combo.SelectedItem is SuggestionChoice i) Set(i.Value);
                         };
                         return combo;
                     }
@@ -403,6 +429,30 @@ namespace Quill.Settings.Ui
             _list.Remove(item);
             Changed();
             Rebuild();
+        }
+
+        private static DataTemplate MakeSwatchTemplate()
+        {
+            var swatch = new FrameworkElementFactory(typeof(Border));
+            swatch.SetValue(WidthProperty, 12.0);
+            swatch.SetValue(HeightProperty, 12.0);
+            swatch.SetValue(Border.CornerRadiusProperty, new CornerRadius(3));
+            swatch.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+            swatch.SetResourceReference(Border.BorderBrushProperty, "Border.Input");
+            swatch.SetValue(MarginProperty, new Thickness(0, 0, 8, 0));
+            swatch.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+            swatch.SetBinding(Border.BackgroundProperty, new Binding(nameof(SuggestionChoice.Swatch)));
+            swatch.SetBinding(VisibilityProperty, new Binding(nameof(SuggestionChoice.SwatchVisibility)));
+            var label = new FrameworkElementFactory(typeof(TextBlock));
+            label.SetBinding(TextBlock.TextProperty, new Binding(nameof(SuggestionChoice.Label)));
+            label.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+            var panel = new FrameworkElementFactory(typeof(StackPanel));
+            panel.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+            panel.AppendChild(swatch);
+            panel.AppendChild(label);
+            var template = new DataTemplate { VisualTree = panel };
+            template.Seal();
+            return template;
         }
     }
 }
