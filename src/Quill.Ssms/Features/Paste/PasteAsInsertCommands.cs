@@ -12,11 +12,11 @@ using Quill.Ssms.CodeCompletion;
 namespace Quill.Ssms.Features.Paste
 {
     /// <summary>
-    /// Paste as INSERT and Paste as INSERT into #Temp (SQL editor context menu): rows copied from a results grid
-    /// (Copy with Headers, or Copy) or a spreadsheet go into the editor as INSERT statements, after a window for the
-    /// table and each column's name and type. Without a table named there, its name is a placeholder to type. The
-    /// commands show only while the clipboard holds text that reads as rows; that is worked out once per clipboard
-    /// change (again when the clipboard was busy).
+    /// Paste as INSERT (SQL editor context menu): rows copied from a results grid (Copy with Headers, or Copy), a
+    /// spreadsheet or a text editor go into the editor as INSERT statements, after a window for the table (a #name
+    /// creates a temp table for them) and each column's name and type. Without a table named there, its name is a
+    /// placeholder to type. The command shows only while the clipboard holds text that reads as rows; that is worked
+    /// out once per clipboard change (again when the clipboard was busy).
     /// </summary>
     internal static class PasteAsInsertCommands
     {
@@ -49,7 +49,7 @@ namespace Quill.Ssms.Features.Paste
             }
         }
 
-        public static void Paste(bool tempTable)
+        public static void Paste()
         {
             var view = ActiveView();
             if (view == null) return;
@@ -81,14 +81,14 @@ namespace Quill.Ssms.Features.Paste
             var snapshot = view.TextBuffer.CurrentSnapshot;
             string text = snapshot.GetText();
             int caret = view.Caret.Position.BufferPosition.Position;
-            if (!PasteWindow.Ask(plan, tempTable, tempTable ? null : Tables(engine, text, caret, view))) return;
+            if (!PasteWindow.Ask(plan, Tables(engine, text, caret, view))) return;
 
             var selection = view.Selection.IsEmpty ? new Span(caret, 0) : view.Selection.StreamSelectionSpan.SnapshotSpan.Span;
             Core.Completion.SnippetExpansion expansion;
             Cursor.Current = Cursors.WaitCursor;
             try
             {
-                expansion = engine.PasteAsInsert(plan, tempTable, text, selection.Start, selection.Length);
+                expansion = engine.PasteAsInsert(plan, text, selection.Start, selection.Length);
             }
             finally
             {

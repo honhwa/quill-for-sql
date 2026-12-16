@@ -15,13 +15,15 @@ namespace Quill.Ssms.Features.Paste
 {
     /// <summary>
     /// Paste as INSERT's window: the table (suggested from the query window's database, a table with every copied
-    /// column picked or listed first), and for each column whether it goes in, its name and its type, over the first
-    /// rows. Edits the plan; true when Paste was pressed.
+    /// column picked or listed first; a #name is a temp table, created for the rows), and for each column whether it
+    /// goes in, its name and its type, over the first rows. Edits the plan; true when Paste was pressed.
     /// </summary>
     internal sealed class PasteWindow : Window
     {
         private const int PreviewRows = 8;
         private const int MaxSuggestions = 100;
+        /// <summary>How wide the columns start, at most: more scroll sideways (the window can be made wider).</summary>
+        private const double ColumnsWidth = 940;
 
         private const string StylesXaml = @"
 <ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
@@ -164,7 +166,6 @@ namespace Quill.Ssms.Features.Paste
         }
 
         private readonly PastePlan _plan;
-        private readonly bool _temp;
         private readonly TabTheme _t;
         private readonly List<DbObject> _tables;
         private readonly List<DbObject> _matching;
@@ -172,6 +173,7 @@ namespace Quill.Ssms.Features.Paste
         private readonly Popup _popup;
         private readonly ListBox _list = new ListBox();
         private readonly TextBlock _tableHint;
+        private readonly TextBlock _tempTip;
         private readonly Grid _grid = new Grid();
         private readonly List<ColumnControls> _columns = new List<ColumnControls>();
         private readonly Button _paste;
@@ -179,19 +181,18 @@ namespace Quill.Ssms.Features.Paste
         private bool _settingTable;
         private bool _ok;
 
-        private PasteWindow(PastePlan plan, bool tempTable, IList<DbObject> tables)
+        private PasteWindow(PastePlan plan, IList<DbObject> tables)
         {
             _plan = plan;
-            _temp = tempTable;
             _t = TabTheme.Current();
             _tables = (tables ?? new List<DbObject>()).Where(o => o.Kind == DbObjectKind.Table || o.Kind == DbObjectKind.View)
                 .OrderBy(o => o.Kind).ThenBy(Label, StringComparer.OrdinalIgnoreCase).ToList();
-            _matching = tempTable ? new List<DbObject>() : plan.TablesWithAllColumns(_tables);
+            _matching = plan.TablesWithAllColumns(_tables);
 
-            Title = tempTable ? "Quill: Paste as INSERT into #Temp Table" : "Quill: Paste as INSERT";
+            Title = "Quill: Paste as INSERT";
             SizeToContent = SizeToContent.WidthAndHeight;
             MinWidth = 520;
-            MaxWidth = Math.Max(640, SystemParameters.WorkArea.Width * 0.85);
+            MaxWidth = Math.Max(640, SystemParameters.WorkArea.Width * 0.95);
             MaxHeight = Math.Max(420, SystemParameters.WorkArea.Height * 0.85);
             ResizeMode = ResizeMode.CanResizeWithGrip;
             ShowInTaskbar = false;
@@ -220,11 +221,19 @@ namespace Quill.Ssms.Features.Paste
             var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
             DockPanel.SetDock(top, Dock.Top);
             var tableRow = new DockPanel();
-            tableRow.Children.Add(Docked(new TextBlock { Text = tempTable ? "Temp table" : "Table", Foreground = _t.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) }, Dock.Left));
-            _table = ThemedTextBox(tempTable ? RowsAsInsert.TempTableDefault : "");
+            tableRow.Children.Add(Docked(new TextBlock { Text = "Table", Foreground = _t.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) }, Dock.Left));
+            _table = ThemedTextBox("");
             _table.Width = 340;
-            _table.HorizontalAlignment = HorizontalAlignment.Left;
-            tableRow.Children.Add(_table);
+            tableRow.Children.Add(Docked(_table, Dock.Left));
+            _tempTip = new TextBlock
+            {
+                Text = "or a #name, for a new temp table",
+                Foreground = _t.Faint,
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 0, 0),
+            };
+            tableRow.Children.Add(_tempTip);
             top.Children.Add(tableRow);
             _tableHint = new TextBlock { Foreground = _t.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 0), FontSize = 11.5 };
             top.Children.Add(_tableHint);
@@ -235,6 +244,7 @@ namespace Quill.Ssms.Features.Paste
             _list.Focusable = false;
             _list.MaxHeight = 300;
             _list.MinWidth = 340;
+            _list.MaxWidth = 560;
             ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
             _list.PreviewMouseLeftButtonUp += (s, e) =>
             {
@@ -249,18 +259,15 @@ namespace Quill.Ssms.Features.Paste
                 StaysOpen = true,
                 Child = new Border { Background = _t.Header, BorderBrush = _t.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), Padding = new Thickness(2), Margin = new Thickness(0, 2, 0, 0), Child = _list },
             };
-            if (!tempTable)
+            _table.TextChanged += (s, e) => OnTableTyped();
+            _table.PreviewKeyDown += OnTableKey;
+            _table.PreviewMouseLeftButtonUp += (s, e) =>
             {
-                _table.TextChanged += (s, e) => OnTableTyped();
-                _table.PreviewKeyDown += OnTableKey;
-                _table.PreviewMouseLeftButtonUp += (s, e) =>
-                {
-                    if (!_popup.IsOpen) ShowSuggestions();
-                };
-                _table.LostKeyboardFocus += (s, e) => _popup.IsOpen = false;
-                Deactivated += (s, e) => _popup.IsOpen = false;
-                LocationChanged += (s, e) => _popup.IsOpen = false;
-            }
+                if (!_popup.IsOpen) ShowSuggestions();
+            };
+            _table.LostKeyboardFocus += (s, e) => _popup.IsOpen = false;
+            Deactivated += (s, e) => _popup.IsOpen = false;
+            LocationChanged += (s, e) => _popup.IsOpen = false;
 
             // The buttons
             var bottom = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
@@ -300,8 +307,17 @@ namespace Quill.Ssms.Features.Paste
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Content = _grid,
                 Padding = new Thickness(0, 0, 0, 4),
+                MaxWidth = ColumnsWidth,
+                HorizontalAlignment = HorizontalAlignment.Left,
             };
             root.Children.Add(scroll);
+            // Sized to the columns once, up to ColumnsWidth; after that the window's size is the user's.
+            ContentRendered += (s, e) =>
+            {
+                SizeToContent = SizeToContent.Manual;
+                scroll.MaxWidth = double.PositiveInfinity;
+                scroll.HorizontalAlignment = HorizontalAlignment.Stretch;
+            };
             Content = root;
 
             PreviewKeyDown += (s, e) =>
@@ -334,9 +350,9 @@ namespace Quill.Ssms.Features.Paste
         }
 
         /// <summary>Shows the window for <paramref name="plan"/>; false when cancelled.</summary>
-        public static bool Ask(PastePlan plan, bool tempTable, IList<DbObject> tables)
+        public static bool Ask(PastePlan plan, IList<DbObject> tables)
         {
-            var w = new PasteWindow(plan, tempTable, tables);
+            var w = new PasteWindow(plan, tables);
             TabTheme.OwnBySsms(w);
             w.ShowDialog();
             if (!w._ok) return false;
@@ -347,6 +363,9 @@ namespace Quill.Ssms.Features.Paste
         // ---------------------------------------------------------------- the table
 
         private static string Label(DbObject o) => o.Schema + "." + o.Name;
+
+        /// <summary>The name typed is a temp table's (#name): created for the rows, nothing to suggest.</summary>
+        private bool Temp => PastePlan.IsTempName(_table.Text);
 
         private static string Typed(DbObject o)
         {
@@ -400,19 +419,30 @@ namespace Quill.Ssms.Features.Paste
         private void OnTableTyped()
         {
             if (_settingTable) return;
-            Apply(Named(_table.Text));
-            ShowSuggestions();
+            if (Temp)
+            {
+                _popup.IsOpen = false;
+                Apply(null);
+            }
+            else
+            {
+                Apply(Named(_table.Text));
+                ShowSuggestions();
+            }
+            UpdateTableHint();
         }
 
         private void UpdateTableHint()
         {
-            if (_temp)
+            bool temp = Temp;
+            _tempTip.Visibility = temp ? Visibility.Collapsed : Visibility.Visible;
+            if (temp)
             {
-                _tableHint.Text = "A new temp table, with these columns. It is dropped first if it exists.";
+                _tableHint.Text = "A new temp table for the rows: dropped first if it exists, then created with the columns ticked below.";
                 return;
             }
             if (_tables.Count == 0)
-                _tableHint.Text = "No table names to suggest (the query window isn't connected, or they are still loading). Leave it empty to type the name in the editor.";
+                _tableHint.Text = "No table names to suggest (the query window isn't connected, or they are still loading). Type a name, or leave it empty to type it in the editor.";
             else if (_applied != null && _matching.Contains(_applied))
                 _tableHint.Text = Label(_applied) + " has every column you copied" + (_matching.Count > 1 ? $" (so do {_matching.Count - 1} more, listed first)." : ".");
             else if (_applied != null)
@@ -425,7 +455,7 @@ namespace Quill.Ssms.Features.Paste
 
         private void ShowSuggestions()
         {
-            if (_temp || _tables.Count == 0 || !_table.IsKeyboardFocused) return;
+            if (Temp || _tables.Count == 0 || !_table.IsKeyboardFocused) return;
             string typed = _table.Text.Trim();
             int Score(DbObject o)
             {
@@ -533,12 +563,13 @@ namespace Quill.Ssms.Features.Paste
             for (int c = 0; c < _plan.Columns.Count; c++)
             {
                 var col = _plan.Columns[c];
-                _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 130 });
+                _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 130, MaxWidth = 280 });
                 var cc = new ColumnControls { Column = col };
 
                 cc.Include = new CheckBox { IsChecked = col.Include, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), ToolTip = "Insert this column" };
                 cc.Name = ThemedTextBox(col.Name);
                 cc.Name.MinWidth = 100;
+                cc.Name.MaxWidth = 230;
                 var head = new DockPanel { Margin = new Thickness(0, 0, 12, 5) };
                 head.Children.Add(Docked(cc.Include, Dock.Left));
                 head.Children.Add(cc.Name);

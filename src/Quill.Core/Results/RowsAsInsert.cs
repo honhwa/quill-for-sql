@@ -393,6 +393,15 @@ namespace Quill.Core.Results
         public List<PasteColumn> Columns { get; } = new List<PasteColumn>();
         /// <summary>The table's name as typed (schema.table, a #temp); empty: a placeholder to type in the editor.</summary>
         public string Table { get; set; } = "";
+        /// <summary>The table is a temp table (#name, ##name): it is created for the rows.</summary>
+        public bool TempTable => IsTempName(Table);
+
+        public static bool IsTempName(string name)
+        {
+            string n = (name ?? "").Trim();
+            return n.StartsWith("#") || n.StartsWith("[#");
+        }
+
         /// <summary>Some guess is only a guess: worth a look before pasting.</summary>
         public bool NeedsReview => Columns.Any(c => c.Question != null && !c.FromTable);
 

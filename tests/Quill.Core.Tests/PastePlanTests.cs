@@ -169,6 +169,33 @@ namespace Quill.Core.Tests
             Assert.Empty(Plan("1\tAnn\r\n2\tBen\r\n").TablesWithAllColumns(tables)); // no names to match
         }
 
+        [Theory]
+        [InlineData("#Staging", true)]
+        [InlineData("  ##Shared", true)]
+        [InlineData("[#My Rows]", true)]
+        [InlineData("dbo.Staging", false)]
+        [InlineData("", false)]
+        public void TempTable_FromTheName(string name, bool temp)
+        {
+            var p = Plan();
+            p.Table = name;
+            Assert.Equal(temp, p.TempTable);
+        }
+
+        [Fact]
+        public void Engine_AHashNameCreatesATempTable()
+        {
+            var e = new QuillEngine(new QuillSettings(), new FormatProfile());
+            var p = e.PlanPaste(Pets, Inv);
+            p.Table = "#Staging";
+            var x = e.PasteAsInsert(p, text: "", start: 0, length: 0);
+            Assert.Contains("CREATE TABLE #Staging", x.NewText);
+            p.Table = "dbo.Staging";
+            x = e.PasteAsInsert(p, text: "", start: 0, length: 0);
+            Assert.DoesNotContain("CREATE TABLE", x.NewText);
+            Assert.Contains("INSERT INTO dbo.Staging", x.NewText);
+        }
+
         [Fact]
         public void Engine_NamedTableNeedsNoPlaceholder()
         {

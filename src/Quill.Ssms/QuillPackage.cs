@@ -102,7 +102,7 @@ namespace Quill.Ssms
                 if (IsTabNameCommand(prgCmds[i].cmdID)) prgCmds[i].cmdf = TabNameStatus(prgCmds[i].cmdID);
                 if (prgCmds[i].cmdID == QuillCmd.NewSnippetFromSelection && !Features.Snippets.SnippetCommands.HasSelection())
                     prgCmds[i].cmdf = OleCmdFlags.Supported;
-                if ((prgCmds[i].cmdID == QuillCmd.PasteAsInsert || prgCmds[i].cmdID == QuillCmd.PasteAsInsertTemp) && !Features.Paste.PasteAsInsertCommands.CanPaste())
+                if (prgCmds[i].cmdID == QuillCmd.PasteAsInsert && !Features.Paste.PasteAsInsertCommands.CanPaste())
                     prgCmds[i].cmdf = OleCmdFlags.Supported | OleCmdFlags.Invisible;
             }
             return HResult.S_OK;
@@ -165,8 +165,7 @@ namespace Quill.Ssms
                         Features.Updates.UpdateWindow.ShowAbout();
                         break;
                     case QuillCmd.PasteAsInsert:
-                    case QuillCmd.PasteAsInsertTemp:
-                        Features.Paste.PasteAsInsertCommands.Paste(tempTable: nCmdID == QuillCmd.PasteAsInsertTemp);
+                        Features.Paste.PasteAsInsertCommands.Paste();
                         break;
                     case QuillCmd.CopyResultsAsCsv:
                         Features.ResultGrid.ResultGridCommands.CopyAsCsv();
@@ -202,7 +201,7 @@ namespace Quill.Ssms
             id == QuillCmd.RefreshSuggestions || id == QuillCmd.ExecutionHistory || id == QuillCmd.GenerateCrud ||
             id == QuillCmd.OpenSnippets || id == QuillCmd.CopyResultsAsCsv || id == Features.SettingsWindow.CommandId ||
             id == QuillCmd.TabList || id == QuillCmd.ReopenClosedTab || id == QuillCmd.NewSnippetFromSelection || id == QuillCmd.CheckForUpdates || id == QuillCmd.About ||
-            id == QuillCmd.PasteAsInsert || id == QuillCmd.PasteAsInsertTemp || IsTabNameCommand(id);
+            id == QuillCmd.PasteAsInsert || IsTabNameCommand(id);
 
         private static bool IsTabNameCommand(uint id) =>
             id == QuillCmd.RenameTab || id == QuillCmd.KeepTabName || id == QuillCmd.AutomaticTabName || id == QuillCmd.SsmsTabName;

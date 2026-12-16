@@ -239,6 +239,10 @@ namespace Quill.Core
             }
         }
 
+        /// <summary>Paste as INSERT for a plan, into a temp table created for the rows when the plan names one (#name).</summary>
+        public SnippetExpansion PasteAsInsert(Results.PastePlan plan, string text, int start, int length) =>
+            plan == null ? null : PasteAsInsert(plan, plan.TempTable, text, start, length);
+
         /// <summary>
         /// Paste as INSERT for a plan (its table, names, types and the columns left out), formatted with the profile.
         /// Replaces [start, start + length); the table's name is a placeholder while the plan names none. Null on failure.
