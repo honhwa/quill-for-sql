@@ -223,6 +223,18 @@
           <LocCanonicalName>.Quill.ScriptCreate</LocCanonicalName>
         </Strings>
       </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidShowInObjectExplorer" priority="0x0220" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpSqlEditorContextQuill" />
+        <Icon guid="ImageCatalogGuid" id="SQLServerObjectExplorer" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>Show in Object Explorer</ButtonText>
+          <CanonicalName>.Quill.ShowInObjectExplorer</CanonicalName>
+          <LocCanonicalName>.Quill.ShowInObjectExplorer</LocCanonicalName>
+        </Strings>
+      </Button>
       <Button guid="guidQuillCmdSet" id="cmdidRenameTab" priority="0x0100" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpDocTabQuill" />
         <Icon guid="ImageCatalogGuid" id="Rename" />
@@ -382,6 +394,8 @@
     <KeyBinding guid="guidVSStd2K" id="ECMD_FORMATSELECTION" editor="guidTextEditorScope" key1="K" mod1="Control" key2="F" mod2="Control" />
     <KeyBinding guid="guidQuillCmdSet" id="cmdidTabList" editor="guidVSStd97" key1="K" mod1="Control" key2="T" mod2="Control" />
     <KeyBinding guid="guidQuillCmdSet" id="cmdidReopenClosedTab" editor="guidVSStd97" key1="T" mod1="Control Shift" />
+    <!-- In SSMS's own scope for query windows, so it wins over any Global or Text Editor F12. -->
+    <KeyBinding guid="guidQuillCmdSet" id="cmdidShowInObjectExplorer" editor="guidSqlQueryEditor" key1="VK_F12" />
   </KeyBindings>
 
   <Symbols>
@@ -426,6 +440,7 @@
       <IDSymbol name="cmdidPasteAsInsert" value="0x0213" />
       <IDSymbol name="cmdidFindInDatabase" value="0x0214" />
       <IDSymbol name="cmdidScriptCreate" value="0x0215" />
+      <IDSymbol name="cmdidShowInObjectExplorer" value="0x0216" />
       <IDSymbol name="cmdidMyServersFirst" value="0x0400" />
     </GuidSymbol>
 
@@ -438,5 +453,7 @@
 
     <!-- "Text Editor" keyboard scope (GUID_TextEditorFactory). SSMS query windows inherit it. -->
     <GuidSymbol name="guidTextEditorScope" value="{8B382828-6202-11D1-8870-0000F87579D2}" />
+    <!-- SSMS's SQL Query Editor (SQLEditors.pkgdef), the "SQL Query Editor" key scope; the same in SSMS 19 and 22. -->
+    <GuidSymbol name="guidSqlQueryEditor" value="{B5A506EB-11BE-4782-9A18-21265C2CA0B4}" />
   </Symbols>
 </CommandTable>

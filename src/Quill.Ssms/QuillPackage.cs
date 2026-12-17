@@ -105,6 +105,7 @@ namespace Quill.Ssms
                 if (prgCmds[i].cmdID == QuillCmd.PasteAsInsert && !Features.Paste.PasteAsInsertCommands.CanPaste())
                     prgCmds[i].cmdf = OleCmdFlags.Supported | OleCmdFlags.Invisible;
                 if (prgCmds[i].cmdID == QuillCmd.ScriptCreate) Features.Search.ScriptObjectCommand.Status(ref prgCmds[i].cmdf, pCmdText);
+                if (prgCmds[i].cmdID == QuillCmd.ShowInObjectExplorer) Features.Search.ScriptObjectCommand.ShowStatus(ref prgCmds[i].cmdf);
             }
             return HResult.S_OK;
         }
@@ -152,6 +153,9 @@ namespace Quill.Ssms
                         break;
                     case QuillCmd.FindInDatabase:
                         Features.Search.SearchCommands.Open();
+                        break;
+                    case QuillCmd.ShowInObjectExplorer:
+                        Features.Search.ScriptObjectCommand.Show();
                         break;
                     case QuillCmd.ScriptCreate:
                         Features.Search.ScriptObjectCommand.Run();
@@ -208,7 +212,7 @@ namespace Quill.Ssms
             id == QuillCmd.RefreshSuggestions || id == QuillCmd.ExecutionHistory || id == QuillCmd.GenerateCrud ||
             id == QuillCmd.OpenSnippets || id == QuillCmd.CopyResultsAsCsv || id == Features.SettingsWindow.CommandId ||
             id == QuillCmd.TabList || id == QuillCmd.ReopenClosedTab || id == QuillCmd.NewSnippetFromSelection || id == QuillCmd.CheckForUpdates || id == QuillCmd.About ||
-            id == QuillCmd.PasteAsInsert || id == QuillCmd.FindInDatabase || id == QuillCmd.ScriptCreate || IsTabNameCommand(id);
+            id == QuillCmd.PasteAsInsert || id == QuillCmd.FindInDatabase || id == QuillCmd.ScriptCreate || id == QuillCmd.ShowInObjectExplorer || IsTabNameCommand(id);
 
         private static bool IsTabNameCommand(uint id) =>
             id == QuillCmd.RenameTab || id == QuillCmd.KeepTabName || id == QuillCmd.AutomaticTabName || id == QuillCmd.SsmsTabName;

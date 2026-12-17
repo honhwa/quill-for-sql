@@ -310,7 +310,7 @@ namespace Quill.Ssms.Features.ObjectExplorer
         }
 
         /// <summary>Not expanding, children enumerated (when Object Explorer says), and still in the tree.</summary>
-        private static bool Settled(TreeNode node) => node.TreeView != null && !Expanding(node) && Enumerated(node) != false;
+        internal static bool Settled(TreeNode node) => node.TreeView != null && !Expanding(node) && Enumerated(node) != false;
 
         /// <summary>ExplorerHierarchyNode.Expanding: building its children in the background ("(expanding...)").</summary>
         private static bool Expanding(TreeNode node) => SsmsConnection.Prop(node, "Expanding") as bool? == true;
@@ -326,14 +326,14 @@ namespace Quill.Ssms.Features.ObjectExplorer
         }
 
         /// <summary>The node's name without the "(expanding...)" its Text shows while loading.</summary>
-        private static string DisplayName(TreeNode node) => SsmsConnection.Prop(node, "DisplayName") as string ?? node.Text;
+        internal static string DisplayName(TreeNode node) => SsmsConnection.Prop(node, "DisplayName") as string ?? node.Text;
 
         /// <summary>ExplorerHierarchyNode.InvariantPath ("Server/Databases"): not translated, unlike the text.</summary>
         private static bool PathEndsWith(TreeNode node, string suffix) =>
             (SsmsConnection.Prop(node, "InvariantPath") as string)?.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) == true;
 
         /// <summary>The node's URN (ContainedItem.Context.Context), as in Server[@Name='x']/Database[@Name='y'].</summary>
-        private static string Urn(TreeNode node) =>
+        internal static string Urn(TreeNode node) =>
             SsmsConnection.Prop(SsmsConnection.Prop(SsmsConnection.Prop(node, "ContainedItem"), "Context"), "Context") as string;
 
         /// <summary>A copy of the node's connection: ObjectExplorer's internal Utils.GetUIConnectionWithDatabaseForNode.</summary>

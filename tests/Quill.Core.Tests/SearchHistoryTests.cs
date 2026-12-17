@@ -110,58 +110,92 @@ namespace Quill.Core.Tests
 
         private const string Server = "Server[@Name='sql-test-01']";
 
+        private static string Labels(ObjectExplorerStep[] path) => string.Join(" > ", path.Select(p => p.Label));
+
         [Fact]
-        public void Urn_TableAndModule()
+        public void Path_TablesViewsAndProgrammability()
         {
             var table = new SearchHit { Database = "Shop", Schema = "Sales", Name = "Orders", Type = "U " };
-            Assert.Equal(new[]
-            {
-                Server + "/Database[@Name='Shop']/Table[@Name='Orders' and @Schema='Sales']",
-                Server + "/Database[@Name='Shop']",
-            }, ObjectExplorerPath.For(table, Server));
+            var path = ObjectExplorerPath.Paths(table, Server).Single();
+            Assert.Equal("Sales > Tables > Sales.Orders", Labels(path));
+            Assert.True(path[0].Optional);
+            Assert.Equal(Server + "/Database[@Name='Shop']/Schema[@Name='Sales']", path[0].Urn);
+            Assert.Null(path[1].Urn);
+            Assert.Equal(Server + "/Database[@Name='Shop']/Table[@Name='Orders' and @Schema='Sales']", path[2].Urn);
 
             var proc = new SearchHit { Database = "O'Brien", Schema = "dbo", Name = "Get'Cart", Type = "P " };
-            Assert.Equal(Server + "/Database[@Name='O''Brien']/StoredProcedure[@Name='Get''Cart' and @Schema='dbo']", ObjectExplorerPath.For(proc, Server)[0]);
+            path = ObjectExplorerPath.Paths(proc, Server).Single();
+            Assert.Equal("dbo > Programmability > Stored Procedures > dbo.Get'Cart", Labels(path));
+            Assert.Equal(Server + "/Database[@Name='O''Brien']/StoredProcedure[@Name='Get''Cart' and @Schema='dbo']", path.Last().Urn);
 
             var function = new SearchHit { Database = "Shop", Schema = "Sales", Name = "CartTotal", Type = "IF" };
-            Assert.Equal(Server + "/Database[@Name='Shop']/UserDefinedFunction[@Name='CartTotal' and @Schema='Sales']", ObjectExplorerPath.For(function, Server)[0]);
+            path = ObjectExplorerPath.Paths(function, Server).Single();
+            Assert.Equal("Sales > Programmability > Functions > Table-valued Functions > Sales.CartTotal", Labels(path));
+            Assert.Equal(Server + "/Database[@Name='Shop']/UserDefinedFunction[@Name='CartTotal' and @Schema='Sales']", path.Last().Urn);
+
+            var scalar = new SearchHit { Database = "Shop", Schema = "dbo", Name = "Tax", Type = "FN" };
+            Assert.Equal("dbo > Programmability > Functions > Scalar-valued Functions > dbo.Tax", Labels(ObjectExplorerPath.Paths(scalar, Server).Single()));
+
+            var type = new SearchHit { Database = "Shop", Schema = "dbo", Name = "IdList", Type = "TT" };
+            Assert.Equal("dbo > Programmability > Types > User-Defined Table Types > dbo.IdList", Labels(ObjectExplorerPath.Paths(type, Server).Single()));
         }
 
         [Fact]
-        public void Urn_KeysTriggersAndDefaults_FallBackToTheirTable()
+        public void Path_KeysTriggersAndDefaults_GoThroughTheirTable()
         {
             var check = new SearchHit { Database = "Shop", Schema = "Sales", Name = "CK_Orders_Total", Type = "C ", ParentSchema = "Sales", ParentName = "Orders" };
-            Assert.Equal(new[]
-            {
-                Server + "/Database[@Name='Shop']/Table[@Name='Orders' and @Schema='Sales']/Check[@Name='CK_Orders_Total']",
-                Server + "/Database[@Name='Shop']/Table[@Name='Orders' and @Schema='Sales']",
-                Server + "/Database[@Name='Shop']",
-            }, ObjectExplorerPath.For(check, Server));
+            var path = ObjectExplorerPath.Paths(check, Server).Single();
+            Assert.Equal("Sales > Tables > Sales.Orders > Constraints > CK_Orders_Total", Labels(path));
+            Assert.Equal(Server + "/Database[@Name='Shop']/Table[@Name='Orders' and @Schema='Sales']/Check[@Name='CK_Orders_Total']", path.Last().Urn);
 
             var key = new SearchHit { Database = "Shop", Schema = "Sales", Name = "PK_Orders", Type = "PK", ParentSchema = "Sales", ParentName = "Orders" };
-            Assert.EndsWith("/Index[@Name='PK_Orders']", ObjectExplorerPath.For(key, Server)[0]);
+            path = ObjectExplorerPath.Paths(key, Server).Single();
+            Assert.Equal("Keys", path[3].Label);
+            Assert.EndsWith("/Index[@Name='PK_Orders']", path.Last().Urn);
 
             var dflt = new SearchHit { Database = "Shop", Schema = "Sales", Name = "DF_Orders_Status", Type = "D ", ParentSchema = "Sales", ParentName = "Orders" };
-            Assert.Equal(Server + "/Database[@Name='Shop']/Table[@Name='Orders' and @Schema='Sales']", ObjectExplorerPath.For(dflt, Server)[0]);
+            path = ObjectExplorerPath.Paths(dflt, Server).Single();
+            Assert.Equal("Constraints", path[3].Label);
+            Assert.Null(path.Last().Urn);
+            Assert.True(path.Last().IsObject);
 
             var trigger = new SearchHit { Database = "Shop", Schema = "Sales", Name = "Orders_Audit", Type = "TR", ParentSchema = "Sales", ParentName = "Orders" };
-            var urns = ObjectExplorerPath.For(trigger, Server);
-            Assert.EndsWith("/Table[@Name='Orders' and @Schema='Sales']/Trigger[@Name='Orders_Audit']", urns[0]);
-            Assert.EndsWith("/View[@Name='Orders' and @Schema='Sales']/Trigger[@Name='Orders_Audit']", urns[1]);
+            var paths = ObjectExplorerPath.Paths(trigger, Server);
+            Assert.Equal("Sales > Tables > Sales.Orders > Triggers > Orders_Audit", Labels(paths[0]));
+            Assert.Equal("Sales > Views > Sales.Orders > Triggers > Orders_Audit", Labels(paths[1]));
+            Assert.EndsWith("/View[@Name='Orders' and @Schema='Sales']/Trigger[@Name='Orders_Audit']", paths[1].Last().Urn);
 
             var ddl = new SearchHit { Database = "Shop", Name = "TrackChanges", Type = "TR" };
-            Assert.Equal(Server + "/Database[@Name='Shop']/DatabaseDdlTrigger[@Name='TrackChanges']", ObjectExplorerPath.For(ddl, Server)[0]);
+            path = ObjectExplorerPath.Paths(ddl, Server).Single();
+            Assert.Equal("Programmability > Database Triggers > TrackChanges", Labels(path));
+            Assert.Equal(Server + "/Database[@Name='Shop']/DatabaseDdlTrigger[@Name='TrackChanges']", path.Last().Urn);
         }
 
         [Fact]
-        public void Urn_Job_ThenTheAgent()
+        public void Path_Job_ThroughTheAgent()
         {
             var job = new SearchHit { Database = "msdb", Name = "Nightly load", Type = "JOB", JobId = "x", JobCategoryId = 3 };
-            Assert.Equal(new[]
-            {
-                Server + "/JobServer/Job[@Name='Nightly load' and @CategoryID='3']",
-                Server + "/JobServer",
-            }, ObjectExplorerPath.For(job, Server));
+            var path = ObjectExplorerPath.Paths(job, Server).Single();
+            Assert.Equal("SQL Server Agent > Jobs > Nightly load", Labels(path));
+            Assert.Equal(Server + "/JobServer", path[0].Urn);
+            Assert.Equal(Server + "/JobServer/Job[@Name='Nightly load' and @CategoryID='3']", path.Last().Urn);
+        }
+
+        [Fact]
+        public void Step_MatchesByUrnThenInvariantNameThenText()
+        {
+            var table = ObjectExplorerPath.Paths(new SearchHit { Database = "Shop", Schema = "Sales", Name = "Orders", Type = "U" }, Server).Single();
+            var folder = table[1];
+            Assert.Equal(2, folder.Match(Server + "/Database[@Name='Shop']", "UserTables", "Tables"));
+            Assert.Equal(1, folder.Match(Server + "/Database[@Name='Shop']", "Something", "Tables"));
+            Assert.Equal(0, folder.Match(Server + "/Database[@Name='Shop']", "Views", "Views"));
+
+            var own = table[2];
+            Assert.Equal(3, own.Match(Server.ToUpperInvariant() + "/Database[@Name='Shop']/Table[@Name='Orders' and @Schema='Sales']", null, null));
+            Assert.Equal(1, own.Match(null, null, "Sales.Orders (System-Versioned)"));
+            Assert.Equal(0, own.Match(null, null, "Sales.OrdersArchive"));
+            Assert.Equal(1, folder.Match(null, null, "Tables (filtered)"));
+            Assert.Equal(0, folder.Match(null, null, "Tables2"));
         }
     }
 }

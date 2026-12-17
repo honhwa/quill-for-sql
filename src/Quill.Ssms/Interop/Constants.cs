@@ -59,6 +59,7 @@ namespace Quill.Ssms.Interop
         public const uint PasteAsInsert = 0x0213;
         public const uint FindInDatabase = 0x0214;
         public const uint ScriptCreate = 0x0215;
+        public const uint ShowInObjectExplorer = 0x0216;
     }
 
     internal static class Std2KCmd

@@ -7,14 +7,17 @@ using Quill.Core.Crud;
 using Quill.Core.Search;
 using Quill.Ssms.CodeCompletion;
 using Quill.Ssms.Features.History;
+using Quill.Ssms.Features.ObjectExplorer;
 using Quill.Ssms.Interop;
 
 namespace Quill.Ssms.Features.Search
 {
     /// <summary>
-    /// The SQL editor's right-click Script CREATE TABLE (VIEW, PROCEDURE...): shown when the caret is on the name of
-    /// a table or other object in the connected database. Opens its CREATE script, laid out as SSMS's Script as
-    /// CREATE writes it (<see cref="SsmsScript"/>), in a new query window on the same connection and database.
+    /// The SQL editor's right-click Script CREATE TABLE (VIEW, PROCEDURE...) and Show in Object Explorer (F12): shown
+    /// when the caret is on the name of a table or other object in the connected database.
+    /// Script CREATE opens its CREATE script, laid out as SSMS's Script as CREATE writes it (<see cref="SsmsScript"/>;
+    /// a table's then formatted your way), in a new query window on the same connection and database.
+    /// Show in Object Explorer selects its node there (<see cref="ShowInObjectExplorer"/>).
     /// </summary>
     internal static class ScriptObjectCommand
     {
@@ -70,6 +73,93 @@ namespace Quill.Ssms.Features.Search
             }
             flags = OleCmdFlags.Supported | OleCmdFlags.Enabled;
             ObjectExplorer.MyServers.SetText(text, "Script CREATE " + target.Word);
+        }
+
+        /// <summary>
+        /// Show in Object Explorer: in the menu only on an object's name, but enabled everywhere, so F12 elsewhere
+        /// says why it did nothing.
+        /// </summary>
+        public static void ShowStatus(ref uint flags)
+        {
+            Target target = null;
+            try
+            {
+                target = Find(true);
+            }
+            catch (Exception ex)
+            {
+                QuillHost.LogOnce("show-oe-status", "Show in Object Explorer: menu status failed: " + ex.Message);
+            }
+            flags = OleCmdFlags.Supported | OleCmdFlags.Enabled | (target == null ? OleCmdFlags.Invisible : 0);
+        }
+
+        public static void Show()
+        {
+            try
+            {
+                var target = Find(false);
+                if (target == null)
+                {
+                    QuillHost.SetStatus("Quill: put the caret on the name of a table, view or procedure in a connected query window to show it in Object Explorer");
+                    return;
+                }
+                var c = target.Connection;
+                var o = target.Object;
+                string database = target.Database;
+                QuillHost.SetStatus("Quill: finding " + o.Schema + "." + o.Name + " in Object Explorer...");
+                Task.Run(async () =>
+                {
+                    // The database knows its type exactly (a trigger's table too); what Quill's list says if it cannot.
+                    try
+                    {
+                        using (var conn = new SqlConnection(c.ConnectionString(database)))
+                        {
+                            await conn.OpenAsync().ConfigureAwait(false);
+                            return await Identify(conn, database, o).ConfigureAwait(false) ?? Guess(database, o);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Write("Show in Object Explorer: could not look up the object's type, going by Quill's list: " + ex.Message);
+                        return Guess(database, o);
+                    }
+                }).ContinueWith(t =>
+                {
+                    try
+                    {
+                        ShowInObjectExplorer.Show(c, t.Result, message => QuillHost.SetStatus("Quill: " + message));
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Show in Object Explorer", ex);
+                        QuillHost.SetStatus("Quill: could not show it in Object Explorer - " + ex.Message);
+                    }
+                }, TaskScheduler.FromCurrentSynchronizationContext());
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Show in Object Explorer", ex);
+                QuillHost.SetStatus("Quill: could not show it in Object Explorer - " + ex.Message);
+            }
+        }
+
+        /// <summary>The object as a search result from what Quill's list knows (no trigger's table).</summary>
+        private static SearchHit Guess(string database, DbObject o)
+        {
+            string type;
+            switch (o.Kind)
+            {
+                case DbObjectKind.Table: type = "U"; break;
+                case DbObjectKind.View: type = "V"; break;
+                case DbObjectKind.Procedure: type = "P"; break;
+                case DbObjectKind.ScalarFunction: type = "FN"; break;
+                case DbObjectKind.TableFunction: type = "IF"; break;
+                case DbObjectKind.Synonym: type = "SN"; break;
+                case DbObjectKind.TableType: type = "TT"; break;
+                case DbObjectKind.Trigger: type = "TR"; break;
+                default: type = ""; break;
+            }
+            return new SearchHit { Database = database, Schema = o.Schema, Name = o.Name, Type = type };
         }
 
         public static void Run()
@@ -161,10 +251,9 @@ namespace Quill.Ssms.Features.Search
                     var hit = await Identify(conn, database, o).ConfigureAwait(false);
                     if (hit == null) return null;
                     // As SSMS scripts it; anything it does not cover (a CLR procedure...), as Find in Database's preview.
-                    string script = await SsmsScript.LoadAsync(conn, database, hit, DateTime.Now, CancellationToken.None).ConfigureAwait(false);
-                    bool ssms = script != null;
-                    if (!ssms) script = await ObjectPreview.LoadAsync(conn, hit, bracketing, CancellationToken.None).ConfigureAwait(false);
-                    return Tuple.Create(hit, script, ssms);
+                    string script = await SsmsScript.LoadAsync(conn, database, hit, DateTime.Now, CancellationToken.None).ConfigureAwait(false)
+                        ?? await ObjectPreview.LoadAsync(conn, hit, bracketing, CancellationToken.None).ConfigureAwait(false);
+                    return Tuple.Create(hit, script);
                 }
             }).ContinueWith(t =>
             {
@@ -184,7 +273,7 @@ namespace Quill.Ssms.Features.Search
                     }
                     var hit = t.Result.Item1;
                     string script = t.Result.Item2 ?? "";
-                    if (!t.Result.Item3 && !IsModule(hit) && script.Length > 0 && !script.StartsWith("--", StringComparison.Ordinal))
+                    if (!IsModule(hit) && script.Length > 0 && !script.StartsWith("--", StringComparison.Ordinal))
                     {
                         try
                         {
