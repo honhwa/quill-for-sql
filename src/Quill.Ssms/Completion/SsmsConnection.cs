@@ -68,9 +68,24 @@ namespace Quill.Ssms.CodeCompletion
                 if (factory == null) return null;
                 var wnd = Prop(factory, "CurrentlyActiveWndConnectionInfo");
                 if (wnd == null) return null;
-                var ui = Prop(wnd, "UIConnectionInfo");
-                if (ui == null) return null;
+                return FromUi(Prop(wnd, "UIConnectionInfo"));
+            }
+            catch (Exception ex)
+            {
+                QuillHost.LogOnce("conn-err:" + ex.GetType().Name, "Reading the SSMS connection failed: " + ex);
+                return null;
+            }
+        }
 
+        /// <summary>SSMS's UIConnectionInfo for a connection (a query window's, Object Explorer's), or null.</summary>
+        public object UiConnection { get; private set; }
+
+        /// <summary>A connection from SSMS's UIConnectionInfo (any query window's), or null without a server.</summary>
+        public static SsmsConnection FromUi(object ui)
+        {
+            try
+            {
+                if (ui == null) return null;
                 var c = new SsmsConnection
                 {
                     Server = Prop(ui, "ServerName") as string ?? "",
@@ -93,6 +108,7 @@ namespace Quill.Ssms.CodeCompletion
                     if (!string.IsNullOrEmpty(pw)) c._password = Secure(pw);
                     else if (Prop(ui, "InMemoryPassword") is SecureString ss) c._password = ss.Copy();
                 }
+                c.UiConnection = ui;
                 return c;
             }
             catch (Exception ex)

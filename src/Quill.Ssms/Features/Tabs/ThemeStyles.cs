@@ -8,9 +8,10 @@ namespace Quill.Ssms.Features.Tabs
 {
     /// <summary>
     /// Themes a Quill window in <see cref="TabTheme"/>'s colors: the colors under the resource keys the styles here
-    /// use (Bg.Input, Fg.Default, ...), styles for the controls more than one window uses (combo boxes, scroll bars,
-    /// tooltips), the system colors that default templates read (a scroll viewer's corner, a label's text), and a
-    /// dark title bar when dark. A window adds styles of its own on top, with the same keys.
+    /// use (Bg.Input, Fg.Default, ...), styles for the controls the windows share (buttons, combo boxes, check boxes,
+    /// lists with column headers, scroll bars, tooltips; keyed: Field for a text box, Row for a list row, Chip for an
+    /// on/off option), the system colors that default templates read (a label's text), and a dark title bar when
+    /// dark. A window adds styles of its own on top, with the same keys.
     /// </summary>
     internal static class ThemeStyles
     {
@@ -68,6 +69,208 @@ namespace Quill.Ssms.Features.Tabs
           <ControlTemplate.Triggers>
             <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Hover}' /></Trigger>
             <Trigger Property='IsSelected' Value='True'><Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Selected}' /></Trigger>
+            <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.5' /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType='Button'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='Background' Value='{DynamicResource Bg.Header}' />
+    <Setter Property='BorderBrush' Value='{DynamicResource Border.Input}' />
+    <Setter Property='BorderThickness' Value='1' />
+    <Setter Property='MinHeight' Value='26' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='Button'>
+          <Border x:Name='Bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}'
+                  CornerRadius='3' Padding='{TemplateBinding Padding}' SnapsToDevicePixels='True'>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='True' />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'>
+              <Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Hover}' />
+              <Setter TargetName='Bd' Property='BorderBrush' Value='{DynamicResource Fg.Faint}' />
+            </Trigger>
+            <Trigger Property='IsPressed' Value='True'><Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Selected}' /></Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Bd' Property='BorderBrush' Value='{DynamicResource Border.Focus}' /></Trigger>
+            <Trigger Property='IsEnabled' Value='False'>
+              <Setter Property='Foreground' Value='{DynamicResource Fg.Faint}' />
+              <Setter TargetName='Bd' Property='Background' Value='Transparent' />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key='Field' TargetType='TextBox'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='Background' Value='{DynamicResource Bg.Input}' />
+    <Setter Property='BorderBrush' Value='{DynamicResource Border.Input}' />
+    <Setter Property='CaretBrush' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='SelectionBrush' Value='{DynamicResource Border.Focus}' />
+    <Setter Property='BorderThickness' Value='1' />
+    <Setter Property='Padding' Value='4,0' />
+    <Setter Property='MinHeight' Value='26' />
+    <Setter Property='VerticalContentAlignment' Value='Center' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='TextBox'>
+          <Border x:Name='Bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}'
+                  CornerRadius='3' SnapsToDevicePixels='True'>
+            <ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bd' Property='BorderBrush' Value='{DynamicResource Fg.Faint}' /></Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Bd' Property='BorderBrush' Value='{DynamicResource Border.Focus}' /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType='ListView'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='Background' Value='{DynamicResource Bg.Input}' />
+    <Setter Property='BorderBrush' Value='{DynamicResource Border.Input}' />
+  </Style>
+  <!-- The list's scroll viewer: the default draws white lines in the scroll bars' corner. -->
+  <Style x:Key='{x:Static GridView.GridViewScrollViewerStyleKey}' TargetType='ScrollViewer'>
+    <Setter Property='Focusable' Value='False' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ScrollViewer'>
+          <Grid Background='{TemplateBinding Background}' SnapsToDevicePixels='True'>
+            <Grid.ColumnDefinitions><ColumnDefinition Width='*' /><ColumnDefinition Width='Auto' /></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height='*' /><RowDefinition Height='Auto' /></Grid.RowDefinitions>
+            <DockPanel Margin='{TemplateBinding Padding}'>
+              <ScrollViewer DockPanel.Dock='Top' HorizontalScrollBarVisibility='Hidden' VerticalScrollBarVisibility='Hidden' Focusable='False'>
+                <GridViewHeaderRowPresenter SnapsToDevicePixels='{TemplateBinding SnapsToDevicePixels}'
+                    Columns='{Binding TemplatedParent.View.Columns, RelativeSource={RelativeSource TemplatedParent}}'
+                    ColumnHeaderContainerStyle='{Binding TemplatedParent.View.ColumnHeaderContainerStyle, RelativeSource={RelativeSource TemplatedParent}}'
+                    ColumnHeaderTemplate='{Binding TemplatedParent.View.ColumnHeaderTemplate, RelativeSource={RelativeSource TemplatedParent}}'
+                    ColumnHeaderTemplateSelector='{Binding TemplatedParent.View.ColumnHeaderTemplateSelector, RelativeSource={RelativeSource TemplatedParent}}'
+                    ColumnHeaderStringFormat='{Binding TemplatedParent.View.ColumnHeaderStringFormat, RelativeSource={RelativeSource TemplatedParent}}'
+                    AllowsColumnReorder='{Binding TemplatedParent.View.AllowsColumnReorder, RelativeSource={RelativeSource TemplatedParent}}'
+                    ColumnHeaderContextMenu='{Binding TemplatedParent.View.ColumnHeaderContextMenu, RelativeSource={RelativeSource TemplatedParent}}'
+                    ColumnHeaderToolTip='{Binding TemplatedParent.View.ColumnHeaderToolTip, RelativeSource={RelativeSource TemplatedParent}}' />
+              </ScrollViewer>
+              <ScrollContentPresenter x:Name='PART_ScrollContentPresenter' KeyboardNavigation.DirectionalNavigation='Local'
+                  CanContentScroll='{TemplateBinding CanContentScroll}' CanHorizontallyScroll='False' CanVerticallyScroll='False' />
+            </DockPanel>
+            <ScrollBar x:Name='PART_HorizontalScrollBar' Grid.Row='1' Orientation='Horizontal' Cursor='Arrow'
+                Maximum='{TemplateBinding ScrollableWidth}' ViewportSize='{TemplateBinding ViewportWidth}' Value='{TemplateBinding HorizontalOffset}'
+                Visibility='{TemplateBinding ComputedHorizontalScrollBarVisibility}' />
+            <ScrollBar x:Name='PART_VerticalScrollBar' Grid.Column='1' Cursor='Arrow'
+                Maximum='{TemplateBinding ScrollableHeight}' ViewportSize='{TemplateBinding ViewportHeight}' Value='{TemplateBinding VerticalOffset}'
+                Visibility='{TemplateBinding ComputedVerticalScrollBarVisibility}' />
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType='GridViewColumnHeader'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Muted}' />
+    <Setter Property='Background' Value='{DynamicResource Bg.Header}' />
+    <Setter Property='HorizontalContentAlignment' Value='Left' />
+    <Setter Property='Padding' Value='7,4' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='GridViewColumnHeader'>
+          <Grid>
+            <Border x:Name='Bd' Background='{TemplateBinding Background}' BorderBrush='{DynamicResource Border.Input}' BorderThickness='0,0,1,1' Padding='{TemplateBinding Padding}'>
+              <ContentPresenter HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='Center' RecognizesAccessKey='True' />
+            </Border>
+            <Thumb x:Name='PART_HeaderGripper' HorizontalAlignment='Right' Width='8' Margin='0,0,-4,0'>
+              <Thumb.Template><ControlTemplate TargetType='Thumb'><Border Background='Transparent' /></ControlTemplate></Thumb.Template>
+            </Thumb>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property='Role' Value='Padding'>
+              <Setter TargetName='Bd' Property='BorderThickness' Value='0,0,0,1' />
+              <Setter TargetName='PART_HeaderGripper' Property='Visibility' Value='Collapsed' />
+            </Trigger>
+            <Trigger Property='Role' Value='Floating'><Setter TargetName='Bd' Property='Opacity' Value='0.8' /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key='Row' TargetType='ListViewItem'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='Padding' Value='0,3' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ListViewItem'>
+          <Border x:Name='Bd' Background='Transparent' Padding='{TemplateBinding Padding}' SnapsToDevicePixels='True'>
+            <GridViewRowPresenter Columns='{TemplateBinding GridView.ColumnCollection}' Content='{TemplateBinding Content}' VerticalAlignment='Center' />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Hover}' /></Trigger>
+            <Trigger Property='IsSelected' Value='True'><Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Selected}' /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType='CheckBox'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='Cursor' Value='Hand' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='CheckBox'>
+          <StackPanel Orientation='Horizontal' Background='Transparent'>
+            <Border x:Name='Box' Width='15' Height='15' CornerRadius='3' BorderThickness='1' VerticalAlignment='Center'
+                    Background='{DynamicResource Bg.Input}' BorderBrush='{DynamicResource Fg.Faint}'>
+              <Grid>
+                <Path x:Name='Tick' Data='M 3,7.5 L 6,10.5 L 12,4' Stroke='{DynamicResource Fg.OnAccent}' StrokeThickness='1.7' Visibility='Collapsed' />
+                <Rectangle x:Name='Dash' Width='7' Height='1.7' Fill='{DynamicResource Fg.OnAccent}' Visibility='Collapsed' />
+              </Grid>
+            </Border>
+            <ContentPresenter x:Name='Text' Margin='7,0,0,0' VerticalAlignment='Center' RecognizesAccessKey='True' />
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsChecked' Value='True'>
+              <Setter TargetName='Box' Property='Background' Value='{DynamicResource Accent}' />
+              <Setter TargetName='Box' Property='BorderBrush' Value='{DynamicResource Accent}' />
+              <Setter TargetName='Tick' Property='Visibility' Value='Visible' />
+            </Trigger>
+            <Trigger Property='IsChecked' Value='{x:Null}'>
+              <Setter TargetName='Box' Property='Background' Value='{DynamicResource Accent}' />
+              <Setter TargetName='Box' Property='BorderBrush' Value='{DynamicResource Accent}' />
+              <Setter TargetName='Dash' Property='Visibility' Value='Visible' />
+            </Trigger>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Box' Property='BorderBrush' Value='{DynamicResource Border.Focus}' /></Trigger>
+            <Trigger Property='Content' Value='{x:Null}'><Setter TargetName='Text' Property='Margin' Value='0' /></Trigger>
+            <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.5' /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!-- An on/off option that reads as a word: Match case, Whole word, Names... -->
+  <Style x:Key='Chip' TargetType='ToggleButton'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Muted}' />
+    <Setter Property='Background' Value='Transparent' />
+    <Setter Property='BorderBrush' Value='{DynamicResource Border.Input}' />
+    <Setter Property='Padding' Value='9,3' />
+    <Setter Property='MinHeight' Value='26' />
+    <Setter Property='Cursor' Value='Hand' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ToggleButton'>
+          <Border x:Name='Bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='13'
+                  Padding='{TemplateBinding Padding}' SnapsToDevicePixels='True'>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='True' />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Hover}' /></Trigger>
+            <Trigger Property='IsChecked' Value='True'>
+              <Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Selected}' />
+              <Setter TargetName='Bd' Property='BorderBrush' Value='{DynamicResource Border.Focus}' />
+              <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+            </Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Bd' Property='BorderBrush' Value='{DynamicResource Border.Focus}' /></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -170,6 +373,9 @@ namespace Quill.Ssms.Features.Tabs
             r["Fg.Default"] = t.Text;
             r["Fg.Muted"] = t.Muted;
             r["Fg.Faint"] = t.Faint;
+            r["Fg.OnAccent"] = t.OnAccent;
+            r["Accent"] = t.Accent;
+            r["Bg.Match"] = t.Match;
             r["Scroll.Thumb"] = t.Faint;
             r["Scroll.ThumbHover"] = t.Muted;
             // Default templates that read the system colors follow the theme too.

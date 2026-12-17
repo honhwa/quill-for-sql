@@ -125,6 +125,16 @@
           <LocCanonicalName>.Quill.ExecutionHistory</LocCanonicalName>
         </Strings>
       </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidFindInDatabase" priority="0x0150" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Icon guid="ImageCatalogGuid" id="Search" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>Find in &amp;Database...</ButtonText>
+          <CanonicalName>.Quill.FindInDatabase</CanonicalName>
+          <LocCanonicalName>.Quill.FindInDatabase</LocCanonicalName>
+        </Strings>
+      </Button>
       <Button guid="guidQuillCmdSet" id="cmdidGenerateCrud" priority="0x0200" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
         <Icon guid="ImageCatalogGuid" id="StoredProcedureScript" />
@@ -400,6 +410,7 @@
       <IDSymbol name="cmdidEditMyServers" value="0x0211" />
       <IDSymbol name="cmdidAbout" value="0x0212" />
       <IDSymbol name="cmdidPasteAsInsert" value="0x0213" />
+      <IDSymbol name="cmdidFindInDatabase" value="0x0214" />
       <IDSymbol name="cmdidMyServersFirst" value="0x0400" />
     </GuidSymbol>
 

@@ -87,6 +87,13 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
 
   https://github.com/user-attachments/assets/3042063b-ffeb-47db-ab12-6229802ae0a7
 
+- **Find in Database:** search a server's tables, views, procedures, functions, triggers, keys and
+  Agent jobs by name, by the SQL inside them, or by their columns, as you type: every procedure that
+  uses a column, or the comment you half remember. Each result shows the line it matched; the preview
+  marks every match (F3 steps through them), and Enter opens the object in a new query window on the
+  same database, as ALTER, with the match selected. Options for case, whole words and wildcards.
+  Tools > Quill > Find in Database (or right-click > Quill in a query window) starts with the selected
+  text or the name at the caret.
 - **My Servers:** the servers you use most, one click away on the toolbar, under names you choose
   (such as Cloud Prod). Each can connect when SSMS starts, open a query window on your database
   (and select it in Object Explorer) whenever you connect, and give its databases (all of them, or
@@ -139,7 +146,7 @@ exception: Quill for SSMS asks GitHub for the latest Quill release when SSMS sta
 request contains nothing about you beyond what any web request does (see
 [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)).
 Turn it off in Quill Settings > Updates. Quill also reads object names from the SQL Servers you connect
-to, for completion; that stays on your machine.
+to, for completion, and their SQL when you use Find in Database; that stays on your machine.
 
 ## Building
 

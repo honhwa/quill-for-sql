@@ -56,6 +56,48 @@ namespace Quill.Ssms.Features.History
             return ToClipboard(text, true);
         }
 
+        /// <summary>
+        /// Opens <paramref name="text"/> in a new query window on <paramref name="uiConnection"/> (SSMS's UIConnectionInfo:
+        /// a copy, set to <paramref name="database"/>), with <paramref name="selectLength"/> characters selected at
+        /// <paramref name="select"/> (one line) and scrolled into view. Returns a status bar message. UI thread.
+        /// </summary>
+        public static string OpenOn(string text, object uiConnection, string server, string database, int select = 0, int selectLength = 0)
+        {
+            text = text ?? "";
+            object docView = null;
+            bool connected = false;
+            try
+            {
+                var factory = ScriptFactory();
+                var create = factory != null ? FindCreateNewBlankScript(factory.GetType()) : null;
+                if (create != null)
+                {
+                    object connection = null;
+                    if (uiConnection != null)
+                    {
+                        // Copy() clones AdvancedOptions, so the window it came from is not touched.
+                        connection = uiConnection.GetType().GetMethod("Copy", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null)?.Invoke(uiConnection, null);
+                        if (connection != null && !string.IsNullOrEmpty(database) && SsmsConnection.Prop(connection, "AdvancedOptions") is NameValueCollection options)
+                            options["DATABASE"] = database;
+                        connected = connection != null;
+                    }
+                    var scriptType = Enum.ToObject(create.GetParameters()[0].ParameterType, 0); // ScriptType.Sql
+                    docView = create.Invoke(factory, new[] { scriptType, connection, null });
+                }
+            }
+            catch (Exception ex)
+            {
+                QuillHost.LogOnce("search-open:" + ex.GetType().Name, "Opening a query window on a connection failed: " + Unwrap(ex));
+            }
+            if (docView is IVsCodeWindow codeWindow)
+            {
+                codeWindow.GetBuffer(out IVsTextLines lines);
+                codeWindow.GetPrimaryView(out IVsTextView view);
+                if (Insert(lines, view, text, select, selectLength)) return Opened(connected, server, database);
+            }
+            return docView != null ? ToClipboard(text, true) : Open(text, server, database);
+        }
+
         private static string Opened(bool connected, string server, string database)
         {
             if (connected) return "Quill: opened in a new query window on " + server + (string.IsNullOrEmpty(database) ? "" : "." + database);
@@ -159,8 +201,8 @@ namespace Quill.Ssms.Features.History
                 ?? type.GetInterfaces().SelectMany(i => i.GetMethods()).FirstOrDefault(Matches);
         }
 
-        /// <summary>Replaces the whole buffer with the text and puts the caret at the start.</summary>
-        private static bool Insert(IVsTextLines lines, IVsTextView view, string text)
+        /// <summary>Replaces the whole buffer with the text; the caret at the start, or the given part selected.</summary>
+        private static bool Insert(IVsTextLines lines, IVsTextView view, string text, int select = 0, int selectLength = 0)
         {
             if (lines == null) return false;
             try
@@ -177,7 +219,16 @@ namespace Quill.Ssms.Features.History
                 }
                 if (view != null)
                 {
-                    view.SetCaretPos(0, 0);
+                    LineAndColumn(text, select, out int line, out int column);
+                    if (selectLength > 0)
+                    {
+                        view.SetSelection(line, column, line, column + selectLength);
+                        view.CenterLines(Math.Max(0, line - 8), 17);
+                    }
+                    else
+                    {
+                        view.SetCaretPos(line, column);
+                    }
                     view.SendExplicitFocus();
                 }
                 return true;
@@ -187,6 +238,25 @@ namespace Quill.Ssms.Features.History
                 Log.Error("History: inserting into the new query window", ex);
                 return false;
             }
+        }
+
+        /// <summary>Where <paramref name="offset"/> is in <paramref name="text"/>: 0-based line and column (\r\n, \n or \r line breaks).</summary>
+        private static void LineAndColumn(string text, int offset, out int line, out int column)
+        {
+            line = 0;
+            int lineStart = 0;
+            offset = Math.Max(0, Math.Min(offset, text.Length));
+            for (int i = 0; i < offset; i++)
+            {
+                char c = text[i];
+                if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n') continue;
+                if (c == '\n' || c == '\r')
+                {
+                    line++;
+                    lineStart = i + 1;
+                }
+            }
+            column = offset - lineStart;
         }
 
         private static bool RunDteCommand(string command)

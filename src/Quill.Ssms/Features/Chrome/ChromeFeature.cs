@@ -102,6 +102,12 @@ namespace Quill.Ssms.Features.Chrome
         /// <summary>The active document's query window, or null (UI thread).</summary>
         internal static QueryWindow ActiveQueryWindow() => _started ? ActiveWindow() : null;
 
+        /// <summary>The open query windows (a copy), for other features.</summary>
+        internal static List<QueryWindow> QueryWindows()
+        {
+            lock (Gate) return Windows.Where(w => !w.Closed).ToList();
+        }
+
         // ---------------------------------------------------------------- scheduling
 
         private static void ScheduleRefresh(QueryWindow window)

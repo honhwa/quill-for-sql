@@ -149,6 +149,9 @@ namespace Quill.Ssms
                     case QuillCmd.ExecutionHistory:
                         Features.History.HistoryCommands.ShowHistory();
                         break;
+                    case QuillCmd.FindInDatabase:
+                        Features.Search.SearchCommands.Open();
+                        break;
                     case QuillCmd.GenerateCrud:
                         Features.Crud.CrudCommands.Generate();
                         break;
@@ -201,7 +204,7 @@ namespace Quill.Ssms
             id == QuillCmd.RefreshSuggestions || id == QuillCmd.ExecutionHistory || id == QuillCmd.GenerateCrud ||
             id == QuillCmd.OpenSnippets || id == QuillCmd.CopyResultsAsCsv || id == Features.SettingsWindow.CommandId ||
             id == QuillCmd.TabList || id == QuillCmd.ReopenClosedTab || id == QuillCmd.NewSnippetFromSelection || id == QuillCmd.CheckForUpdates || id == QuillCmd.About ||
-            id == QuillCmd.PasteAsInsert || IsTabNameCommand(id);
+            id == QuillCmd.PasteAsInsert || id == QuillCmd.FindInDatabase || IsTabNameCommand(id);
 
         private static bool IsTabNameCommand(uint id) =>
             id == QuillCmd.RenameTab || id == QuillCmd.KeepTabName || id == QuillCmd.AutomaticTabName || id == QuillCmd.SsmsTabName;
