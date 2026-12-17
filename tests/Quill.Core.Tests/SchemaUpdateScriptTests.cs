@@ -143,5 +143,18 @@ namespace Quill.Core.Tests
             Assert.Contains("ALTER DATABASE [Shop] SET ANSI_NULLS ON;\nGO\nIF @@ERROR <> 0 SET NOEXEC ON;", script);
             Assert.Contains("what ran before the error stays", script);
         }
+
+        [Fact]
+        public void Cosmetic_CommentsSpacingCaseBracketsAndSemicolons()
+        {
+            string stored = "-- Lists the orders\nCREATE PROCEDURE dbo.GetOrders @Id int AS\nSELECT o.Id, o.Total FROM Sales.Orders o WHERE o.CustomerId = @Id;";
+            Assert.True(Cosmetic.Same(stored,
+                "-- Lists the ORDERS (fixed a typo)\ncreate procedure [dbo].[GetOrders]\n    @id INT\nas\n/* tidied */\nselect o.id, o.total\nfrom sales.orders o\nwhere o.customerid = @ID"));
+            // What it does differs: a column, a value in a string, a number.
+            Assert.False(Cosmetic.Same(stored, stored.Replace("o.Total", "o.Subtotal")));
+            Assert.False(Cosmetic.Same("SELECT 'Open'", "SELECT 'OPEN'"));
+            Assert.False(Cosmetic.Same("SELECT 1", "SELECT 2"));
+            Assert.False(Cosmetic.Same("SELECT 1", null));
+        }
     }
 }

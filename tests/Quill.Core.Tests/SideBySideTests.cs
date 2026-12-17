@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Quill.Core.Compare;
 using Xunit;
@@ -56,6 +57,27 @@ namespace Quill.Core.Tests
         public void SeparateChangesAreFoundSeparately()
         {
             var s = SideBySide.Of("a\nb\nc\nd\ne\nf", "a\nB\nc\nd\nE\nf");
+            Assert.Equal(new[] { 1, 4 }, s.Changes);
+        }
+
+        [Fact]
+        public void Loose_SpacingAndCaseAreTheSame()
+        {
+            var strict = SideBySide.Of("SELECT  a,\n  b\nFROM t", "select a,\n    b\nFROM T");
+            Assert.Equal(new[] { 0 }, strict.Changes);
+            var loose = SideBySide.Of("SELECT  a,\n  b\nFROM t", "select a,\n    b\nFROM T", loose: true);
+            Assert.Empty(loose.Changes);
+            // Each side still shows its own text.
+            Assert.Equal("select a,\n    b\nFROM T", loose.Right);
+        }
+
+        [Fact]
+        public void Runs_TheMarkedRowsOfEachSide()
+        {
+            // Two lines become one, then a line is added.
+            var s = SideBySide.Of("a\nb\nc\nd\ne", "a\nX\nd\nY\ne");
+            Assert.Equal(new[] { new KeyValuePair<int, int>(1, 2) }, s.LeftRuns);
+            Assert.Equal(new[] { new KeyValuePair<int, int>(1, 1), new KeyValuePair<int, int>(4, 1) }, s.RightRuns);
             Assert.Equal(new[] { 1, 4 }, s.Changes);
         }
     }

@@ -310,6 +310,34 @@ namespace Quill.Ssms.Features.Compare
             }
         }
 
+        /// <summary>Properties that change what code does without showing in its script.</summary>
+        private static readonly HashSet<string> NotInScript = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "IsAnsiNullsOn", "IsQuotedIdentifierOn" };
+
+        /// <summary>
+        /// A change only in comments, white space, letter case, brackets or semicolons (Quill.Core's Cosmetic),
+        /// with no setting that is not in the script (ANSI_NULLS, QUOTED_IDENTIFIER) changed.
+        /// </summary>
+        public bool IsCosmetic(DacDifference item)
+        {
+            if (item.Action != CompareAction.Change) return false;
+            Scripts(item, out string source, out string target);
+            if (source == null || target == null) return false;
+            lock (_lock)
+                if (Touches(item.Raw)) return false;
+            return Quill.Core.Compare.Cosmetic.Same(source, target);
+        }
+
+        private static bool Touches(object difference)
+        {
+            if (!(DacCompare.Get(difference, "Children") is IEnumerable children)) return false;
+            foreach (var child in children)
+            {
+                if (NotInScript.Contains(Convert.ToString(DacCompare.Get(child, "Name") ?? ""))) return true;
+                if (Touches(child)) return true;
+            }
+            return false;
+        }
+
         private static string Script(object tsqlObject)
         {
             if (tsqlObject == null) return null;

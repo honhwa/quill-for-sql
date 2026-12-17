@@ -28,14 +28,23 @@ namespace Quill.Core.Compare
         /// <summary>The row each change starts at (0-based), for going from one to the next.</summary>
         public List<int> Changes { get; } = new List<int>();
 
+        /// <summary>(first row, rows) of each run of marked lines in <see cref="Left"/>: where a scroll bar marks them.</summary>
+        public List<KeyValuePair<int, int>> LeftRuns { get; } = new List<KeyValuePair<int, int>>();
+
+        /// <summary>(first row, rows) of each run of marked lines in <see cref="Right"/>.</summary>
+        public List<KeyValuePair<int, int>> RightRuns { get; } = new List<KeyValuePair<int, int>>();
+
         public int Rows { get; private set; }
 
-        /// <summary>Lines up <paramref name="left"/> and <paramref name="right"/> (either may be null: nothing on that side).</summary>
-        public static SideBySide Of(string left, string right)
+        /// <summary>
+        /// Lines up <paramref name="left"/> and <paramref name="right"/> (either may be null: nothing on that side).
+        /// <paramref name="loose"/>: lines that differ only in white space or letter case are the same.
+        /// </summary>
+        public static SideBySide Of(string left, string right, bool loose = false)
         {
             var a = Lines(left);
             var b = Lines(right);
-            var rows = Align(a, b);
+            var rows = Align(a, b, loose ? a.Select(Cosmetic.LineKey).ToList() : a, loose ? b.Select(Cosmetic.LineKey).ToList() : b);
             int width = 0;
             foreach (var r in rows)
                 width = Math.Max(width, Math.Max(r.Left?.Length ?? 0, r.Right?.Length ?? 0));
@@ -55,12 +64,22 @@ namespace Quill.Core.Compare
                 }
                 Put(l, row.Left, row.Changed && row.Left != null, width, result.LeftMarks);
                 Put(rt, row.Right, row.Changed && row.Right != null, width, result.RightMarks);
+                Run(result.LeftRuns, i, row.Changed && row.Left != null);
+                Run(result.RightRuns, i, row.Changed && row.Right != null);
                 if (row.Changed && !inChange) result.Changes.Add(i);
                 inChange = row.Changed;
             }
             result.Left = l.ToString();
             result.Right = rt.ToString();
             return result;
+        }
+
+        private static void Run(List<KeyValuePair<int, int>> runs, int row, bool marked)
+        {
+            if (!marked) return;
+            int last = runs.Count - 1;
+            if (last >= 0 && runs[last].Key + runs[last].Value == row) runs[last] = new KeyValuePair<int, int>(runs[last].Key, runs[last].Value + 1);
+            else runs.Add(new KeyValuePair<int, int>(row, 1));
         }
 
         private static void Put(StringBuilder sb, string line, bool mark, int width, List<KeyValuePair<int, int>> marks)
@@ -101,13 +120,14 @@ namespace Quill.Core.Compare
             return sb.ToString().TrimEnd();
         }
 
-        private static List<Row> Align(List<string> a, List<string> b)
+        /// <summary>The rows: <paramref name="ka"/> and <paramref name="kb"/> are the lines as they compare.</summary>
+        private static List<Row> Align(List<string> a, List<string> b, List<string> ka, List<string> kb)
         {
             var rows = new List<Row>();
             int start = 0;
-            while (start < a.Count && start < b.Count && a[start] == b[start]) start++;
+            while (start < a.Count && start < b.Count && ka[start] == kb[start]) start++;
             int endA = a.Count, endB = b.Count;
-            while (endA > start && endB > start && a[endA - 1] == b[endB - 1])
+            while (endA > start && endB > start && ka[endA - 1] == kb[endB - 1])
             {
                 endA--;
                 endB--;
@@ -118,7 +138,7 @@ namespace Quill.Core.Compare
             if (n > 0 || m > 0)
             {
                 if ((long)n * m > MaxCells) Hunk(rows, a.GetRange(start, n), b.GetRange(start, m));
-                else Middle(rows, a.GetRange(start, n), b.GetRange(start, m));
+                else Middle(rows, a.GetRange(start, n), b.GetRange(start, m), ka.GetRange(start, n), kb.GetRange(start, m));
             }
 
             for (int i = 0; i < a.Count - endA; i++) rows.Add(new Row { Left = a[endA + i], Right = b[endB + i] });
@@ -126,19 +146,19 @@ namespace Quill.Core.Compare
         }
 
         /// <summary>The longest common lines kept on the same rows, what is between them a change.</summary>
-        private static void Middle(List<Row> rows, List<string> a, List<string> b)
+        private static void Middle(List<Row> rows, List<string> a, List<string> b, List<string> ka, List<string> kb)
         {
             int n = a.Count, m = b.Count;
             var lcs = new int[n + 1, m + 1];
             for (int i = n - 1; i >= 0; i--)
                 for (int j = m - 1; j >= 0; j--)
-                    lcs[i, j] = a[i] == b[j] ? lcs[i + 1, j + 1] + 1 : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
+                    lcs[i, j] = ka[i] == kb[j] ? lcs[i + 1, j + 1] + 1 : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
             int x = 0, y = 0;
             var left = new List<string>();
             var right = new List<string>();
             while (x < n || y < m)
             {
-                if (x < n && y < m && a[x] == b[y])
+                if (x < n && y < m && ka[x] == kb[y])
                 {
                     Hunk(rows, left, right);
                     left.Clear();

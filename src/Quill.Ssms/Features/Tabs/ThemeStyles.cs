@@ -104,6 +104,38 @@ namespace Quill.Ssms.Features.Tabs
       </Setter.Value>
     </Setter>
   </Style>
+  <Style x:Key='Primary' TargetType='Button'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.OnAccent}' />
+    <Setter Property='Background' Value='{DynamicResource Accent}' />
+    <Setter Property='BorderBrush' Value='{DynamicResource Accent}' />
+    <Setter Property='BorderThickness' Value='1' />
+    <Setter Property='MinHeight' Value='26' />
+    <Setter Property='Cursor' Value='Hand' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='Button'>
+          <Grid SnapsToDevicePixels='True'>
+            <Border x:Name='Bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='3' />
+            <Border x:Name='Shade' Background='White' Opacity='0' CornerRadius='3' />
+            <ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='True' />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Shade' Property='Opacity' Value='0.14' /></Trigger>
+            <Trigger Property='IsPressed' Value='True'>
+              <Setter TargetName='Shade' Property='Background' Value='Black' />
+              <Setter TargetName='Shade' Property='Opacity' Value='0.14' />
+            </Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Bd' Property='BorderBrush' Value='{DynamicResource Fg.Default}' /></Trigger>
+            <Trigger Property='IsEnabled' Value='False'>
+              <Setter Property='Foreground' Value='{DynamicResource Fg.Faint}' />
+              <Setter TargetName='Bd' Property='Background' Value='Transparent' />
+              <Setter TargetName='Bd' Property='BorderBrush' Value='{DynamicResource Border.Input}' />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style x:Key='Field' TargetType='TextBox'>
     <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
     <Setter Property='Background' Value='{DynamicResource Bg.Input}' />
@@ -400,6 +432,25 @@ namespace Quill.Ssms.Features.Tabs
 </ResourceDictionary>";
 
         /// <summary>Themes <paramref name="window"/> (call before its content is built).</summary>
+        /// <summary>A chevron (left or right) drawn at a readable size, in <paramref name="owner"/>'s text color.</summary>
+        public static FrameworkElement Chevron(bool left, System.Windows.Controls.Control owner)
+        {
+            var path = new System.Windows.Shapes.Path
+            {
+                Data = System.Windows.Media.Geometry.Parse(left ? "M5.5,1 L1,5.5 L5.5,10" : "M1,1 L5.5,5.5 L1,10"),
+                StrokeThickness = 1.6,
+                StrokeStartLineCap = System.Windows.Media.PenLineCap.Round,
+                StrokeEndLineCap = System.Windows.Media.PenLineCap.Round,
+                StrokeLineJoin = System.Windows.Media.PenLineJoin.Round,
+                Width = 7,
+                Height = 11,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { Source = owner });
+            return path;
+        }
+
         public static void Apply(Window window, TabTheme t)
         {
             window.Background = t.Window;

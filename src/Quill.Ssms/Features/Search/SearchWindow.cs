@@ -392,6 +392,8 @@ namespace Quill.Ssms.Features.Search
             var actions = new StackPanel { Orientation = Orientation.Horizontal };
             _previous.MinWidth = 30;
             _next.MinWidth = 30;
+            _previous.Content = ThemeStyles.Chevron(true, _previous);
+            _next.Content = ThemeStyles.Chevron(false, _next);
             _previous.ToolTip = "Previous match (Shift+F3)";
             _next.ToolTip = "Next match (F3)";
             _open.ToolTip = "Opens it in a new query window on the same server and database, with this match selected (Enter). Procedures, views, functions and triggers open as ALTER.";
