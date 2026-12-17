@@ -135,6 +135,16 @@
           <LocCanonicalName>.Quill.FindInDatabase</LocCanonicalName>
         </Strings>
       </Button>
+      <Button guid="guidQuillCmdSet" id="cmdidCompareSchemas" priority="0x0160" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
+        <Icon guid="ImageCatalogGuid" id="CompareSchemas" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>Compare Sche&amp;mas...</ButtonText>
+          <CanonicalName>.Quill.CompareSchemas</CanonicalName>
+          <LocCanonicalName>.Quill.CompareSchemas</LocCanonicalName>
+        </Strings>
+      </Button>
       <Button guid="guidQuillCmdSet" id="cmdidGenerateCrud" priority="0x0200" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpQuillTools" />
         <Icon guid="ImageCatalogGuid" id="StoredProcedureScript" />
@@ -441,6 +451,7 @@
       <IDSymbol name="cmdidFindInDatabase" value="0x0214" />
       <IDSymbol name="cmdidScriptCreate" value="0x0215" />
       <IDSymbol name="cmdidShowInObjectExplorer" value="0x0216" />
+      <IDSymbol name="cmdidCompareSchemas" value="0x0217" />
       <IDSymbol name="cmdidMyServersFirst" value="0x0400" />
     </GuidSymbol>
 

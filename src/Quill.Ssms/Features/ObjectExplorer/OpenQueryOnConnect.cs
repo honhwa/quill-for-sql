@@ -337,7 +337,7 @@ namespace Quill.Ssms.Features.ObjectExplorer
             SsmsConnection.Prop(SsmsConnection.Prop(SsmsConnection.Prop(node, "ContainedItem"), "Context"), "Context") as string;
 
         /// <summary>A copy of the node's connection: ObjectExplorer's internal Utils.GetUIConnectionWithDatabaseForNode.</summary>
-        private static object UIConnectionFor(object nodeInformation)
+        internal static object UIConnectionFor(object nodeInformation)
         {
             var utils = AppDomain.CurrentDomain.GetAssemblies()
                 .FirstOrDefault(a => a.GetName().Name == "ObjectExplorer")

@@ -101,6 +101,15 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
 - **Show in Object Explorer:** press F12 on the name of a table, view, procedure or function in a query
   window (`gd` or `Ctrl+]` with VsVim, or right-click it) to open the folders down to it in Object
   Explorer and select it.
+- **Compare Schemas:** bring one database up to date with another, such as your local copy with the
+  shared development server. Tools > Quill > Compare Schemas lists every table, view, procedure,
+  function and type that differs, with each one's source and target side by side and the changed
+  lines marked. Pick the ones you want (nothing is dropped unless you pick it); anything they depend
+  on is picked with them. Script opens the update in a new query window on the target, ready to
+  review and run. It handles the awkward cases for you: changing a table type drops and re-creates
+  the procedures that use it, and a table that has to be rebuilt keeps its rows. The whole update runs
+  in one transaction, so if anything fails, nothing changes. It uses the same compare engine as
+  Visual Studio's Schema Compare, which comes with SSMS 19 and later.
 - **My Servers:** the servers you use most, one click away on the toolbar, under names you choose
   (such as Cloud Prod). Each can connect when SSMS starts, open a query window on your database
   (and select it in Object Explorer) whenever you connect, and give its databases (all of them, or
