@@ -76,6 +76,66 @@ namespace Quill.Ssms.Features.Search
       </Setter.Value>
     </Setter>
   </Style>
+  <Style x:Key='Recent' TargetType='ListBoxItem'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='HorizontalContentAlignment' Value='Stretch' />
+    <Setter Property='Cursor' Value='Hand' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ListBoxItem'>
+          <Border x:Name='Bd' Background='Transparent' CornerRadius='3' Padding='8,5,6,5' SnapsToDevicePixels='True'>
+            <ContentPresenter />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Hover}' /></Trigger>
+            <Trigger Property='IsSelected' Value='True'><Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Selected}' /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key='Quiet' TargetType='Button'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Muted}' />
+    <Setter Property='Cursor' Value='Hand' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='Button'>
+          <Border x:Name='Bd' Background='Transparent' CornerRadius='3' Padding='{TemplateBinding Padding}'>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='True' />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'>
+              <Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Hover}' />
+              <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key='QuietToggle' TargetType='ToggleButton'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Muted}' />
+    <Setter Property='Cursor' Value='Hand' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ToggleButton'>
+          <Border x:Name='Bd' Background='Transparent' CornerRadius='3'>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'>
+              <Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Hover}' />
+              <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+            </Trigger>
+            <Trigger Property='IsChecked' Value='True'>
+              <Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Selected}' />
+              <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
 </ResourceDictionary>";
 
         /// <summary>A server to search: an open query window's connection.</summary>
@@ -96,7 +156,7 @@ namespace Quill.Ssms.Features.Search
         }
 
         private readonly TabTheme _t = TabTheme.Current();
-        private readonly TextBox _search = new TextBox { FontSize = 14, MinHeight = 30, Padding = new Thickness(6, 0, 6, 0) };
+        private readonly TextBox _search = new TextBox { FontSize = 14, MinHeight = 30, Padding = new Thickness(6, 0, 34, 0) };
         private readonly TextBlock _placeholder;
         private readonly ToggleButton _matchCaseChip;
         private readonly ToggleButton _wholeWordChip;
@@ -130,6 +190,16 @@ namespace Quill.Ssms.Features.Search
         private readonly DispatcherTimer _debounce;
         private SqlColors _sql;
         private KeyHook _keys;
+
+        // Recent searches: in place of the results while the box is empty, and under the clock in the box.
+        private static SearchHistory _history;
+        private readonly ToggleButton _historyButton = new ToggleButton { Width = 26, Height = 24, Focusable = false, ToolTip = "Recent searches (Alt+Down)" };
+        private readonly Popup _historyPopup = new Popup();
+        private readonly ListBox _recentDrop = new ListBox();
+        private readonly ListBox _recent = new ListBox();
+        private readonly Border _recentPanel = new Border();
+        private readonly DispatcherTimer _settle;
+        private int _settleVersion;
 
         private List<ServerChoice> _servers = new List<ServerChoice>();
         private List<DatabaseChoice> _databases;
@@ -169,6 +239,7 @@ namespace Quill.Ssms.Features.Search
                 Foreground = _t.Faint,
                 FontSize = 14,
                 IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(9, 0, 0, 0),
             };
@@ -189,10 +260,19 @@ namespace Quill.Ssms.Features.Search
             }, () => _preview.Selection.IsEmpty);
             _debounce = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(300) };
             _debounce.Tick += (s, e) => Search(false);
+            // A search whose results stay a few seconds is one to remember.
+            _settle = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(3) };
+            _settle.Tick += (s, e) =>
+            {
+                _settle.Stop();
+                if (_settleVersion == _version) Remember();
+            };
+            if (_history == null) _history = LoadHistory();
 
             Content = BuildLayout();
             Wire();
-            ShowPreviewMessage("Pick a result to see its SQL.");
+            UpdateRecent();
+            ShowPreviewMessage("");
             UpdateButtons();
         }
 
@@ -252,7 +332,15 @@ namespace Quill.Ssms.Features.Search
             var box = new Grid();
             box.Children.Add(_search);
             box.Children.Add(_placeholder);
+            _historyButton.SetResourceReference(StyleProperty, "QuietToggle");
+            _historyButton.Content = new TextBlock { Text = "\uE81C", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 13 };
+            _historyButton.HorizontalAlignment = HorizontalAlignment.Right;
+            _historyButton.VerticalAlignment = VerticalAlignment.Center;
+            _historyButton.Margin = new Thickness(0, 0, 4, 0);
+            box.Children.Add(_historyButton);
             top.Children.Add(box);
+            BuildHistoryPopup(box);
+            root.Children.Add(_historyPopup);
             Grid.SetRow(top, 0);
             root.Children.Add(top);
 
@@ -282,6 +370,8 @@ namespace Quill.Ssms.Features.Search
             listArea.Children.Add(_list);
             _empty.Foreground = _t.Muted;
             listArea.Children.Add(_empty);
+            BuildRecentPanel();
+            listArea.Children.Add(_recentPanel);
             Grid.SetRow(listArea, 2);
             root.Children.Add(listArea);
 
@@ -474,6 +564,226 @@ namespace Quill.Ssms.Features.Search
             popup.Closed += (s, e) => Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => button.IsHitTestVisible = true));
         }
 
+        // ------------------------------------------------------------------ recent searches
+
+        private static string _historyPath;
+
+        /// <summary>%LocalAppData%\Quill\search-history.txt (a demo sets its own).</summary>
+        internal static string HistoryPath
+        {
+            get => _historyPath ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Quill", "search-history.txt");
+            set => _historyPath = value;
+        }
+
+        private static SearchHistory LoadHistory()
+        {
+            try
+            {
+                return SearchHistory.Load(HistoryPath);
+            }
+            catch (Exception ex)
+            {
+                Log.Write("Find in Database: could not read the recent searches - " + ex.Message);
+                return new SearchHistory();
+            }
+        }
+
+        private static void SaveHistory()
+        {
+            try
+            {
+                _history.Save(HistoryPath);
+            }
+            catch (Exception ex)
+            {
+                QuillHost.LogOnce("search-history-save", "Find in Database: could not save the recent searches - " + ex.Message);
+            }
+        }
+
+        /// <summary>Remembers the search the results are for (when there were results to look at).</summary>
+        private void Remember()
+        {
+            var pattern = _shownPattern;
+            if (pattern == null || !pattern.IsValid || _rows.Count == 0) return;
+            if (_history.Add(new RecentSearch { Text = pattern.Text, MatchCase = _matchCase, WholeWord = _wholeWord, Wildcards = _wildcards, WhenUtc = DateTime.UtcNow }))
+            {
+                SaveHistory();
+                FillRecent(_recent);
+            }
+        }
+
+        private void BuildRecentPanel()
+        {
+            var head = new DockPanel { Margin = new Thickness(10, 8, 8, 4) };
+            var clear = new Button { Content = "Clear", Padding = new Thickness(8, 2, 8, 2), ToolTip = "Forget all recent searches" };
+            clear.SetResourceReference(StyleProperty, "Quiet");
+            clear.Click += (s, e) =>
+            {
+                _history.Clear();
+                SaveHistory();
+                FillRecent(_recent);
+                UpdateRecent();
+            };
+            DockPanel.SetDock(clear, Dock.Right);
+            head.Children.Add(clear);
+            head.Children.Add(new TextBlock { Text = "Recent searches", Foreground = _t.Muted, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            var panel = new DockPanel();
+            DockPanel.SetDock(head, Dock.Top);
+            panel.Children.Add(head);
+            RecentList(_recent);
+            _recent.Margin = new Thickness(4, 0, 4, 6);
+            panel.Children.Add(_recent);
+            _recentPanel.Child = panel;
+            _recentPanel.Background = _t.Input;
+            _recentPanel.BorderBrush = _t.Border;
+            _recentPanel.BorderThickness = new Thickness(1);
+            _recentPanel.CornerRadius = new CornerRadius(3);
+            _recentPanel.VerticalAlignment = VerticalAlignment.Top;
+            FillRecent(_recent);
+        }
+
+        private void BuildHistoryPopup(FrameworkElement box)
+        {
+            RecentList(_recentDrop);
+            _recentDrop.MaxHeight = 380;
+            _recentDrop.Margin = new Thickness(4);
+            DropDown(_historyButton, _historyPopup, _recentDrop);
+            _historyPopup.PlacementTarget = box;
+            _historyPopup.Opened += (s, e) =>
+            {
+                FillRecent(_recentDrop);
+                if (_historyPopup.Child is FrameworkElement child) child.Width = box.ActualWidth;
+                if (_recentDrop.Items.Count > 0 && Keyboard.IsKeyDown(Key.Down)) FocusRecent(_recentDrop, 0);
+            };
+        }
+
+        /// <summary>The look and keys of both recent lists: Enter or a click searches again, Delete forgets one.</summary>
+        private void RecentList(ListBox list)
+        {
+            list.Background = Brushes.Transparent;
+            list.BorderThickness = new Thickness(0);
+            list.Padding = new Thickness(0);
+            list.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            list.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
+            list.ItemContainerStyle = (Style)Resources["Recent"];
+            list.PreviewMouseLeftButtonUp += (s, e) =>
+            {
+                if (e.OriginalSource is DependencyObject d && FindParent<Button>(d) != null) return;
+                if (ItemsControl.ContainerFromElement(list, e.OriginalSource as DependencyObject) is ListBoxItem item && item.Tag is RecentSearch r) Pick(r);
+            };
+            list.PreviewKeyDown += (s, e) =>
+            {
+                var r = (list.SelectedItem as ListBoxItem)?.Tag as RecentSearch;
+                if (e.Key == Key.Enter && r != null)
+                {
+                    e.Handled = true;
+                    Pick(r);
+                }
+                else if (e.Key == Key.Delete && r != null)
+                {
+                    e.Handled = true;
+                    int at = list.SelectedIndex;
+                    Forget(r);
+                    if (list.Items.Count > 0) FocusRecent(list, Math.Min(at, list.Items.Count - 1));
+                    else _search.Focus();
+                }
+                else if (e.Key == Key.Up && list.SelectedIndex <= 0)
+                {
+                    e.Handled = true;
+                    _historyPopup.IsOpen = false;
+                    _search.Focus();
+                }
+            };
+        }
+
+        private void FillRecent(ListBox list)
+        {
+            list.Items.Clear();
+            var now = DateTime.UtcNow;
+            foreach (var r in _history.Entries.Take(ReferenceEquals(list, _recentDrop) ? 15 : 25))
+                list.Items.Add(RecentItem(r, now));
+        }
+
+        private ListBoxItem RecentItem(RecentSearch r, DateTime now)
+        {
+            var row = new DockPanel();
+            var forget = new Button { Content = "\u2715", FontSize = 10, Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(8, 0, 0, 0), ToolTip = "Forget this search (Delete)", Visibility = Visibility.Hidden };
+            forget.SetResourceReference(StyleProperty, "Quiet");
+            forget.Click += (s, e) => Forget(r);
+            DockPanel.SetDock(forget, Dock.Right);
+            row.Children.Add(forget);
+            var ago = new TextBlock { Text = SearchHistory.Ago(r.WhenUtc, now), Foreground = _t.Faint, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(ago, Dock.Right);
+            row.Children.Add(ago);
+            if (r.OptionsText.Length > 0)
+            {
+                var options = new TextBlock { Text = r.OptionsText, Foreground = _t.Muted, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(options, Dock.Right);
+                row.Children.Add(options);
+            }
+            row.Children.Add(new TextBlock { Text = r.Text, FontFamily = _t.Mono, FontSize = _t.MonoSize, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+            var item = new ListBoxItem { Content = row, Tag = r };
+            item.MouseEnter += (s, e) => forget.Visibility = Visibility.Visible;
+            item.MouseLeave += (s, e) => forget.Visibility = Visibility.Hidden;
+            return item;
+        }
+
+        private void FocusRecent(ListBox list, int index)
+        {
+            list.SelectedIndex = index;
+            list.UpdateLayout();
+            (list.ItemContainerGenerator.ContainerFromIndex(index) as ListBoxItem)?.Focus();
+        }
+
+        /// <summary>Searches again as it was: its text and how it matched.</summary>
+        private void Pick(RecentSearch r)
+        {
+            _historyPopup.IsOpen = false;
+            _matchCase = r.MatchCase;
+            _wholeWord = r.WholeWord;
+            _wildcards = r.Wildcards;
+            _matchCaseChip.IsChecked = r.MatchCase;
+            _wholeWordChip.IsChecked = r.WholeWord;
+            _wildcardsChip.IsChecked = r.Wildcards;
+            _search.Text = r.Text;
+            _search.CaretIndex = _search.Text.Length;
+            _search.Focus();
+            Search(true);
+        }
+
+        private void Forget(RecentSearch r)
+        {
+            if (!_history.Remove(r)) return;
+            SaveHistory();
+            FillRecent(_recent);
+            if (_historyPopup.IsOpen) FillRecent(_recentDrop);
+            UpdateRecent();
+        }
+
+        /// <summary>The recent searches show while the box is empty (and there are some); the results otherwise.</summary>
+        private void UpdateRecent()
+        {
+            bool recent = _search.Text.Trim().Length == 0 && _history.Entries.Count > 0;
+            _recentPanel.Visibility = recent ? Visibility.Visible : Visibility.Collapsed;
+            _list.Visibility = recent ? Visibility.Hidden : Visibility.Visible;
+            if (recent) ShowEmpty(null);
+        }
+
+        /// <summary>The placeholder exactly where typed text starts (the caret's place in the empty box).</summary>
+        private void AlignPlaceholder()
+        {
+            var at = _search.GetRectFromCharacterIndex(0);
+            if (at.IsEmpty || double.IsNaN(at.X) || double.IsInfinity(at.X) || double.IsNaN(at.Y)) return;
+            _placeholder.VerticalAlignment = VerticalAlignment.Top;
+            _placeholder.Margin = new Thickness(at.X, at.Y, 0, 0);
+        }
+
+        private static T FindParent<T>(DependencyObject d) where T : DependencyObject
+        {
+            while (d != null && !(d is T)) d = d is Visual || d is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+            return d as T;
+        }
+
         // ------------------------------------------------------------------ events
 
         private void Wire()
@@ -481,9 +791,12 @@ namespace Quill.Ssms.Features.Search
             _search.TextChanged += (s, e) =>
             {
                 _placeholder.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                UpdateRecent();
                 _debounce.Stop();
                 _debounce.Start();
             };
+            _search.Loaded += (s, e) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(AlignPlaceholder));
+            _search.SizeChanged += (s, e) => AlignPlaceholder();
             _search.PreviewKeyDown += (s, e) =>
             {
                 if (e.Key == Key.Enter)
@@ -491,6 +804,17 @@ namespace Quill.Ssms.Features.Search
                     e.Handled = true;
                     if (_rows.Count > 0 && _shownPattern != null && _shownPattern.Text == _search.Text.Trim() && _list.SelectedItem != null) OpenSelected();
                     else Search(true);
+                }
+                else if ((e.Key == Key.Down && Keyboard.Modifiers == ModifierKeys.Alt) || (e.SystemKey == Key.Down && Keyboard.Modifiers == ModifierKeys.Alt))
+                {
+                    e.Handled = true;
+                    _historyPopup.IsOpen = !_historyPopup.IsOpen;
+                    if (_historyPopup.IsOpen && _recentDrop.Items.Count > 0) FocusRecent(_recentDrop, 0);
+                }
+                else if (e.Key == Key.Down && _recentPanel.Visibility == Visibility.Visible && _recent.Items.Count > 0)
+                {
+                    e.Handled = true;
+                    FocusRecent(_recent, 0);
                 }
                 else if (e.Key == Key.Down && _rows.Count > 0)
                 {
@@ -506,6 +830,13 @@ namespace Quill.Ssms.Features.Search
                 ServerChanged();
             };
             _list.SelectionChanged += (s, e) => ShowSelected();
+            // Looking through the results: a search worth remembering.
+            _list.PreviewMouseLeftButtonDown += (s, e) => Remember();
+            _list.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Down || e.Key == Key.Up || e.Key == Key.PageDown || e.Key == Key.PageUp) Remember();
+            };
+            BuildContextMenu();
             _list.KeyDown += (s, e) =>
             {
                 if (e.Key == Key.Enter)
@@ -549,6 +880,8 @@ namespace Quill.Ssms.Features.Search
             {
                 _keys?.Dispose();
                 _keys = null;
+                if (_settle.IsEnabled && _settleVersion == _version) Remember();
+                _settle.Stop();
                 _debounce.Stop();
                 _running?.Cancel();
                 _previewLoad?.Cancel();
@@ -558,7 +891,13 @@ namespace Quill.Ssms.Features.Search
 
         private void OnEscape()
         {
-            if (_databasesPopup.IsOpen) _databasesPopup.IsOpen = false;
+            if (_historyPopup.IsOpen)
+            {
+                _historyPopup.IsOpen = false;
+                _search.Focus();
+            }
+            else if (_list.ContextMenu?.IsOpen == true) _list.ContextMenu.IsOpen = false;
+            else if (_databasesPopup.IsOpen) _databasesPopup.IsOpen = false;
             else if (_typesPopup.IsOpen) _typesPopup.IsOpen = false;
             else if (_server.IsDropDownOpen) _server.IsDropDownOpen = false;
             else Close();
@@ -760,6 +1099,7 @@ namespace Quill.Ssms.Features.Search
             if (pattern.IsValid && _shownPattern != null && !now && pattern.Text == _shownPattern.Text) return;
             _running?.Cancel();
             _running = null;
+            _settle.Stop();
             int version = ++_version;
             _rows.Clear();
             _scripts.Clear();
@@ -833,6 +1173,11 @@ namespace Quill.Ssms.Features.Search
                 parts.AddRange(errors);
                 _status.Text = string.Join("  |  ", parts);
                 if (_rows.Count == 0) ShowEmpty(errors.Count > 0 ? "Nothing found, and some of it could not be searched (below)." : "Nothing found.");
+                else
+                {
+                    _settleVersion = version;
+                    _settle.Start();
+                }
             }
 
             async Task One(string name, Func<SqlConnection, Task<DatabaseSearchResult>> work, string database)
@@ -1098,6 +1443,7 @@ namespace Quill.Ssms.Features.Search
 
         private void MoveMatch(int by)
         {
+            Remember();
             if (_previewMarks.Count == 0) return;
             _matchIndex = (_matchIndex + by + _previewMarks.Count) % _previewMarks.Count;
             ScrollToMatch();
@@ -1175,10 +1521,78 @@ namespace Quill.Ssms.Features.Search
             _matchPosition.Text = _previewMarks.Count == 0 ? "" : (Math.Min(_matchIndex, _previewMarks.Count - 1) + 1) + " of " + _previewMarks.Count;
         }
 
+        // ------------------------------------------------------------------ the results' menu
+
+        private void BuildContextMenu()
+        {
+            var menu = new ContextMenu();
+            // Not in the window's tree: it gets the theme's styles of its own.
+            ThemeStyles.Fill(menu.Resources, _t);
+            var open = new MenuItem { Header = "_Open in New Query", InputGestureText = "Enter", FontWeight = FontWeights.SemiBold };
+            var explorer = new MenuItem { Header = "Show in Object _Explorer" };
+            var copy = new MenuItem { Header = "_Copy Name", InputGestureText = "Ctrl+C" };
+            open.Click += (s, e) => OpenSelected();
+            explorer.Click += (s, e) => ShowSelectedInObjectExplorer();
+            copy.Click += (s, e) => CopyName();
+            menu.Items.Add(open);
+            menu.Items.Add(explorer);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(copy);
+            _list.ContextMenu = menu;
+            _list.ContextMenuOpening += (s, e) =>
+            {
+                if (Selected == null)
+                {
+                    e.Handled = true;
+                    return;
+                }
+                open.IsEnabled = _previewText != null && ReferenceEquals(Selected, _previewHit);
+                explorer.IsEnabled = SelectedServer != null;
+            };
+        }
+
+        private void ShowSelectedInObjectExplorer()
+        {
+            var hit = Selected;
+            var server = SelectedServer;
+            if (hit == null || server == null) return;
+            Remember();
+            ObjectExplorer.ShowInObjectExplorer.Show(server.Connection, hit, message =>
+            {
+                _status.Text = message;
+                QuillHost.SetStatus("Quill: " + message);
+            }, MakeRoomFor);
+        }
+
+        /// <summary>Moves this window off Object Explorer's tree when it covers it and there is room beside it.</summary>
+        private void MakeRoomFor(System.Windows.Forms.Control tree)
+        {
+            try
+            {
+                if (tree == null || tree.IsDisposed || !IsVisible || WindowState != WindowState.Normal) return;
+                var source = PresentationSource.FromVisual(this);
+                if (source?.CompositionTarget == null) return;
+                var fromDevice = source.CompositionTarget.TransformFromDevice;
+                var pixels = tree.RectangleToScreen(tree.ClientRectangle);
+                var area = System.Windows.Forms.Screen.FromRectangle(pixels).WorkingArea;
+                var treeRect = new Rect(fromDevice.Transform(new Point(pixels.Left, pixels.Top)), fromDevice.Transform(new Point(pixels.Right, pixels.Bottom)));
+                var work = new Rect(fromDevice.Transform(new Point(area.Left, area.Top)), fromDevice.Transform(new Point(area.Right, area.Bottom)));
+                var mine = new Rect(Left, Top, ActualWidth, ActualHeight);
+                if (!treeRect.IntersectsWith(mine)) return;
+                double left = treeRect.Right + 8;
+                if (left + ActualWidth <= work.Right) Left = left;
+            }
+            catch (Exception ex)
+            {
+                QuillHost.LogOnce("search-make-room", "Find in Database: could not move off Object Explorer - " + ex.Message);
+            }
+        }
+
         // ------------------------------------------------------------------ actions
 
         private void OpenSelected()
         {
+            Remember();
             var hit = Selected;
             var server = SelectedServer;
             if (hit == null || server == null || _previewText == null || !ReferenceEquals(hit, _previewHit)) return;
@@ -1231,6 +1645,7 @@ namespace Quill.Ssms.Features.Search
 
         private void CopyName()
         {
+            Remember();
             var hit = Selected;
             if (hit == null) return;
             var bracketing = QuillHost.Engine.Settings.Completion.Bracketing;

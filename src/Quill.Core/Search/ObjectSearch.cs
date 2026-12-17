@@ -78,6 +78,8 @@ namespace Quill.Core.Search
         public int ObjectId { get; set; }
         /// <summary>A job's id.</summary>
         public string JobId { get; set; }
+        /// <summary>A job's category_id (Object Explorer's path to a job needs it).</summary>
+        public int JobCategoryId { get; set; }
         /// <summary>The table a trigger or constraint belongs to.</summary>
         public string ParentSchema { get; set; }
         public string ParentName { get; set; }
@@ -158,6 +160,7 @@ namespace Quill.Core.Search
         public string Subsystem { get; set; }
         public string Database { get; set; }
         public string Command { get; set; }
+        public int CategoryId { get; set; }
     }
 
     /// <summary>
@@ -341,7 +344,7 @@ namespace Quill.Core.Search
 
         /// <summary>Jobs (in msdb) whose name, a step's name or a step's command is like @p: every step of each, in order.</summary>
         public static string JobsSql =>
-            "select cast(j.job_id as nvarchar(36)), j.name, s.step_id, s.step_name, s.subsystem, s.database_name, s.command" +
+            "select cast(j.job_id as nvarchar(36)), j.name, s.step_id, s.step_name, s.subsystem, s.database_name, s.command, j.category_id" +
             " from msdb.dbo.sysjobs j left join msdb.dbo.sysjobsteps s on s.job_id = j.job_id" +
             " where " + Like("j.name") +
             " or exists (select 1 from msdb.dbo.sysjobsteps x where x.job_id = j.job_id and (" + Like("x.step_name") + " or " + Like("x.command") + "))" +
@@ -414,6 +417,7 @@ namespace Quill.Core.Search
                             Subsystem = Str(r, 4),
                             Database = Str(r, 5),
                             Command = Str(r, 6),
+                            CategoryId = ToInt(r, 7),
                         });
                     }
                 }
@@ -519,7 +523,7 @@ namespace Quill.Core.Search
             foreach (var job in rows.GroupBy(r => r.JobId, StringComparer.OrdinalIgnoreCase))
             {
                 var first = job.First();
-                var hit = new SearchHit { Database = "msdb", Name = first.Job, Type = "JOB", JobId = first.JobId, Definition = JobText(job) };
+                var hit = new SearchHit { Database = "msdb", Name = first.Job, Type = "JOB", JobId = first.JobId, JobCategoryId = first.CategoryId, Definition = JobText(job) };
                 if ((on & SearchMatch.Name) != 0 && pattern.IsMatch(first.Job)) hit.Matches |= SearchMatch.Name;
                 if ((on & SearchMatch.Definition) != 0)
                 {

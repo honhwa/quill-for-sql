@@ -9,7 +9,7 @@ namespace Quill.Ssms.Features.Tabs
     /// <summary>
     /// Themes a Quill window in <see cref="TabTheme"/>'s colors: the colors under the resource keys the styles here
     /// use (Bg.Input, Fg.Default, ...), styles for the controls the windows share (buttons, combo boxes, check boxes,
-    /// lists with column headers, scroll bars, tooltips; keyed: Field for a text box, Row for a list row, Chip for an
+    /// lists with column headers, context menus, scroll bars, tooltips; keyed: Field for a text box, Row for a list row, Chip for an
     /// on/off option), the system colors that default templates read (a label's text), and a dark title bar when
     /// dark. A window adds styles of its own on top, with the same keys.
     /// </summary>
@@ -276,6 +276,50 @@ namespace Quill.Ssms.Features.Tabs
       </Setter.Value>
     </Setter>
   </Style>
+  <Style TargetType='ContextMenu'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='HasDropShadow' Value='False' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ContextMenu'>
+          <Border Background='{DynamicResource Bg.Popup}' BorderBrush='{DynamicResource Border.Input}' BorderThickness='1' CornerRadius='4' Padding='3'>
+            <StackPanel IsItemsHost='True' KeyboardNavigation.DirectionalNavigation='Cycle' />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType='MenuItem'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='MenuItem'>
+          <Border x:Name='Bd' Background='Transparent' CornerRadius='3' Padding='10,5,12,5' MinWidth='200'>
+            <DockPanel>
+              <TextBlock x:Name='Gesture' DockPanel.Dock='Right' Text='{TemplateBinding InputGestureText}' Foreground='{DynamicResource Fg.Muted}' Margin='24,0,0,0' VerticalAlignment='Center' />
+              <ContentPresenter ContentSource='Header' RecognizesAccessKey='True' VerticalAlignment='Center' />
+            </DockPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Hover}' /></Trigger>
+            <Trigger Property='IsEnabled' Value='False'>
+              <Setter Property='Foreground' Value='{DynamicResource Fg.Faint}' />
+              <Setter TargetName='Gesture' Property='Foreground' Value='{DynamicResource Fg.Faint}' />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key='{x:Static MenuItem.SeparatorStyleKey}' TargetType='Separator'>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='Separator'>
+          <Border Height='1' Margin='6,4' Background='{DynamicResource Border.Input}' />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style TargetType='ToolTip'>
     <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
     <Setter Property='Background' Value='{DynamicResource Bg.Popup}' />
@@ -360,7 +404,16 @@ namespace Quill.Ssms.Features.Tabs
         {
             window.Background = t.Window;
             window.Foreground = t.Text;
-            var r = window.Resources;
+            Fill(window.Resources, t);
+            if (t.Dark) window.SourceInitialized += (s, e) => DarkTitleBar(window);
+        }
+
+        /// <summary>
+        /// The colors and styles, for what is not in a window's tree and so does not find its resources (a context
+        /// menu built in code: give it its own).
+        /// </summary>
+        public static void Fill(ResourceDictionary r, TabTheme t)
+        {
             r["Bg.Window"] = t.Window;
             r["Bg.Header"] = t.Header;
             r["Bg.Input"] = t.Input;
@@ -385,7 +438,6 @@ namespace Quill.Ssms.Features.Tabs
             r[SystemColors.WindowTextBrushKey] = t.Text;
             r[SystemColors.GrayTextBrushKey] = t.Faint;
             r.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(Xaml));
-            if (t.Dark) window.SourceInitialized += (s, e) => DarkTitleBar(window);
         }
 
         [DllImport("dwmapi.dll")]

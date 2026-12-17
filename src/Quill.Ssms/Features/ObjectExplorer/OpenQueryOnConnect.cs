@@ -214,11 +214,23 @@ namespace Quill.Ssms.Features.ObjectExplorer
         /// the tree (TreeView null). Its synchronous EnumerateChildren then marks the folder enumerated without
         /// adding anything, and the folder stays on "expanding..." until refreshed (SSMS 22).
         /// </summary>
-        private static void SelectDatabase(TreeNode server, string serverUrn, string database)
+        private static void SelectDatabase(TreeNode server, string serverUrn, string database) =>
+            WhenDatabaseShown(server, serverUrn, database, "Open query on connect", node =>
+            {
+                node.TreeView.SelectedNode = node;
+                node.EnsureVisible();
+            });
+
+        /// <summary>
+        /// Runs <paramref name="found"/> with the database's node once the server's Databases folder has been built
+        /// the way <see cref="SelectDatabase"/> describes (a timer; gives up after 60 s, logged with <paramref name="context"/>).
+        /// A null database: as soon as the server node has built its folders, with the server node.
+        /// </summary>
+        internal static void WhenDatabaseShown(TreeNode server, string serverUrn, string database, string context, Action<TreeNode> found, Action<string> failed = null)
         {
             var tree = server?.TreeView;
             if (tree == null || tree.IsDisposed) return;
-            string databaseUrn = serverUrn + "/Database[@Name='" + database.Replace("'", "''") + "']";
+            string databaseUrn = serverUrn + "/Database[@Name='" + (database ?? "").Replace("'", "''") + "']";
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
             bool expandedServer = false, expandedFolder = false;
             var timer = new Timer { Interval = 250 };
@@ -227,15 +239,20 @@ namespace Quill.Ssms.Features.ObjectExplorer
                 timer.Stop();
                 timer.Dispose();
             }
+            void Fail(string why)
+            {
+                Stop();
+                Log.Write(context + ": " + why);
+                failed?.Invoke(why);
+            }
             timer.Tick += (s, e) =>
             {
                 try
                 {
-                    if (tree.IsDisposed || server.TreeView == null) { Stop(); return; }
+                    if (tree.IsDisposed || server.TreeView == null) { Fail("the server is no longer in Object Explorer"); return; }
                     if (DateTime.UtcNow > deadline)
                     {
-                        Stop();
-                        Log.Write($"Open query on connect: gave up selecting {database} in Object Explorer (the tree did not finish loading in time)");
+                        Fail($"gave up finding {database ?? "the server"} in Object Explorer (the tree did not finish loading in time)");
                         return;
                     }
 
@@ -249,11 +266,16 @@ namespace Quill.Ssms.Features.ObjectExplorer
                         }
                         return;
                     }
+                    if (database == null)
+                    {
+                        Stop();
+                        found(server);
+                        return;
+                    }
                     var folder = Child(server, n => PathEndsWith(n, "/Databases") || string.Equals(DisplayName(n), "Databases", StringComparison.OrdinalIgnoreCase));
                     if (folder == null)
                     {
-                        Stop();
-                        Log.Write("Open query on connect: no Databases folder under the server in Object Explorer");
+                        Fail("no Databases folder under the server in Object Explorer");
                         return;
                     }
 
@@ -272,16 +294,16 @@ namespace Quill.Ssms.Features.ObjectExplorer
                         ?? Child(folder, n => string.Equals(DisplayName(n), database, StringComparison.OrdinalIgnoreCase));
                     if (node == null)
                     {
-                        Log.Write($"Open query on connect: no database {database} in Object Explorer under {serverUrn}");
+                        Fail($"no database {database} in Object Explorer under {serverUrn}");
                         return;
                     }
-                    tree.SelectedNode = node;
-                    node.EnsureVisible();
+                    found(node);
                 }
                 catch (Exception ex)
                 {
                     Stop();
-                    Log.Error($"Open query on connect (select {database} in Object Explorer)", ex);
+                    Log.Error($"{context} (find {database} in Object Explorer)", ex);
+                    failed?.Invoke(ex.Message);
                 }
             };
             timer.Start();

@@ -152,7 +152,7 @@ namespace Quill.Ssms.Features.ObjectExplorer
         }
 
         /// <summary>Writes a command's text into the shell's OLECMDTEXT (when it asks for the name).</summary>
-        private static void SetText(IntPtr text, string value)
+        internal static void SetText(IntPtr text, string value)
         {
             if (text == IntPtr.Zero) return;
             // OLECMDTEXT: uint cmdtextf, uint cwActual, uint cwBuf, then cwBuf WCHARs.

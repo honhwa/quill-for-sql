@@ -93,7 +93,11 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
   marks every match (F3 steps through them), and Enter opens the object in a new query window on the
   same database, as ALTER, with the match selected. Options for case, whole words and wildcards.
   Tools > Quill > Find in Database (or right-click > Quill in a query window) starts with the selected
-  text or the name at the caret.
+  text or the name at the caret, and your recent searches are a click away. Right-click a result to
+  show it in Object Explorer.
+- **Script CREATE:** right-click the name of a table, view, procedure or function in a query window
+  for its CREATE script in a new query window: a table with its keys, defaults and checks, formatted
+  your way.
 - **My Servers:** the servers you use most, one click away on the toolbar, under names you choose
   (such as Cloud Prod). Each can connect when SSMS starts, open a query window on your database
   (and select it in Object Explorer) whenever you connect, and give its databases (all of them, or

@@ -209,6 +209,20 @@
           <LocCanonicalName>.Quill.PasteAsInsert</LocCanonicalName>
         </Strings>
       </Button>
+      <!-- SQL editor context menu, below Paste as INSERT: shown on the name of a table, view, procedure... (the kind is in its text). -->
+      <Button guid="guidQuillCmdSet" id="cmdidScriptCreate" priority="0x0210" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpSqlEditorContextQuill" />
+        <Icon guid="ImageCatalogGuid" id="TableScript" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings>
+          <ButtonText>Script CREATE TABLE</ButtonText>
+          <CanonicalName>.Quill.ScriptCreate</CanonicalName>
+          <LocCanonicalName>.Quill.ScriptCreate</LocCanonicalName>
+        </Strings>
+      </Button>
       <Button guid="guidQuillCmdSet" id="cmdidRenameTab" priority="0x0100" type="Button">
         <Parent guid="guidQuillCmdSet" id="grpDocTabQuill" />
         <Icon guid="ImageCatalogGuid" id="Rename" />
@@ -411,6 +425,7 @@
       <IDSymbol name="cmdidAbout" value="0x0212" />
       <IDSymbol name="cmdidPasteAsInsert" value="0x0213" />
       <IDSymbol name="cmdidFindInDatabase" value="0x0214" />
+      <IDSymbol name="cmdidScriptCreate" value="0x0215" />
       <IDSymbol name="cmdidMyServersFirst" value="0x0400" />
     </GuidSymbol>
 
