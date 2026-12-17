@@ -220,6 +220,7 @@ namespace Quill.Ssms.Features.History
         private readonly Button _import = MakeButton("_Import from SQL Complete");
         private readonly DispatcherTimer _debounce;
 
+        private KeyHook _keys;
         private CancellationTokenSource _running;
         private int _version;
         private bool _updatingFilters;
@@ -309,9 +310,14 @@ namespace Quill.Ssms.Features.History
                 }
             };
 
+            // SSMS runs its own shortcuts before a modeless window gets a key (Esc never arrives): the hook hands
+            // the window its keys.
+            SourceInitialized += (s, e) => _keys = new KeyHook(this, OnEscape);
             HistoryFeature.Changed += OnHistoryChanged;
             Closed += (s, e) =>
             {
+                _keys?.Dispose();
+                _keys = null;
                 HistoryFeature.Changed -= OnHistoryChanged;
                 _running?.Cancel();
                 _debounce.Stop();
@@ -323,6 +329,24 @@ namespace Quill.Ssms.Features.History
                 Requery();
             };
             UpdateButtons();
+        }
+
+        /// <summary>Esc: closes an open drop-down or calendar first, then the window.</summary>
+        private void OnEscape()
+        {
+            foreach (var combo in new[] { _range, _server, _database })
+            {
+                if (!combo.IsDropDownOpen) continue;
+                combo.IsDropDownOpen = false;
+                return;
+            }
+            foreach (var picker in new[] { _from, _to })
+            {
+                if (!picker.IsDropDownOpen) continue;
+                picker.IsDropDownOpen = false;
+                return;
+            }
+            Close();
         }
 
         /// <summary>Shows the window, or brings the open one to the front.</summary>
