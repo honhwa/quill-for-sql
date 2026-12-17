@@ -27,10 +27,6 @@ namespace Quill.Ssms.Features.Chrome
         private Action _rightClick;
         private MouseButtonEventHandler _onMouseDown;
         private MouseButtonEventHandler _onRightDown;
-        private Action<ToolTip> _fillTip;
-        private ToolTipEventHandler _onTipOpening;
-        private ToolTip _tip;
-        private readonly List<(DependencyObject Element, object Saved)> _tipOwners = new List<(DependencyObject Element, object Saved)>();
 
         private DocumentTab(FrameworkElement tab)
         {
@@ -188,62 +184,12 @@ namespace Quill.Ssms.Features.Chrome
         /// <summary>The tab's own element (the tab list button is looked for near it).</summary>
         public FrameworkElement Element => _tab;
 
-        /// <summary>
-        /// Shows Quill's tooltip on the tab, filled by <paramref name="fill"/> each time it opens, in place of the
-        /// shell's (whose look differs between SSMS versions); null gives the shell's back. The shell's tooltip lives on
-        /// an element inside the tab's template: as it is about to open, that element is given Quill's instead (WPF
-        /// reads the tooltip after ToolTipOpening). The tab's buttons (close, pin) keep theirs.
-        /// </summary>
-        public void SetToolTip(Action<ToolTip> fill)
-        {
-            _fillTip = fill;
-            if (fill != null)
-            {
-                if (_onTipOpening == null)
-                {
-                    _onTipOpening = OnTipOpening;
-                    _tab.AddHandler(FrameworkElement.ToolTipOpeningEvent, _onTipOpening);
-                }
-                return;
-            }
-            if (_onTipOpening != null) _tab.RemoveHandler(FrameworkElement.ToolTipOpeningEvent, _onTipOpening);
-            _onTipOpening = null;
-            foreach (var owner in _tipOwners)
-            {
-                if (owner.Saved == DependencyProperty.UnsetValue) owner.Element.ClearValue(FrameworkElement.ToolTipProperty);
-                else if (owner.Saved is BindingExpressionBase binding) BindingOperations.SetBinding(owner.Element, FrameworkElement.ToolTipProperty, binding.ParentBindingBase);
-                else owner.Element.SetValue(FrameworkElement.ToolTipProperty, owner.Saved);
-            }
-            _tipOwners.Clear();
-            _tip = null;
-        }
-
-        private void OnTipOpening(object sender, ToolTipEventArgs e)
-        {
-            if (_fillTip == null || !(e.OriginalSource is DependencyObject owner) || OnButton(owner)) return;
-            try
-            {
-                if (_tip == null) _tip = TabToolTip.Create();
-                if (!ReferenceEquals(owner.GetValue(FrameworkElement.ToolTipProperty), _tip))
-                {
-                    _tipOwners.Add((owner, owner.ReadLocalValue(FrameworkElement.ToolTipProperty)));
-                    owner.SetValue(FrameworkElement.ToolTipProperty, _tip);
-                }
-                _fillTip(_tip);
-            }
-            catch (Exception ex)
-            {
-                Log.Error("Tab tooltip", ex);
-            }
-        }
-
         /// <summary>Removes everything Quill added to the tab.</summary>
         public void Reset()
         {
             SetColor(null);
             SetAdjustWidth(false);
             SetDoubleClick(null);
-            SetToolTip(null);
         }
 
         /// <summary>TabItemTextControl only re-fits (middle ellipsis) when its text changes.</summary>

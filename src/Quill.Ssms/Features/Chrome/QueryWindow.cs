@@ -25,7 +25,6 @@ namespace Quill.Ssms.Features.Chrome
         private bool _captionOverridden;
         private bool _tipOverridden;
         private string _ssmsEditorCaption;
-        private string _tipTitle;
         private DocumentTab _tab;
         private DateTime _tabSearchUtc = DateTime.MinValue;
         private object _statusOriginal;
@@ -165,10 +164,6 @@ namespace Quill.Ssms.Features.Chrome
                     TabListButton.Hook(_tab.Element);
                 }
             });
-            ChromeGuard.Run("tab tooltip", () =>
-            {
-                if (EnsureTab(true, searchTab)) _tab.SetToolTip(tip => TabToolTip.Fill(tip, ToolTipInfo()));
-            });
             bool tabColored = false;
             ChromeGuard.Run("tab color", () => tabColored = ApplyTabColor(tabColors.ColorTabs ? color : null, searchTab));
             ChromeGuard.Run("status bar color", () => ApplyStatusBar(tabColors.ColorStatusBar ? color : null));
@@ -192,27 +187,6 @@ namespace Quill.Ssms.Features.Chrome
             };
         }
 
-        /// <summary>What the tab's tooltip shows, as of now.</summary>
-        private TabToolTipInfo ToolTipInfo()
-        {
-            var moniker = FrameProps.GetString(Frame, FrameProps.MkDocument);
-            bool noFile = string.IsNullOrEmpty(moniker) || TabsFeature.IsTempQueryFile(moniker);
-            bool named = Environment != null && Environment.Name != EnvironmentDefinition.NotSpecified && Environment.Name.Length > 0;
-            return new TabToolTipInfo
-            {
-                Title = _tipTitle ?? Tab?.DisplayName ?? FrameProps.FileName(Frame),
-                Connected = Connection.Connected,
-                Server = Connection.Server,
-                Database = Connection.Database,
-                Login = Connection.User,
-                Spid = Connection.Spid,
-                Environment = named ? Environment.Name : null,
-                EnvironmentColor = named ? ChromeGuard.ParseColor(Environment.Color) : null,
-                File = noFile ? null : moniker,
-                Preview = Tab?.Preview,
-            };
-        }
-
         private static Color? BarColor(EnvironmentBarMode mode, Color? color, bool tabColored)
         {
             switch (mode)
@@ -229,9 +203,7 @@ namespace Quill.Ssms.Features.Chrome
         /// Puts the caption in OverrideCaption (null: none, SSMS's own name shows). With <paramref name="blankSuffix"/>
         /// (a caption template, or the connection only on hover) EditorCaption is blanked too (SSMS's
         /// " - SERVER.db (login (spid))" suffix, which the shell would append to any caption); without it SSMS's suffix
-        /// stays. The tab's tooltip starts with the whole caption (the tab shortens a long one in the middle), then
-        /// SSMS's own text (the file, unless it is SSMS's temp file for an untitled window, and the connection), then
-        /// the first lines of the SQL.
+        /// stays. The tab's tooltip is Quill's too (<see cref="ToolTipText"/>).
         /// </summary>
         private void ApplyCaption(string caption, bool blankSuffix)
         {
@@ -257,16 +229,7 @@ namespace Quill.Ssms.Features.Chrome
                 else if (!string.Equals(FrameProps.GetString(Frame, FrameProps.OverrideCaption), caption, StringComparison.Ordinal))
                     FrameProps.Set(Frame, FrameProps.OverrideCaption, caption);
 
-                var moniker = FrameProps.GetString(Frame, FrameProps.MkDocument);
-                var preview = Tab?.Preview;
-                string suffix = _ssmsEditorCaption ?? FrameProps.GetString(Frame, FrameProps.EditorCaption) ?? "";
-                bool noFile = string.IsNullOrEmpty(moniker) || TabsFeature.IsTempQueryFile(moniker);
-                string ssms = noFile ? suffix.Trim().TrimStart('-').Trim() : moniker + suffix;
-                string tip = caption ?? FrameProps.FileName(Frame) ?? "";
-                _tipTitle = caption;
-                if (ssms.Length > 0 && !string.Equals(ssms, tip, StringComparison.Ordinal)) tip += (tip.Length > 0 ? "\n" : "") + ssms;
-                if (preview != null) tip += "\n\n" + preview;
-                if (tip.Length == 0) tip = null;
+                string tip = ToolTipText(caption);
                 if (tip != null)
                 {
                     if (!string.Equals(FrameProps.GetString(Frame, FrameProps.OverrideToolTip), tip, StringComparison.Ordinal))
@@ -286,9 +249,37 @@ namespace Quill.Ssms.Features.Chrome
             }
         }
 
+        /// <summary>
+        /// The tab's tooltip: its name, then the connection one item a line (server and database first, what a look
+        /// at a tab is usually for), the file, and the first lines of the SQL. Null when there is nothing to show.
+        /// </summary>
+        private string ToolTipText(string caption)
+        {
+            var moniker = FrameProps.GetString(Frame, FrameProps.MkDocument);
+            bool noFile = string.IsNullOrEmpty(moniker) || TabsFeature.IsTempQueryFile(moniker);
+            string name = Tab?.DisplayName ?? caption ?? FrameProps.FileName(Frame) ?? "";
+            var details = new System.Collections.Generic.List<string>();
+            if (Connection.Connected)
+            {
+                details.Add("Server:  " + Connection.Server);
+                if (Connection.Database.Length > 0) details.Add("Database:  " + Connection.Database);
+                if (Connection.User.Length > 0 || Connection.Spid.Length > 0)
+                    details.Add("Login:  " + (Connection.User.Length > 0 ? Connection.User : "?") + (Connection.Spid.Length > 0 ? "  (session " + Connection.Spid + ")" : ""));
+                if (Environment != null && Environment.Name.Length > 0 && Environment.Name != EnvironmentDefinition.NotSpecified)
+                    details.Add("Environment:  " + Environment.Name);
+            }
+            else details.Add("Not connected");
+            if (!noFile) details.Add("File:  " + moniker);
+
+            var tip = new System.Text.StringBuilder(name);
+            if (tip.Length > 0) tip.Append("\n\n");
+            tip.Append(string.Join("\n", details));
+            if (Tab?.Preview != null) tip.Append("\n\n").Append(Tab.Preview);
+            return tip.Length == 0 ? null : tip.ToString();
+        }
+
         private void RestoreCaption()
         {
-            _tipTitle = null;
             if (!_captionOverridden) return;
             _captionOverridden = false;
             _applying = true;
