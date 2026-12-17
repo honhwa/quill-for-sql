@@ -265,7 +265,7 @@ namespace Quill.Settings.Model
             ["CompletionSettings.AutoListMembers"] = "Off: the list shows only when you ask for it (Ctrl+Space).",
             ["CompletionSettings.AutoParameterInfo"] = "Show a procedure's or function's parameters as you type its arguments.",
             ["CompletionSettings.HighlightOccurrences"] = "Mark the other places the name under the caret is used.",
-            ["CompletionSettings.AliasRenameHint"] = "- **SSMS**: change an alias where it is declared (from Customer c to cu) and Tab renames c.Name and the rest of its references in the statement.\n" +
+            ["CompletionSettings.AliasRenameHint"] = "- **SSMS**: change an alias where it is declared (from Customer c to cu) and Tab renames c.Name and the rest of its references in the statement. Edit something else first and the offer comes back when the cursor returns to the alias.\n" +
                 "- **VS Code**: F2 renames an alias.",
             ["CompletionSettings.TriggerDelayMs"] = "How long typing pauses before the list shows.",
             ["CompletionSettings.HoverPreviewDelayMs"] = "SSMS only: how long the mouse rests on a list item before its tooltip shows, without selecting it. 0 turns the preview off.",

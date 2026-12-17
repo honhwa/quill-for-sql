@@ -379,6 +379,25 @@ namespace Quill.Core
         }
 
         /// <summary>
+        /// A rename typed over an alias's declaration and not applied yet, checked against the text as it is now
+        /// (with any other edits made since): at <paramref name="start"/> the declaration reads a new name where it
+        /// read <paramref name="oldDeclaration"/> ("c", "[c]"). The references still naming the old alias, and the
+        /// edits that rename them (offsets in <paramref name="text"/>). Null when it reads the old name again, is no
+        /// longer an alias declared there, or nothing refers to the old name. Never throws.
+        /// </summary>
+        public PendingAliasRename PendingAliasRename(string text, int start, string oldDeclaration)
+        {
+            try
+            {
+                return Completion.PendingAliasRename.Find(text, start, oldDeclaration, SqlVersion);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// Like <see cref="AliasAt"/>, but only where the alias is declared ("from Customer c|"): what an editor
         /// checks when the user starts typing over an alias, to offer renaming its references. Never throws.
         /// </summary>

@@ -45,7 +45,8 @@ recording ([how](tools/demo)).</sub>
   ALTER TABLE, CREATE INDEX, triggers and synonyms, and names inside `OBJECT_ID('...')` and `sp_help '...'`.
 - Parameter info for procedures, functions and about 150 built-in functions (Ctrl+Shift+Space).
 - Every use of the alias, column or variable under the cursor is highlighted. To rename an alias, type
-  over it where it's declared and press Tab.
+  over it where it's declared and press Tab. Edit something else first and the offer comes back when
+  you return to the alias.
 
 https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
 

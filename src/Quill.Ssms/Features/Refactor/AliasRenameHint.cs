@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -19,31 +20,43 @@ namespace Quill.Ssms.Features.Refactor
     /// hint next to it offers "Tab: rename c to cu (4 references)"; Tab renames the references Core binds to that
     /// declaration (its statement and scope only), as one undo unit.
     ///
-    /// The session keeps the snapshot from before the alias was first changed. After each pause in typing the
-    /// current text must still be that snapshot with only the declaration changed (anything else edited, the
-    /// caret moved out of the name, or a space typed after it ends the session), and the references found in
-    /// the old snapshot are mapped onto the current one. Esc ends it too. Tab is only taken while the hint is
-    /// showing; completion (list, snippets, "*" expansion) has Tab first, and the hint stays away while the
+    /// A rename is remembered, not a session that other edits end: after a pause, an edit that touched an alias's
+    /// declaration (one with references) is kept as where the declaration starts (a tracking point) and what it
+    /// read. Whenever the caret is in a remembered declaration that reads a new name, Core checks the rename again
+    /// against the text as it is then (<see cref="QuillEngine.PendingAliasRename"/>): edits made elsewhere since,
+    /// references typed with the old name since, and names taken since all count. So the hint comes back when the
+    /// caret returns to the alias. Esc hides it until the caret leaves the name; Tab is only taken while the hint
+    /// is showing; completion (list, snippets, "*" expansion) has Tab first, and the hint stays away while the
     /// completion list is open.
     /// </summary>
     internal sealed class AliasRenameHint : IViewCommandHandler
     {
+        private const int MaxRemembered = 8;
+        private const int MaxChanges = 4;
+
+        /// <summary>A rename typed over a declaration: where it starts and what it read before.</summary>
+        private sealed class Remembered
+        {
+            public ITrackingPoint Start;
+            public string OldText;
+        }
+
         private readonly IWpfTextView _view;
         private readonly SqlCommandFilter _filter;
         private readonly DispatcherTimer _timer;
         private IAdornmentLayer _layer;
         private UIElement _shown;
 
-        // The session: the text before the alias was first changed, the first change, and the alias found there.
-        private ITextSnapshot _base;
-        private string _baseText;
-        private int _editStart, _editEnd;
-        private bool _looked;
-        private AliasRename _alias;
-        private string _oldText;
+        private readonly List<Remembered> _remembered = new List<Remembered>();
+        // Edits that touched a name, looked at after the pause: the text before each and where it was.
+        private readonly List<(ITextSnapshot Before, int Start, int End)> _changes = new List<(ITextSnapshot, int, int)>();
+        private ITextSnapshot _lastAfter;
+        private int _lastStart, _lastEnd;
+        private Remembered _dismissed;
 
         // What the hint shows, for the snapshot version it was made for.
-        private AliasRenameResult _plan;
+        private PendingAliasRename _plan;
+        private Remembered _planFor;
         private int _planVersion = -1;
         private bool _applying;
 
@@ -81,10 +94,12 @@ namespace Quill.Ssms.Features.Refactor
             if (group != Guids.VSStd2K) return false;
             if (id == Std2KCmd.Cancel)
             {
-                if (_base != null) Drop();
+                // Hidden until the caret leaves the name (VsVim's Esc to normal mode must not lose the rename).
+                if (_shown != null) _dismissed = _planFor;
+                Hide();
                 return false;
             }
-            if (id != Std2KCmd.Tab || _shown == null || _plan == null || !_plan.Success) return false;
+            if (id != Std2KCmd.Tab || _shown == null || _plan == null || !_plan.Result.Success) return false;
             var now = _view.TextBuffer.CurrentSnapshot;
             if (now.Version.VersionNumber != _planVersion || !_view.Selection.IsEmpty) return false;
             return Apply(now);
@@ -106,34 +121,36 @@ namespace Quill.Ssms.Features.Refactor
                 Hide();
                 if (!Enabled)
                 {
-                    Drop();
+                    Forget();
                     return;
                 }
-                if (_base == null)
+                if (e.Changes.Count == 1)
                 {
-                    if (e.Changes.Count != 1) return;
                     var change = e.Changes[0];
-                    if (!TouchesName(e.Before, change.OldPosition, change.OldEnd)) return;
-                    _base = e.Before;
-                    _baseText = null;
-                    _editStart = change.OldPosition;
-                    _editEnd = change.OldEnd;
-                    _looked = false;
-                    _alias = null;
+                    // Typing on where the last edit was (a name being typed) needs no second look.
+                    bool continuing = _changes.Count > 0 && ReferenceEquals(e.Before, _lastAfter) && change.OldPosition >= _lastStart && change.OldPosition <= _lastEnd;
+                    if (!continuing && _changes.Count < MaxChanges && TouchesName(e.Before, change.OldPosition, change.OldEnd))
+                        _changes.Add((e.Before, change.OldPosition, change.OldEnd));
+                    _lastAfter = e.After;
+                    _lastStart = change.NewPosition;
+                    _lastEnd = change.NewEnd;
                 }
-                _timer.Stop();
-                _timer.Start();
+                if (_changes.Count > 0 || _remembered.Count > 0)
+                {
+                    _timer.Stop();
+                    _timer.Start();
+                }
             }
             catch (Exception ex)
             {
                 Log.Error("alias rename hint (change)", ex);
-                Drop();
+                Forget();
             }
         }
 
         private void OnCaretMoved(object sender, CaretPositionChangedEventArgs e)
         {
-            if (_base == null || _applying) return;
+            if (_applying || (_remembered.Count == 0 && _changes.Count == 0)) return;
             Hide();
             _timer.Stop();
             _timer.Start();
@@ -160,108 +177,94 @@ namespace Quill.Ssms.Features.Refactor
 
         private static bool IsNameChar(char ch) => char.IsLetterOrDigit(ch) || ch == '_' || ch == '@' || ch == '#' || ch == '$' || ch == '[' || ch == ']' || ch == '"';
 
-        // ---------------------------------------------------------------- the session
+        // ---------------------------------------------------------------- remembered renames
 
         private void Evaluate()
         {
             _timer.Stop();
             try
             {
-                if (_base == null || _view.IsClosed) return;
+                if (_view.IsClosed) return;
                 if (!Enabled)
                 {
-                    Drop();
+                    Forget();
                     return;
                 }
                 var now = _view.TextBuffer.CurrentSnapshot;
-                if (!_looked)
-                {
-                    _looked = true;
-                    _baseText = _base.GetText();
-                    var alias = QuillHost.Engine.AliasDeclarationAt(_baseText, _editStart);
-                    if (alias == null || alias.References.Count == 0 || _editStart < alias.Declaration.Start || _editEnd > alias.Declaration.End)
-                    {
-                        Drop();
-                        return;
-                    }
-                    _alias = alias;
-                    _oldText = _baseText.Substring(alias.Declaration.Start, alias.Declaration.Length);
-                }
+                Remember(now);
+                if (_remembered.Count == 0) return;
 
-                if (!CurrentName(now, out string name, out int start))
-                {
-                    Drop();
-                    return;
-                }
+                // The remembered declaration the caret is in.
                 int caret = _view.Caret.Position.BufferPosition.Position;
-                if (caret < start || caret > start + name.Length)
+                Remembered at = null;
+                int start = 0, length = 0;
+                for (int i = _remembered.Count - 1; i >= 0 && at == null; i--)
                 {
-                    Drop();
+                    int s = _remembered[i].Start.GetPosition(now);
+                    var line = now.GetLineFromPosition(s);
+                    int n = PendingAliasRename.NameLengthAt(line.GetText(), s - line.Start);
+                    if (caret >= s && caret <= s + n)
+                    {
+                        at = _remembered[i];
+                        start = s;
+                        length = n;
+                    }
+                }
+                if (at == null)
+                {
+                    _dismissed = null;
                     return;
                 }
+                // Deleted, for a new name to be typed: wait for it.
+                if (length == 0 || ReferenceEquals(at, _dismissed)) return;
                 if (!_view.HasAggregateFocus || !_view.Selection.IsEmpty || ListOpen) return;
-                if (name.Length == 0 || string.Equals(name, _oldText, StringComparison.Ordinal)) return;
 
-                var plan = _alias.RenameTo(name);
+                var plan = QuillHost.Engine.PendingAliasRename(now.GetText(), start, at.OldText);
+                if (plan == null)
+                {
+                    // The old name again, no alias there any more, or nothing left that names it.
+                    _remembered.Remove(at);
+                    return;
+                }
                 // A name still being typed ("[ord") says nothing; a name that is taken says so.
-                if (!plan.Success && !plan.Taken) return;
+                if (!plan.Result.Success && !plan.Result.Taken) return;
                 _plan = plan;
+                _planFor = at;
                 _planVersion = now.Version.VersionNumber;
-                Show(now, start, name, plan);
+                Show(now, plan);
             }
             catch (Exception ex)
             {
                 Log.Error("alias rename hint", ex);
-                Drop();
+                Forget();
             }
         }
 
-        /// <summary>
-        /// The declaration as it reads now, when the text is the old one with only the declaration changed (the
-        /// same text before and after it) and it still looks like one name being typed.
-        /// </summary>
-        private bool CurrentName(ITextSnapshot now, out string name, out int start)
+        /// <summary>The edits since the last pause that were made in an alias's declaration, remembered.</summary>
+        private void Remember(ITextSnapshot now)
         {
-            name = null;
-            start = _alias.Declaration.Start;
-            int end = _alias.Declaration.End;
-            int suffix = _baseText.Length - end;
-            int length = now.Length - start - suffix;
-            if (length < 0) return false;
-            string text = now.GetText();
-            if (string.CompareOrdinal(text, 0, _baseText, 0, start) != 0) return false;
-            if (string.CompareOrdinal(text, start + length, _baseText, end, suffix) != 0) return false;
-            name = text.Substring(start, length);
-            return LooksLikeOneName(name);
-        }
-
-        private static bool LooksLikeOneName(string name)
-        {
-            if (name.Length == 0) return true;
-            if (name[0] == '[' || name[0] == '"') return name.IndexOf('\n') < 0 && name.IndexOf('\r') < 0;
-            foreach (char ch in name)
-                if (!(char.IsLetterOrDigit(ch) || ch == '_' || ch == '@' || ch == '#' || ch == '$')) return false;
-            return true;
+            if (_changes.Count == 0) return;
+            var changes = _changes.ToArray();
+            _changes.Clear();
+            foreach (var (before, editStart, editEnd) in changes)
+            {
+                string text = before.GetText();
+                var alias = QuillHost.Engine.AliasDeclarationAt(text, editStart);
+                if (alias == null || alias.References.Count == 0 || editStart < alias.Declaration.Start || editEnd > alias.Declaration.End) continue;
+                var point = before.CreateTrackingPoint(alias.Declaration.Start, PointTrackingMode.Negative);
+                int position = point.GetPosition(now);
+                // Already remembered: what it read first is what the references still say.
+                if (_remembered.Exists(r => r.Start.GetPosition(now) == position)) continue;
+                _remembered.Add(new Remembered { Start = point, OldText = text.Substring(alias.Declaration.Start, alias.Declaration.Length) });
+                if (_remembered.Count > MaxRemembered) _remembered.RemoveAt(0);
+            }
         }
 
         private bool Apply(ITextSnapshot now)
         {
-            var edits = _plan.ReferenceEdits;
-            var spans = new SnapshotSpan[edits.Count];
-            for (int i = 0; i < edits.Count; i++)
-            {
-                var e = edits[i];
-                var span = new SnapshotSpan(_base, e.Start, e.Length).TranslateTo(now, SpanTrackingMode.EdgeExclusive);
-                if (span.GetText() != _baseText.Substring(e.Start, e.Length))
-                {
-                    Log.Write($"alias rename: reference at {e.Start} changed since the hint was made; nothing renamed");
-                    Drop();
-                    return false;
-                }
-                spans[i] = span;
-            }
-
-            string oldName = _alias.OldName, newName = _plan.NewName;
+            // The plan was made for this snapshot (checked by the caller): its offsets are current.
+            var edits = _plan.Result.ReferenceEdits;
+            string oldName = _plan.OldName, newName = _plan.Result.NewName;
             int count = edits.Count;
             var buffer = _view.TextBuffer;
             _applying = true;
@@ -272,7 +275,7 @@ namespace Quill.Ssms.Features.Refactor
                 {
                     using (var edit = buffer.CreateEdit())
                     {
-                        for (int i = 0; i < spans.Length; i++) edit.Replace(spans[i], edits[i].NewText);
+                        foreach (var e in edits) edit.Replace(new Microsoft.VisualStudio.Text.Span(e.Start, e.Length), e.NewText);
                         edit.Apply();
                         if (edit.Canceled)
                         {
@@ -291,20 +294,25 @@ namespace Quill.Ssms.Features.Refactor
             finally
             {
                 _applying = false;
-                Drop();
+                _remembered.Remove(_planFor);
+                _plan = null;
+                _planFor = null;
+                _planVersion = -1;
+                Hide();
             }
             QuillHost.SetStatus($"Quill: renamed {oldName} to {newName} ({count} {(count == 1 ? "reference" : "references")})");
             return true;
         }
 
-        private void Drop()
+        private void Forget()
         {
             _timer.Stop();
             Hide();
-            _base = null;
-            _baseText = null;
-            _alias = null;
+            _remembered.Clear();
+            _changes.Clear();
+            _dismissed = null;
             _plan = null;
+            _planFor = null;
             _planVersion = -1;
         }
 
@@ -324,11 +332,12 @@ namespace Quill.Ssms.Features.Refactor
             _shown = null;
         }
 
-        private void Show(ITextSnapshot now, int start, string name, AliasRenameResult plan)
+        private void Show(ITextSnapshot now, PendingAliasRename pending)
         {
             Hide();
+            var plan = pending.Result;
             if (_layer == null) _layer = _view.GetAdornmentLayer(StarExpansionHint.LayerName);
-            var last = new SnapshotPoint(now, start + name.Length - 1);
+            var last = new SnapshotPoint(now, pending.Start + pending.Name.Length - 1);
             var line = _view.GetTextViewLineContainingBufferPosition(last);
             if (line == null || line.VisibilityState != VisibilityState.FullyVisible) return;
             var bounds = line.GetCharacterBounds(last);
@@ -354,7 +363,7 @@ namespace Quill.Ssms.Features.Refactor
                 int n = plan.ReferenceEdits.Count;
                 text.Inlines.Add(new Run("Tab") { FontWeight = FontWeights.Bold });
                 text.Inlines.Add(new Run(": rename "));
-                text.Inlines.Add(new Run(_alias.OldName) { FontWeight = FontWeights.SemiBold });
+                text.Inlines.Add(new Run(pending.OldName) { FontWeight = FontWeights.SemiBold });
                 text.Inlines.Add(new Run(" to "));
                 text.Inlines.Add(new Run(plan.NewName) { FontWeight = FontWeights.SemiBold });
                 text.Inlines.Add(new Run($" ({n} {(n == 1 ? "reference" : "references")})") { Foreground = dim });

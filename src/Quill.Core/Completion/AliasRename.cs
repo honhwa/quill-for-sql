@@ -125,6 +125,98 @@ namespace Quill.Core.Completion
         }
     }
 
+    /// <summary>
+    /// A rename typed over an alias where it is declared and not applied yet, as the text reads now: other edits
+    /// made since (anywhere) are allowed, so an editor can remember where the declaration is and what it said, and
+    /// offer the rename again when the caret comes back to it. Found by <see cref="QuillEngine.PendingAliasRename"/>.
+    /// </summary>
+    public sealed class PendingAliasRename
+    {
+        internal PendingAliasRename(int start, string name, string oldName, int references, AliasRenameResult result)
+        {
+            Start = start;
+            Name = name;
+            OldName = oldName;
+            ReferenceCount = references;
+            Result = result;
+        }
+
+        /// <summary>Where the declaration starts.</summary>
+        public int Start { get; }
+
+        /// <summary>The declaration as it reads now ("ord", "[ord]").</summary>
+        public string Name { get; }
+
+        /// <summary>The name it had, without brackets.</summary>
+        public string OldName { get; }
+
+        /// <summary>References still naming the old alias.</summary>
+        public int ReferenceCount { get; }
+
+        /// <summary>The rename to <see cref="Name"/>: the references' edits are offsets in the text as it is now.</summary>
+        public AliasRenameResult Result { get; }
+
+        /// <summary>
+        /// How long the name starting at <paramref name="start"/> is: a bracketed or quoted name to its closing
+        /// character (or, while it is still being typed, to the first space), otherwise its run of name characters.
+        /// </summary>
+        public static int NameLengthAt(string text, int start)
+        {
+            if (text == null || start < 0 || start >= text.Length) return 0;
+            char first = text[start];
+            if (first == '[' || first == '"')
+            {
+                char close = first == '[' ? ']' : '"';
+                int i = start + 1;
+                while (i < text.Length && text[i] != '\r' && text[i] != '\n')
+                {
+                    if (text[i] == close)
+                    {
+                        if (i + 1 < text.Length && text[i + 1] == close) i += 2;
+                        else return i + 1 - start;
+                    }
+                    else i++;
+                }
+                // Not closed yet: up to the first space.
+                int end = start + 1;
+                while (end < text.Length && !char.IsWhiteSpace(text[end])) end++;
+                return end - start;
+            }
+            int n = start;
+            while (n < text.Length && (char.IsLetterOrDigit(text[n]) || text[n] == '_' || text[n] == '@' || text[n] == '#' || text[n] == '$')) n++;
+            return n - start;
+        }
+
+        internal static PendingAliasRename Find(string text, int start, string oldDeclaration, int version)
+        {
+            text = text ?? "";
+            if (string.IsNullOrEmpty(oldDeclaration)) return null;
+            int length = NameLengthAt(text, start);
+            if (length == 0) return null;
+            string name = text.Substring(start, length);
+            if (string.Equals(name, oldDeclaration, StringComparison.Ordinal)) return null;
+
+            // The text as if the alias still had its old name: the references bind to it as they would have.
+            string before = text.Substring(0, start) + oldDeclaration + text.Substring(start + length);
+            var alias = AliasRename.Find(before, start, version, declarationOnly: true);
+            if (alias == null || alias.Declaration.Start != start || alias.Declaration.Length != oldDeclaration.Length || alias.References.Count == 0) return null;
+
+            var result = alias.RenameTo(name);
+            if (result.Success)
+            {
+                int shift = length - oldDeclaration.Length;
+                var edits = result.ReferenceEdits.Select(e => new ExpansionEdit
+                {
+                    Start = e.Start >= start + oldDeclaration.Length ? e.Start + shift : e.Start,
+                    Length = e.Length,
+                    NewText = e.NewText,
+                }).ToList();
+                result = new AliasRenameResult(true, false, null, result.NewName, null, edits);
+            }
+            return new PendingAliasRename(start, name, alias.OldName, alias.References.Count, result);
+        }
+    }
+
     /// <summary>What <see cref="AliasRename.RenameTo"/> decided.</summary>
     public sealed class AliasRenameResult
     {

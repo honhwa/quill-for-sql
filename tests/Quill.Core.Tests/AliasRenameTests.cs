@@ -312,5 +312,92 @@ namespace Quill.Core.Tests
             Assert.NotNull(a);
             Assert.Empty(a.References);
         }
+
+        // ---------------------------------------------------------------- a rename typed and not applied yet
+
+        private const string Joined = "select c.Name, c.City from Customer c join Invoice i on i.CustomerId = c.Id";
+
+        /// <summary>The declaration of "c" in <paramref name="text"/> renamed to <paramref name="name"/>.</summary>
+        private static (string text, int start) Retyped(string text, string name)
+        {
+            int start = text.IndexOf("Customer c ") + "Customer ".Length;
+            return (text.Substring(0, start) + name + text.Substring(start + 1), start);
+        }
+
+        [Fact]
+        public void Pending_RenamesTheReferencesAfterOtherEdits()
+        {
+            var (text, start) = Retyped(Joined, "cu");
+            // Edited elsewhere since: a column added before the declaration, a condition after it.
+            text = text.Replace("c.City from", "c.City, i.Total from").Replace("= c.Id", "= c.Id and i.Paid = 1");
+            start = text.IndexOf("Customer cu") + "Customer ".Length;
+            var pending = Engine.PendingAliasRename(text, start, "c");
+            Assert.NotNull(pending);
+            Assert.Equal("cu", pending.Name);
+            Assert.Equal("c", pending.OldName);
+            Assert.True(pending.Result.Success);
+            Assert.Equal(3, pending.ReferenceCount);
+            Assert.Equal("select cu.Name, cu.City, i.Total from Customer cu join Invoice i on i.CustomerId = cu.Id and i.Paid = 1",
+                Apply(text, pending.Result.ReferenceEdits));
+        }
+
+        [Fact]
+        public void Pending_IncludesReferencesTypedWithTheOldNameSince()
+        {
+            var (text, start) = Retyped(Joined, "cu");
+            text = text.Replace("c.City", "c.City, c.Phone");
+            start = text.IndexOf("Customer cu") + "Customer ".Length;
+            var pending = Engine.PendingAliasRename(text, start, "c");
+            Assert.Equal(4, pending.ReferenceCount);
+            Assert.Contains("cu.Phone", Apply(text, pending.Result.ReferenceEdits));
+        }
+
+        [Fact]
+        public void Pending_ANameTakenSinceIsAClash()
+        {
+            var (text, start) = Retyped(Joined, "i");
+            var pending = Engine.PendingAliasRename(text, start, "c");
+            Assert.NotNull(pending);
+            Assert.False(pending.Result.Success);
+            Assert.True(pending.Result.Taken);
+        }
+
+        [Fact]
+        public void Pending_NothingWhenTheOldNameIsBackOrTheAliasIsGone()
+        {
+            var (text, start) = Retyped(Joined, "c");
+            Assert.Null(Engine.PendingAliasRename(text, start, "c"));
+
+            text = Joined.Replace("Customer c join", "Customer join");
+            Assert.Null(Engine.PendingAliasRename(text, text.IndexOf(" join"), "c"));
+
+            // Every reference renamed by hand: nothing left to offer.
+            (text, start) = Retyped(Joined.Replace("c.", "cu."), "cu");
+            Assert.Null(Engine.PendingAliasRename(text, start, "c"));
+        }
+
+        [Fact]
+        public void Pending_BracketedNames()
+        {
+            var (text, start) = Retyped(Joined, "[cust 1]");
+            var pending = Engine.PendingAliasRename(text, start, "c");
+            Assert.True(pending.Result.Success);
+            Assert.Contains("[cust 1].Name", Apply(text, pending.Result.ReferenceEdits));
+
+            // Still being typed: not a complete name, so no rename on offer.
+            (text, start) = Retyped(Joined, "[cust");
+            Assert.False(Engine.PendingAliasRename(text, start, "c").Result.Success);
+        }
+
+        [Theory]
+        [InlineData("from T abc join", 7, 3)]
+        [InlineData("from T [a b] join", 7, 5)]
+        [InlineData("from T [a]]b] x", 7, 6)]
+        [InlineData("from T [ab join", 7, 3)]
+        [InlineData("from T  join", 6, 0)]
+        public void NameLengthAt(string text, int start, int length)
+        {
+            Assert.Equal(length, PendingAliasRename.NameLengthAt(text, start));
+        }
     }
 }
