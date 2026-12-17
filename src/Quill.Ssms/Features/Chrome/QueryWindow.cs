@@ -25,6 +25,7 @@ namespace Quill.Ssms.Features.Chrome
         private bool _captionOverridden;
         private bool _tipOverridden;
         private string _ssmsEditorCaption;
+        private string _tipTitle;
         private DocumentTab _tab;
         private DateTime _tabSearchUtc = DateTime.MinValue;
         private object _statusOriginal;
@@ -164,6 +165,10 @@ namespace Quill.Ssms.Features.Chrome
                     TabListButton.Hook(_tab.Element);
                 }
             });
+            ChromeGuard.Run("tab tooltip", () =>
+            {
+                if (EnsureTab(true, searchTab)) _tab.SetToolTip(tip => TabToolTip.Fill(tip, ToolTipInfo()));
+            });
             bool tabColored = false;
             ChromeGuard.Run("tab color", () => tabColored = ApplyTabColor(tabColors.ColorTabs ? color : null, searchTab));
             ChromeGuard.Run("status bar color", () => ApplyStatusBar(tabColors.ColorStatusBar ? color : null));
@@ -184,6 +189,27 @@ namespace Quill.Ssms.Features.Chrome
                 Project = project ?? "",
                 IsModified = mainWindow && FrameProps.IsDirty(Frame),
                 Environment = Environment == null || Environment.Name == EnvironmentDefinition.NotSpecified ? "" : Environment.Name,
+            };
+        }
+
+        /// <summary>What the tab's tooltip shows, as of now.</summary>
+        private TabToolTipInfo ToolTipInfo()
+        {
+            var moniker = FrameProps.GetString(Frame, FrameProps.MkDocument);
+            bool noFile = string.IsNullOrEmpty(moniker) || TabsFeature.IsTempQueryFile(moniker);
+            bool named = Environment != null && Environment.Name != EnvironmentDefinition.NotSpecified && Environment.Name.Length > 0;
+            return new TabToolTipInfo
+            {
+                Title = _tipTitle ?? Tab?.DisplayName ?? FrameProps.FileName(Frame),
+                Connected = Connection.Connected,
+                Server = Connection.Server,
+                Database = Connection.Database,
+                Login = Connection.User,
+                Spid = Connection.Spid,
+                Environment = named ? Environment.Name : null,
+                EnvironmentColor = named ? ChromeGuard.ParseColor(Environment.Color) : null,
+                File = noFile ? null : moniker,
+                Preview = Tab?.Preview,
             };
         }
 
@@ -237,6 +263,7 @@ namespace Quill.Ssms.Features.Chrome
                 bool noFile = string.IsNullOrEmpty(moniker) || TabsFeature.IsTempQueryFile(moniker);
                 string ssms = noFile ? suffix.Trim().TrimStart('-').Trim() : moniker + suffix;
                 string tip = caption ?? FrameProps.FileName(Frame) ?? "";
+                _tipTitle = caption;
                 if (ssms.Length > 0 && !string.Equals(ssms, tip, StringComparison.Ordinal)) tip += (tip.Length > 0 ? "\n" : "") + ssms;
                 if (preview != null) tip += "\n\n" + preview;
                 if (tip.Length == 0) tip = null;
@@ -261,6 +288,7 @@ namespace Quill.Ssms.Features.Chrome
 
         private void RestoreCaption()
         {
+            _tipTitle = null;
             if (!_captionOverridden) return;
             _captionOverridden = false;
             _applying = true;

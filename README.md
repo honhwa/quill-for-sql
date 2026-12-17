@@ -64,7 +64,8 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
 - Quill asks before you run a DELETE or UPDATE without a WHERE clause, a TRUNCATE or a DROP, on the
   servers you choose.
 - Query tabs take the color of their environment, so production never looks like a sandbox.
-- Tab and window titles show the server and database.
+- Tab and window titles show the server and database. Hover over a tab to see them large, with its
+  environment, login, file and the first lines of its SQL.
 - Quill tells you when a long query finishes, and reminds you about open transactions.
 
 ![Quill Settings: environments, their colors and warnings, and rules for the servers in each](docs/media/settings-environments.png)

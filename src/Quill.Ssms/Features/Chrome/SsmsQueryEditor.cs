@@ -14,6 +14,8 @@ namespace Quill.Ssms.Features.Chrome
         public string Database { get; set; } = "";
         /// <summary>Login name, without the "(spid)" SSMS shows after it.</summary>
         public string User { get; set; } = "";
+        /// <summary>The session id (spid) SSMS shows after the login, or "".</summary>
+        public string Spid { get; set; } = "";
     }
 
     /// <summary>
@@ -27,7 +29,7 @@ namespace Quill.Ssms.Features.Chrome
     /// </summary>
     internal static class SsmsQueryEditor
     {
-        private static readonly Regex Spid = new Regex(@"\s*\(\d+\)\s*$", RegexOptions.CultureInvariant);
+        private static readonly Regex Spid = new Regex(@"\s*\((\d+)\)\s*$", RegexOptions.CultureInvariant);
 
         /// <summary>True for SSMS's query editor (other documents, such as designers, are left alone).</summary>
         public static bool IsQueryEditor(object docView) => Reflect.Has(docView, "m_connectionInfoList") && Reflect.Has(docView, "m_connection");
@@ -45,6 +47,8 @@ namespace Quill.Ssms.Features.Chrome
             if (result.Server.Length == 0) result.Server = SafeDataSource(connection);
             result.Database = SafeDatabase(connection);
             result.User = Login(docView, info);
+            var spid = Spid.Match(Reflect.Get(Reflect.Get(docView, "statusBarManager"), "LoginName") as string ?? "");
+            if (spid.Success) result.Spid = spid.Groups[1].Value;
             result.Connected = result.Server.Length > 0;
             return result;
         }
