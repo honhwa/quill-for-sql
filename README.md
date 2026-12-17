@@ -99,7 +99,8 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
   for its CREATE script in a new query window, the same as SSMS's Script Table as > CREATE To writes it
   (formatted your way), without finding the object in Object Explorer first.
 - **Show in Object Explorer:** press F12 on the name of a table, view, procedure or function in a query
-  window (or right-click it) to open the folders down to it in Object Explorer and select it.
+  window (`gd` or `Ctrl+]` with VsVim, or right-click it) to open the folders down to it in Object
+  Explorer and select it.
 - **My Servers:** the servers you use most, one click away on the toolbar, under names you choose
   (such as Cloud Prod). Each can connect when SSMS starts, open a query window on your database
   (and select it in Object Explorer) whenever you connect, and give its databases (all of them, or

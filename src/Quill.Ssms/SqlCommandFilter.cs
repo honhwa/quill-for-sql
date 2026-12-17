@@ -70,6 +70,16 @@ namespace Quill.Ssms
                 }
                 if (prgCmds != null && _handlers.Count > 0 && HandlersQueryStatus(pguidCmdGroup, cCmds, prgCmds))
                     return HResult.S_OK;
+                if (pguidCmdGroup == Guids.VSStd97 && prgCmds != null && Has(prgCmds, cCmds, Std97Cmd.GotoDefn))
+                {
+                    // Go To Definition is Show in Object Explorer on an object's name (Exec), and SSMS's otherwise.
+                    NextQueryStatus(ref pguidCmdGroup, cCmds, prgCmds, pCmdText);
+                    for (int i = 0; i < cCmds && i < prgCmds.Length; i++)
+                    {
+                        if (prgCmds[i].cmdID == Std97Cmd.GotoDefn) prgCmds[i].cmdf = OleCmdFlags.Supported | OleCmdFlags.Enabled;
+                    }
+                    return HResult.S_OK;
+                }
                 if (pguidCmdGroup == Guids.VSStd2K && prgCmds != null && CompletionOn && IsCompletionCommand(prgCmds, cCmds))
                 {
                     // Ctrl+Space / Ctrl+J are Quill's when completion is on (SSMS's own list stays out of the way).
@@ -96,6 +106,13 @@ namespace Quill.Ssms
                 Log.Error("QueryStatus", ex);
             }
             return NextQueryStatus(ref pguidCmdGroup, cCmds, prgCmds, pCmdText);
+        }
+
+        private static bool Has(OLECMD[] prgCmds, uint cCmds, uint id)
+        {
+            for (int i = 0; i < cCmds && i < prgCmds.Length; i++)
+                if (prgCmds[i].cmdID == id) return true;
+            return false;
         }
 
         /// <summary>Ctrl+Shift+T is down: the keys of Reopen Closed Tab, not Transpose Word from a menu or another binding.</summary>
@@ -182,6 +199,16 @@ namespace Quill.Ssms
                 {
                     if (QuillHost.Engine.Settings.Formatting.FormatOnPaste)
                         return ExecThenFormat(ref pguidCmdGroup, nCmdID, nCmdexecopt, pvaIn, pvaOut, pasted: true);
+                }
+                if (pguidCmdGroup == Guids.VSStd97 && nCmdID == Std97Cmd.GotoDefn)
+                {
+                    // VsVim's gd runs Edit.GoToDefinition with the word as its argument: one argument, the rest of the line.
+                    if (OleCmdExecOpt.IsQueryParameterList(nCmdexecopt))
+                    {
+                        if (pvaOut != IntPtr.Zero) Marshal.GetNativeVariantForObject("$", pvaOut);
+                        return HResult.S_OK;
+                    }
+                    if (Features.Search.ScriptObjectCommand.TryShow()) return HResult.S_OK;
                 }
             }
             catch (Exception ex)

@@ -92,6 +92,7 @@ namespace Quill.Ssms.Interop
     internal static class Std97Cmd
     {
         public const uint Paste = 26; // cmdidPaste (Edit.Paste, Ctrl+V)
+        public const uint GotoDefn = 935; // cmdidGotoDefn (Edit.GoToDefinition: F12, VsVim's gd, gD and Ctrl+])
     }
 
     internal static class HResult

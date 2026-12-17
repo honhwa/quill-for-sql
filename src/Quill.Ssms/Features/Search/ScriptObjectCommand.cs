@@ -95,14 +95,20 @@ namespace Quill.Ssms.Features.Search
 
         public static void Show()
         {
+            if (!TryShow())
+                QuillHost.SetStatus("Quill: put the caret on the name of a table, view or procedure in a connected query window to show it in Object Explorer");
+        }
+
+        /// <summary>
+        /// Shows the object at the caret in Object Explorer (Show in Object Explorer, and Go To Definition: F12,
+        /// VsVim's gd and Ctrl+]); false when the caret is not on one, so the command can go on to SSMS.
+        /// </summary>
+        public static bool TryShow()
+        {
             try
             {
                 var target = Find(false);
-                if (target == null)
-                {
-                    QuillHost.SetStatus("Quill: put the caret on the name of a table, view or procedure in a connected query window to show it in Object Explorer");
-                    return;
-                }
+                if (target == null) return false;
                 var c = target.Connection;
                 var o = target.Object;
                 string database = target.Database;
@@ -135,11 +141,13 @@ namespace Quill.Ssms.Features.Search
                         QuillHost.SetStatus("Quill: could not show it in Object Explorer - " + ex.Message);
                     }
                 }, TaskScheduler.FromCurrentSynchronizationContext());
+                return true;
             }
             catch (Exception ex)
             {
                 Log.Error("Show in Object Explorer", ex);
                 QuillHost.SetStatus("Quill: could not show it in Object Explorer - " + ex.Message);
+                return true;
             }
         }
 
