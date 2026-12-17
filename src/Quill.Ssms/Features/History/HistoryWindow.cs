@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
@@ -16,6 +17,7 @@ using System.Windows.Threading;
 using Microsoft.VisualStudio.Shell.Interop;
 using Quill.Core.History;
 using Quill.Ssms.Features.Highlight;
+using Quill.Ssms.Features.Tabs;
 
 namespace Quill.Ssms.Features.History
 {
@@ -23,7 +25,7 @@ namespace Quill.Ssms.Features.History
     /// Quill > Execution History: one non-modal window (owned by the SSMS main window) listing executed scripts,
     /// newest first, with a text search, a date range, server and database filters, a preview of the selected SQL,
     /// and Copy / Open in New Query / Delete. Queries run on a worker thread; the list follows new executions.
-    /// Built in code (no XAML) with the system colors, so it looks the same in every SSMS version.
+    /// Built in code, in the SQL editor's dark or light colors (<see cref="TabTheme"/>, <see cref="ThemeStyles"/>).
     /// </summary>
     internal sealed class HistoryWindow : Window
     {
@@ -33,6 +35,168 @@ namespace Quill.Ssms.Features.History
         private const int MaxColoredPreview = 60000;
 
         private static HistoryWindow _instance;
+
+        // Buttons, the search box, the list's rows and headers, and the date pickers; the rest is ThemeStyles'.
+        private const string StylesXaml = @"
+<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
+  <Style TargetType='Button'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='Background' Value='{DynamicResource Bg.Header}' />
+    <Setter Property='BorderBrush' Value='{DynamicResource Border.Input}' />
+    <Setter Property='BorderThickness' Value='1' />
+    <Setter Property='MinHeight' Value='26' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='Button'>
+          <Border x:Name='Bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}'
+                  CornerRadius='3' Padding='{TemplateBinding Padding}' SnapsToDevicePixels='True'>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='True' />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'>
+              <Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Hover}' />
+              <Setter TargetName='Bd' Property='BorderBrush' Value='{DynamicResource Fg.Faint}' />
+            </Trigger>
+            <Trigger Property='IsPressed' Value='True'><Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Selected}' /></Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Bd' Property='BorderBrush' Value='{DynamicResource Border.Focus}' /></Trigger>
+            <Trigger Property='IsEnabled' Value='False'>
+              <Setter Property='Foreground' Value='{DynamicResource Fg.Faint}' />
+              <Setter TargetName='Bd' Property='Background' Value='Transparent' />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key='Field' TargetType='TextBox'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='Background' Value='{DynamicResource Bg.Input}' />
+    <Setter Property='BorderBrush' Value='{DynamicResource Border.Input}' />
+    <Setter Property='CaretBrush' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='SelectionBrush' Value='{DynamicResource Border.Focus}' />
+    <Setter Property='BorderThickness' Value='1' />
+    <Setter Property='Padding' Value='4,0' />
+    <Setter Property='MinHeight' Value='26' />
+    <Setter Property='VerticalContentAlignment' Value='Center' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='TextBox'>
+          <Border x:Name='Bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}'
+                  CornerRadius='3' SnapsToDevicePixels='True'>
+            <ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bd' Property='BorderBrush' Value='{DynamicResource Fg.Faint}' /></Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Bd' Property='BorderBrush' Value='{DynamicResource Border.Focus}' /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType='ListView'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='Background' Value='{DynamicResource Bg.Input}' />
+    <Setter Property='BorderBrush' Value='{DynamicResource Border.Input}' />
+  </Style>
+  <!-- The list's scroll viewer: the default draws white lines in the scroll bars' corner. -->
+  <Style x:Key='{x:Static GridView.GridViewScrollViewerStyleKey}' TargetType='ScrollViewer'>
+    <Setter Property='Focusable' Value='False' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ScrollViewer'>
+          <Grid Background='{TemplateBinding Background}' SnapsToDevicePixels='True'>
+            <Grid.ColumnDefinitions><ColumnDefinition Width='*' /><ColumnDefinition Width='Auto' /></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height='*' /><RowDefinition Height='Auto' /></Grid.RowDefinitions>
+            <DockPanel Margin='{TemplateBinding Padding}'>
+              <ScrollViewer DockPanel.Dock='Top' HorizontalScrollBarVisibility='Hidden' VerticalScrollBarVisibility='Hidden' Focusable='False'>
+                <GridViewHeaderRowPresenter SnapsToDevicePixels='{TemplateBinding SnapsToDevicePixels}'
+                    Columns='{Binding TemplatedParent.View.Columns, RelativeSource={RelativeSource TemplatedParent}}'
+                    ColumnHeaderContainerStyle='{Binding TemplatedParent.View.ColumnHeaderContainerStyle, RelativeSource={RelativeSource TemplatedParent}}'
+                    ColumnHeaderTemplate='{Binding TemplatedParent.View.ColumnHeaderTemplate, RelativeSource={RelativeSource TemplatedParent}}'
+                    ColumnHeaderTemplateSelector='{Binding TemplatedParent.View.ColumnHeaderTemplateSelector, RelativeSource={RelativeSource TemplatedParent}}'
+                    ColumnHeaderStringFormat='{Binding TemplatedParent.View.ColumnHeaderStringFormat, RelativeSource={RelativeSource TemplatedParent}}'
+                    AllowsColumnReorder='{Binding TemplatedParent.View.AllowsColumnReorder, RelativeSource={RelativeSource TemplatedParent}}'
+                    ColumnHeaderContextMenu='{Binding TemplatedParent.View.ColumnHeaderContextMenu, RelativeSource={RelativeSource TemplatedParent}}'
+                    ColumnHeaderToolTip='{Binding TemplatedParent.View.ColumnHeaderToolTip, RelativeSource={RelativeSource TemplatedParent}}' />
+              </ScrollViewer>
+              <ScrollContentPresenter x:Name='PART_ScrollContentPresenter' KeyboardNavigation.DirectionalNavigation='Local'
+                  CanContentScroll='{TemplateBinding CanContentScroll}' CanHorizontallyScroll='False' CanVerticallyScroll='False' />
+            </DockPanel>
+            <ScrollBar x:Name='PART_HorizontalScrollBar' Grid.Row='1' Orientation='Horizontal' Cursor='Arrow'
+                Maximum='{TemplateBinding ScrollableWidth}' ViewportSize='{TemplateBinding ViewportWidth}' Value='{TemplateBinding HorizontalOffset}'
+                Visibility='{TemplateBinding ComputedHorizontalScrollBarVisibility}' />
+            <ScrollBar x:Name='PART_VerticalScrollBar' Grid.Column='1' Cursor='Arrow'
+                Maximum='{TemplateBinding ScrollableHeight}' ViewportSize='{TemplateBinding ViewportHeight}' Value='{TemplateBinding VerticalOffset}'
+                Visibility='{TemplateBinding ComputedVerticalScrollBarVisibility}' />
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType='GridViewColumnHeader'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Muted}' />
+    <Setter Property='Background' Value='{DynamicResource Bg.Header}' />
+    <Setter Property='HorizontalContentAlignment' Value='Left' />
+    <Setter Property='Padding' Value='7,4' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='GridViewColumnHeader'>
+          <Grid>
+            <Border x:Name='Bd' Background='{TemplateBinding Background}' BorderBrush='{DynamicResource Border.Input}' BorderThickness='0,0,1,1' Padding='{TemplateBinding Padding}'>
+              <ContentPresenter HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='Center' RecognizesAccessKey='True' />
+            </Border>
+            <Thumb x:Name='PART_HeaderGripper' HorizontalAlignment='Right' Width='8' Margin='0,0,-4,0'>
+              <Thumb.Template><ControlTemplate TargetType='Thumb'><Border Background='Transparent' /></ControlTemplate></Thumb.Template>
+            </Thumb>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property='Role' Value='Padding'>
+              <Setter TargetName='Bd' Property='BorderThickness' Value='0,0,0,1' />
+              <Setter TargetName='PART_HeaderGripper' Property='Visibility' Value='Collapsed' />
+            </Trigger>
+            <Trigger Property='Role' Value='Floating'><Setter TargetName='Bd' Property='Opacity' Value='0.8' /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key='Row' TargetType='ListViewItem'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='Padding' Value='0,3' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ListViewItem'>
+          <Border x:Name='Bd' Background='Transparent' Padding='{TemplateBinding Padding}' SnapsToDevicePixels='True'>
+            <GridViewRowPresenter Columns='{TemplateBinding GridView.ColumnCollection}' Content='{TemplateBinding Content}' VerticalAlignment='Center' />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Hover}' /></Trigger>
+            <Trigger Property='IsSelected' Value='True'><Setter TargetName='Bd' Property='Background' Value='{DynamicResource Bg.Selected}' /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType='DatePicker'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='Background' Value='{DynamicResource Bg.Input}' />
+    <Setter Property='BorderBrush' Value='{DynamicResource Border.Input}' />
+  </Style>
+  <Style TargetType='DatePickerTextBox'>
+    <Setter Property='Foreground' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='Background' Value='Transparent' />
+    <Setter Property='CaretBrush' Value='{DynamicResource Fg.Default}' />
+    <Setter Property='SelectionBrush' Value='{DynamicResource Border.Focus}' />
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='DatePickerTextBox'>
+          <ScrollViewer x:Name='PART_ContentHost' Margin='2,0' VerticalAlignment='Center' />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>";
+        private readonly TabTheme _t = TabTheme.Current();
 
         private readonly TextBox _search = new TextBox { Width = 260, VerticalContentAlignment = VerticalAlignment.Center };
         private readonly ComboBox _range = new ComboBox { Width = 120 };
@@ -72,8 +236,9 @@ namespace Quill.Ssms.Features.History
             MinHeight = 400;
             ShowInTaskbar = false;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            SetResourceReference(BackgroundProperty, SystemColors.ControlBrushKey);
-            SetResourceReference(ForegroundProperty, SystemColors.ControlTextBrushKey);
+            ThemeStyles.Apply(this, _t);
+            Resources.MergedDictionaries.Add((ResourceDictionary)System.Windows.Markup.XamlReader.Parse(StylesXaml));
+            _search.SetResourceReference(StyleProperty, "Field");
 
             _debounce = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(250) };
             _debounce.Tick += (s, e) =>
@@ -214,7 +379,7 @@ namespace Quill.Ssms.Features.History
             _empty.VerticalAlignment = VerticalAlignment.Center;
             _empty.MaxWidth = 620;
             _empty.Visibility = Visibility.Collapsed;
-            _empty.SetResourceReference(ForegroundProperty, SystemColors.GrayTextBrushKey);
+            _empty.Foreground = _t.Muted;
             listArea.Children.Add(_empty);
             Grid.SetRow(listArea, 1);
             root.Children.Add(listArea);
@@ -237,8 +402,9 @@ namespace Quill.Ssms.Features.History
             _preview.IsReadOnlyCaretVisible = true;
             _preview.AcceptsReturn = true;
             _preview.AcceptsTab = true;
-            _preview.FontFamily = new FontFamily("Consolas, Courier New");
-            _preview.FontSize = 13;
+            _preview.FontFamily = _t.Mono;
+            _preview.FontSize = _t.MonoSize;
+            Editor(_preview);
             _preview.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
             _preview.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             _preview.Document = new FlowDocument { PagePadding = new Thickness(2) };
@@ -257,6 +423,7 @@ namespace Quill.Ssms.Features.History
             _plainPreview.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
             _plainPreview.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             _plainPreview.Visibility = Visibility.Collapsed;
+            Editor(_plainPreview);
             var previewBox = new Grid();
             previewBox.Children.Add(_preview);
             previewBox.Children.Add(_plainPreview);
@@ -279,6 +446,16 @@ namespace Quill.Ssms.Features.History
             return root;
         }
 
+        /// <summary>The SQL previews read like the editor: its background and text colors.</summary>
+        private void Editor(TextBoxBase box)
+        {
+            box.Background = _t.Editor;
+            box.Foreground = _t.Text;
+            box.BorderBrush = _t.Border;
+            box.CaretBrush = _t.Text;
+            box.SelectionBrush = _t.Accent;
+        }
+
         private void BuildList()
         {
             var grid = new GridView();
@@ -293,11 +470,11 @@ namespace Quill.Ssms.Features.History
             VirtualizingPanel.SetIsVirtualizing(_list, true);
             VirtualizingPanel.SetVirtualizationMode(_list, VirtualizationMode.Recycling);
 
-            var style = new Style(typeof(ListViewItem));
+            var style = new Style(typeof(ListViewItem), (Style)Resources["Row"]);
             style.Setters.Add(new Setter(ToolTipProperty, new Binding(nameof(Row.Error))));
             style.Setters.Add(new EventSetter(MouseDoubleClickEvent, new MouseButtonEventHandler((s, e) => OpenSelected())));
             var failed = new DataTrigger { Binding = new Binding(nameof(Row.Failed)), Value = true };
-            failed.Setters.Add(new Setter(ForegroundProperty, Brushes.Firebrick));
+            failed.Setters.Add(new Setter(ForegroundProperty, _t.Error));
             style.Triggers.Add(failed);
             _list.ItemContainerStyle = style;
         }
@@ -305,8 +482,8 @@ namespace Quill.Ssms.Features.History
         private static GridViewColumn Column(string header, string path, double width) =>
             new GridViewColumn { Header = header, DisplayMemberBinding = new Binding(path), Width = width };
 
-        private static Label MakeLabel(string text, UIElement target, double left = 0) =>
-            new Label { Content = text, Target = target, Padding = new Thickness(0, 0, 4, 0), Margin = new Thickness(left, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        private Label MakeLabel(string text, UIElement target, double left = 0) =>
+            new Label { Content = text, Target = target, Foreground = _t.Muted, Padding = new Thickness(0, 0, 6, 0), Margin = new Thickness(left, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
 
         private static FrameworkElement Spaced(FrameworkElement e, double left)
         {
@@ -549,11 +726,11 @@ namespace Quill.Ssms.Features.History
             _preview.Document = new FlowDocument { PagePadding = new Thickness(2), PageWidth = PageWidthFor(text) };
             if (string.IsNullOrEmpty(text))
             {
-                _preview.Document.Blocks.Add(new Paragraph(new Run(missing) { Foreground = SystemColors.GrayTextBrush }) { Margin = new Thickness(0) });
+                _preview.Document.Blocks.Add(new Paragraph(new Run(missing) { Foreground = _t.Faint }) { Margin = new Thickness(0) });
             }
             else
             {
-                if (_sql == null) _sql = SqlColors.For(SystemColors.WindowColor);
+                if (_sql == null) _sql = SqlColors.For(_t.Editor is SolidColorBrush editor ? editor.Color : (_t.Dark ? Colors.Black : Colors.White));
                 _sqlPreview.Show(_sql, text.Replace("\r\n", "\n"), 0, lineBreaks: true);
             }
             _preview.ScrollToHome();
