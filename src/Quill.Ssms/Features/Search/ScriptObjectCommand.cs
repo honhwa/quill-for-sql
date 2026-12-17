@@ -13,9 +13,8 @@ namespace Quill.Ssms.Features.Search
 {
     /// <summary>
     /// The SQL editor's right-click Script CREATE TABLE (VIEW, PROCEDURE...): shown when the caret is on the name of
-    /// a table or other object in the connected database. Opens its CREATE script in a new query window on the
-    /// same connection and database: the stored SQL of a view, procedure, function or trigger, and for a table its
-    /// columns, keys, defaults and checks (as Find in Database's preview makes them), formatted your way.
+    /// a table or other object in the connected database. Opens its CREATE script, laid out as SSMS's Script as
+    /// CREATE writes it (<see cref="SsmsScript"/>), in a new query window on the same connection and database.
     /// </summary>
     internal static class ScriptObjectCommand
     {
@@ -161,8 +160,11 @@ namespace Quill.Ssms.Features.Search
                     await conn.OpenAsync().ConfigureAwait(false);
                     var hit = await Identify(conn, database, o).ConfigureAwait(false);
                     if (hit == null) return null;
-                    string script = await ObjectPreview.LoadAsync(conn, hit, bracketing, CancellationToken.None).ConfigureAwait(false);
-                    return Tuple.Create(hit, script);
+                    // As SSMS scripts it; anything it does not cover (a CLR procedure...), as Find in Database's preview.
+                    string script = await SsmsScript.LoadAsync(conn, database, hit, DateTime.Now, CancellationToken.None).ConfigureAwait(false);
+                    bool ssms = script != null;
+                    if (!ssms) script = await ObjectPreview.LoadAsync(conn, hit, bracketing, CancellationToken.None).ConfigureAwait(false);
+                    return Tuple.Create(hit, script, ssms);
                 }
             }).ContinueWith(t =>
             {
@@ -182,7 +184,7 @@ namespace Quill.Ssms.Features.Search
                     }
                     var hit = t.Result.Item1;
                     string script = t.Result.Item2 ?? "";
-                    if (!IsModule(hit) && script.Length > 0 && !script.StartsWith("--", StringComparison.Ordinal))
+                    if (!t.Result.Item3 && !IsModule(hit) && script.Length > 0 && !script.StartsWith("--", StringComparison.Ordinal))
                     {
                         try
                         {

@@ -96,8 +96,8 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
   text or the name at the caret, and your recent searches are a click away. Right-click a result to
   show it in Object Explorer.
 - **Script CREATE:** right-click the name of a table, view, procedure or function in a query window
-  for its CREATE script in a new query window: a table with its keys, defaults and checks, formatted
-  your way.
+  for its CREATE script in a new query window, the same as SSMS's Script Table as > CREATE To writes it,
+  without finding the object in Object Explorer first.
 - **My Servers:** the servers you use most, one click away on the toolbar, under names you choose
   (such as Cloud Prod). Each can connect when SSMS starts, open a query window on your database
   (and select it in Object Explorer) whenever you connect, and give its databases (all of them, or
