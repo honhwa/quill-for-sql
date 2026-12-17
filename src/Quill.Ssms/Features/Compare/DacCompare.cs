@@ -327,6 +327,27 @@ namespace Quill.Ssms.Features.Compare
             return Quill.Core.Compare.Cosmetic.Same(source, target);
         }
 
+        /// <summary>The settings not in the script that differ (QUOTED_IDENTIFIER, ANSI_NULLS).</summary>
+        public List<string> SettingsChanged(DacDifference item)
+        {
+            var found = new List<string>();
+            lock (_lock) Settings(item.Raw, found);
+            return found;
+        }
+
+        private static void Settings(object difference, List<string> found)
+        {
+            if (!(DacCompare.Get(difference, "Children") is IEnumerable children)) return;
+            foreach (var child in children)
+            {
+                string name = Convert.ToString(DacCompare.Get(child, "Name") ?? "");
+                string setting = name.Equals("IsAnsiNullsOn", StringComparison.OrdinalIgnoreCase) ? "ANSI_NULLS"
+                    : name.Equals("IsQuotedIdentifierOn", StringComparison.OrdinalIgnoreCase) ? "QUOTED_IDENTIFIER" : null;
+                if (setting != null && !found.Contains(setting)) found.Add(setting);
+                Settings(child, found);
+            }
+        }
+
         private static bool Touches(object difference)
         {
             if (!(DacCompare.Get(difference, "Children") is IEnumerable children)) return false;

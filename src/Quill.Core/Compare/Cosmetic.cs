@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using Microsoft.SqlServer.TransactSql.ScriptDom;
 using Quill.Core.Parsing;
 
@@ -7,7 +8,8 @@ namespace Quill.Core.Compare
     /// <summary>
     /// Whether two versions of a script differ only in ways that do not change what it does: comments, white
     /// space, letter case outside strings (as on a case-insensitive collation), [brackets] or "quotes" around
-    /// names, and semicolons between statements. String literals must match exactly.
+    /// names, and semicolons between statements. String literals must match, but for their line ends (CRLF or LF)
+    /// and spaces at the end of their lines: dynamic SQL saved from another editor differs only in those.
     /// </summary>
     public static class Cosmetic
     {
@@ -39,7 +41,7 @@ namespace Quill.Core.Compare
                         continue;
                     case TSqlTokenType.AsciiStringLiteral:
                     case TSqlTokenType.UnicodeStringLiteral:
-                        key.Add(t.Text);
+                        key.Add(LineEnds.Replace(t.Text ?? "", "\n"));
                         break;
                     case TSqlTokenType.QuotedIdentifier:
                         key.Add(Unquote(t.Text).ToUpperInvariant());
@@ -51,6 +53,9 @@ namespace Quill.Core.Compare
             }
             return key;
         }
+
+        /// <summary>A line end in a string, with the spaces and tabs before it.</summary>
+        private static readonly Regex LineEnds = new Regex(@"[ \t]*(\r\n|\r|\n)", RegexOptions.Compiled);
 
         private static string Unquote(string name)
         {

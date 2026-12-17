@@ -9,6 +9,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -19,8 +20,10 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Quill.Core.Analysis;
 using Quill.Core.Compare;
 using Quill.Core.Search;
+using Quill.Core.Settings;
 using Quill.Ssms.CodeCompletion;
 using Quill.Ssms.Features.Chrome;
 using Quill.Ssms.Features.Highlight;
@@ -56,6 +59,22 @@ namespace Quill.Ssms.Features.Compare
 
         /// <summary>Only comments, white space, letter case, brackets or semicolons differ (once checked).</summary>
         public bool Cosmetic { get; set; }
+
+        /// <summary>What DacFx warns about it (possible data loss, say), or null.</summary>
+        public string Warning { get; set; }
+
+        private Brush _noteBrush;
+
+        public Brush NoteBrush
+        {
+            get => _noteBrush;
+            set
+            {
+                if (ReferenceEquals(_noteBrush, value)) return;
+                _noteBrush = value;
+                Changed(nameof(NoteBrush));
+            }
+        }
 
         public bool Included
         {
@@ -160,8 +179,32 @@ namespace Quill.Ssms.Features.Compare
             public SsmsConnection Connection;
             /// <summary>The database its query window is using, if it came from one.</summary>
             public string Database;
+            /// <summary>Its name in Object Explorer, if it came from there.</summary>
+            public string ExplorerName;
+            /// <summary>What My Servers calls it (Cloud Prod), if a row there is for it.</summary>
+            public string MyName;
             public bool Supported => Connection.Supported;
-            public string Label => Connection.Server + "  (" + (Connection.AuthenticationType == 0 ? "Windows" : Connection.AuthenticationType == 1 ? Connection.User : "sign-in not supported") + ")";
+            private string SignIn => Connection.AuthenticationType == 0 ? "Windows" : Connection.AuthenticationType == 1 ? Connection.User : "sign-in not supported";
+            public string Label => string.IsNullOrEmpty(MyName)
+                ? Connection.Server + "  (" + SignIn + ")"
+                : MyName + "  (" + Connection.Server + ", " + SignIn + ")";
+            public bool Is(ServerEntry row) =>
+                ServerList.Matches(row, ExplorerName ?? Connection.Server, RegisteredServers.ServerNameOf)
+                || (ExplorerName != null && ServerList.Matches(row, Connection.Server, RegisteredServers.ServerNameOf));
+        }
+
+        /// <summary>A My Servers row not connected yet: picking it connects it.</summary>
+        private sealed class MyServerChoice
+        {
+            public ServerEntry Row;
+            public string Label
+            {
+                get
+                {
+                    string server = Row.Server.Trim(), database = (Row.Database ?? "").Trim(), name = (Row.Name ?? "").Trim();
+                    return name.Length > 0 ? name + "  (" + server + ")" : database.Length > 0 ? server + "  (" + database + ")" : server;
+                }
+            }
         }
 
         /// <summary>A server and database, as picked.</summary>
@@ -179,12 +222,15 @@ namespace Quill.Ssms.Features.Compare
             public readonly ComboBox Database = new ComboBox { MinWidth = 220, MaxWidth = 360, IsTextSearchEnabled = true };
             /// <summary>The database to pick once its server's list is in.</summary>
             public string Want;
+            /// <summary>The My Servers row it is connecting to: picked once Object Explorer has it.</summary>
+            public ServerEntry Pending;
+            public DateTime PendingSince;
         }
 
         private readonly TabTheme _t = TabTheme.Current();
         private readonly Picker _source = new Picker();
         private readonly Picker _target = new Picker();
-        private readonly Button _swap = MakeButton("S_wap");
+        private readonly Button _swap = new Button { Width = 32, Height = 30, Padding = new Thickness(0) };
         private readonly Button _compare = MakeButton("");
         private readonly AccessText _compareText = new AccessText { Text = "_Compare", VerticalAlignment = VerticalAlignment.Center };
         /// <summary>Two arrows, one each way.</summary>
@@ -205,9 +251,16 @@ namespace Quill.Ssms.Features.Compare
         private readonly ToggleButton _showChange;
         private readonly ToggleButton _showAdd;
         private readonly ToggleButton _showDelete;
-        private readonly ToggleButton _ignoreCosmetic;
-        private readonly Button _pickAll = MakeButton("Check _all");
-        private readonly Button _pickNone = MakeButton("_Uncheck all");
+        private readonly CheckBox _ignoreCosmetic = new CheckBox { Content = "_Ignore cosmetic changes", VerticalAlignment = VerticalAlignment.Center };
+        /// <summary>In the check column's header: every row shown.</summary>
+        private readonly CheckBox _allCheck = new CheckBox { Focusable = false, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Checks or unchecks every difference shown" };
+        private GridViewColumn _nameColumn;
+        private GridViewColumn _typeColumn;
+        private GridViewColumn _noteColumn;
+        private readonly Button _warningsButton = new Button { Visibility = Visibility.Collapsed, Padding = new Thickness(8, 2, 8, 2) };
+        private readonly Popup _warningsPopup = new Popup();
+        private readonly TextBox _warningsText = new TextBox();
+        private readonly List<string> _warnings = new List<string>();
         private readonly Dictionary<string, GroupState> _groups = new Dictionary<string, GroupState>(StringComparer.OrdinalIgnoreCase);
         private readonly ListView _list = new ListView();
         private readonly ObservableCollection<CompareRow> _rows = new ObservableCollection<CompareRow>();
@@ -239,6 +292,8 @@ namespace Quill.Ssms.Features.Compare
         private SqlColors _sql;
         private double _charWidth;
         private SideBySide _shown;
+        /// <summary>Why the shown difference has no changed lines (a setting, line ends...), or null.</summary>
+        private string _shownWhy;
         private int _changeIndex;
         private int _previewVersion;
         private bool _syncing;
@@ -252,6 +307,8 @@ namespace Quill.Ssms.Features.Compare
         private string _serversSeen;
         private KeyHook _keys;
         private List<ServerChoice> _servers = new List<ServerChoice>();
+        /// <summary>My Servers rows not connected: listed after the servers, to connect.</summary>
+        private List<MyServerChoice> _toConnect = new List<MyServerChoice>();
         private bool _building;
         private DacCompareResult _result;
         private Side _comparedSource;
@@ -290,7 +347,7 @@ namespace Quill.Ssms.Features.Compare
             _showChange = Chip("Change", "Objects on both that differ.");
             _showAdd = Chip("Add", "Objects only on the source: created on the target.");
             _showDelete = Chip("Delete", "Objects only on the target: dropped from it when checked. None are checked at first.");
-            _ignoreCosmetic = Chip("Ignore cosmetic", "Hides and leaves out changes only in comments, spacing, letter case, [brackets] or semicolons: they do not change what the code does (on a case-insensitive collation; the case of a column alias can still show in FOR JSON keys). Lines that differ only in spacing or case are not marked either.");
+            _ignoreCosmetic.ToolTip = "Hides and leaves out changes only in comments, spacing, letter case, [brackets], semicolons, or line ends inside strings: they do not change what the code does (on a case-insensitive collation; the case of a column alias can still show in FOR JSON keys). Lines that differ only in spacing or case are not marked either.";
             _ignoreCosmetic.IsChecked = _ignoreCosmeticSetting;
 
             _added = Frozen(_t.Dark ? Color.FromRgb(0x24, 0x47, 0x2C) : Color.FromRgb(0xD5, 0xF0, 0xD9));
@@ -352,58 +409,66 @@ namespace Quill.Ssms.Features.Compare
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(4, GridUnitType.Star), MinHeight = 80 });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            // Source and target.
-            var pair = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-            pair.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            pair.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            pair.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            // Source and target, Swap between them and Compare beside them.
+            var pair = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            for (int c = 0; c < 5; c++) pair.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             pair.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             pair.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             pair.RowDefinitions.Add(new RowDefinition { Height = new GridLength(6) });
             pair.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            pair.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             AddSide(pair, 0, "Source", "The database to copy from.", _source);
             AddSide(pair, 2, "Target", "The database to update: it is made to match the source.", _target);
-            var hint = new TextBlock { Text = "The target is changed to match the source.", Foreground = _t.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
-            Grid.SetColumn(hint, 3);
-            pair.Children.Add(hint);
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            _swap.ToolTip = "Swaps the source and the target.";
+
+            _swap.ToolTip = "Swap the source and the target";
+            _swap.Content = SwapIcon();
+            _swap.Margin = new Thickness(8, 0, 0, 0);
+            _swap.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(_swap, 3);
+            Grid.SetRowSpan(_swap, 3);
+            pair.Children.Add(_swap);
+
             _compare.ToolTip = "Compares the two databases' schemas (F5). DacFx reads both whole: it takes a while.";
-            _compare.MinWidth = 104;
-            _compare.Padding = new Thickness(12, 2, 14, 2);
+            _compare.MinWidth = 112;
+            _compare.MinHeight = 32;
+            _compare.Padding = new Thickness(14, 2, 16, 2);
+            _compare.Margin = new Thickness(10, 0, 0, 0);
+            _compare.VerticalAlignment = VerticalAlignment.Center;
             _compareIcon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Foreground)) { Source = _compare });
             var compareContent = new StackPanel { Orientation = Orientation.Horizontal };
             compareContent.Children.Add(_compareIcon);
             compareContent.Children.Add(_compareText);
             _compare.Content = compareContent;
-            buttons.Children.Add(_swap);
-            buttons.Children.Add(Spaced(_compare, 6));
-            var below = new DockPanel { LastChildFill = true };
-            DockPanel.SetDock(buttons, Dock.Right);
-            below.Children.Add(buttons);
-            Grid.SetColumn(below, 3);
-            Grid.SetRow(below, 2);
-            pair.Children.Add(below);
+            Grid.SetColumn(_compare, 4);
+            Grid.SetRowSpan(_compare, 3);
+            pair.Children.Add(_compare);
+
+            var hint = new TextBlock
+            {
+                Text = "The target is updated to match the source. Nothing changes until you run the script.",
+                Foreground = _t.Faint,
+                Margin = new Thickness(0, 5, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            Grid.SetRow(hint, 3);
+            Grid.SetColumn(hint, 1);
+            Grid.SetColumnSpan(hint, 5);
+            pair.Children.Add(hint);
             root.Children.Add(pair);
 
-            // Filter and checks.
-            var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            var picks = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            _pickAll.ToolTip = "Checks every difference shown (the filter and the Change, Add and Delete chips decide which).";
-            _pickNone.ToolTip = "Unchecks every difference shown, except what something still checked needs.";
-            picks.Children.Add(_pickAll);
-            picks.Children.Add(Spaced(_pickNone, 6));
-            DockPanel.SetDock(picks, Dock.Right);
-            bar.Children.Add(picks);
+            // Filter, what to show, and the cosmetic option.
+            var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 6), LastChildFill = false };
+            _ignoreCosmetic.Margin = new Thickness(16, 0, 2, 0);
+            DockPanel.SetDock(_ignoreCosmetic, Dock.Right);
+            bar.Children.Add(_ignoreCosmetic);
             var filterBox = new Grid { VerticalAlignment = VerticalAlignment.Center };
             filterBox.Children.Add(_filter);
             filterBox.Children.Add(_filterPlaceholder);
             bar.Children.Add(filterBox);
-            bar.Children.Add(Spaced(_showChange, 10));
+            bar.Children.Add(new TextBlock { Text = "Show", Foreground = _t.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 8, 0) });
+            bar.Children.Add(_showChange);
             bar.Children.Add(Spaced(_showAdd, 6));
             bar.Children.Add(Spaced(_showDelete, 6));
-            bar.Children.Add(Spaced(_ignoreCosmetic, 16));
-            bar.Children.Add(new FrameworkElement());
             Grid.SetRow(bar, 1);
             root.Children.Add(bar);
 
@@ -446,9 +511,11 @@ namespace Quill.Ssms.Features.Compare
             _panes.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             _sourceTitle.Foreground = _t.Muted;
             _targetTitle.Foreground = _t.Muted;
-            Grid.SetColumn(_targetTitle, 2);
-            _panes.Children.Add(_sourceTitle);
-            _panes.Children.Add(_targetTitle);
+            var sourceHead = PaneTitle(_sourceTitle, _addedMark, "Lines marked green are what the target gets");
+            var targetHead = PaneTitle(_targetTitle, _removedMark, "Lines marked red are what changes on the target");
+            Grid.SetColumn(targetHead, 2);
+            _panes.Children.Add(sourceHead);
+            _panes.Children.Add(targetHead);
             SetUpBox(_sourceBox, 0);
             SetUpBox(_targetBox, 2);
             _previewEmpty.Foreground = _t.Muted;
@@ -459,19 +526,110 @@ namespace Quill.Ssms.Features.Compare
             Grid.SetRow(preview, 4);
             root.Children.Add(preview);
 
-            // Status and Script.
-            var bottom = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
-            _script.MinWidth = 104;
-            _script.Padding = new Thickness(12, 2, 12, 2);
-            _script.ToolTip = "Opens the update for what is checked in a new query window on the target, to review and run.";
-            DockPanel.SetDock(_script, Dock.Right);
-            bottom.Children.Add(_script);
+            // Status, DacFx's warnings, and Script.
+            var bottom = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+            bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _status.Foreground = _t.Muted;
             _status.Margin = new Thickness(0, 0, 12, 0);
+            // The whole text on hover when it does not fit.
+            DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock))
+                .AddValueChanged(_status, (s, e) => _status.ToolTip = string.IsNullOrEmpty(_status.Text) ? null : _status.Text);
             bottom.Children.Add(_status);
+            BuildWarnings();
+            _warningsButton.Margin = new Thickness(0, 0, 10, 0);
+            Grid.SetColumn(_warningsButton, 1);
+            bottom.Children.Add(_warningsButton);
+            _script.MinWidth = 112;
+            _script.MinHeight = 30;
+            _script.Padding = new Thickness(14, 2, 14, 2);
+            _script.ToolTip = "Opens the update for what is checked in a new query window on the target, to review and run.";
+            Grid.SetColumn(_script, 2);
+            bottom.Children.Add(_script);
             Grid.SetRow(bottom, 5);
             root.Children.Add(bottom);
             return root;
+        }
+
+        /// <summary>Two arrows, up and down.</summary>
+        private FrameworkElement SwapIcon()
+        {
+            var path = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M4,13 L4,1 M1,4 L4,1 L7,4 M10,1 L10,13 M7,10 L10,13 L13,10"),
+                StrokeThickness = 1.5,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Width = 14,
+                Height = 14,
+            };
+            path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Foreground)) { Source = _swap });
+            return path;
+        }
+
+        /// <summary>A pane's title with a swatch of its marks' color.</summary>
+        private static FrameworkElement PaneTitle(TextBlock title, Brush mark, string tip)
+        {
+            var panel = new DockPanel { Margin = new Thickness(2, 6, 0, 4), ToolTip = tip };
+            var swatch = new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(2), Background = mark, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+            panel.Children.Add(swatch);
+            title.Margin = new Thickness(0);
+            panel.Children.Add(title);
+            return panel;
+        }
+
+        private void BuildWarnings()
+        {
+            _warningsButton.Foreground = _t.Warning;
+            _warningsButton.Click += (s, e) => _warningsPopup.IsOpen = !_warningsPopup.IsOpen;
+            _warningsText.IsReadOnly = true;
+            _warningsText.TextWrapping = TextWrapping.Wrap;
+            _warningsText.BorderThickness = new Thickness(0);
+            _warningsText.Background = Brushes.Transparent;
+            _warningsText.Foreground = _t.Text;
+            _warningsText.CaretBrush = _t.Text;
+            _warningsText.SelectionBrush = _t.Accent;
+            _warningsText.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            _warningsPopup.Child = new Border
+            {
+                Background = _t.Header,
+                BorderBrush = _t.Border,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = new Thickness(0, 0, 0, 4),
+                Width = 620,
+                MaxHeight = 320,
+                Child = _warningsText,
+            };
+            _warningsPopup.PlacementTarget = _warningsButton;
+            _warningsPopup.Placement = PlacementMode.Top;
+            _warningsPopup.StaysOpen = false;
+            _warningsPopup.AllowsTransparency = true;
+            // While it is open, a click on the button only closes it (and does not open it again).
+            _warningsPopup.Opened += (s, e) => _warningsButton.IsHitTestVisible = false;
+            _warningsPopup.Closed += (s, e) => Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => _warningsButton.IsHitTestVisible = true));
+        }
+
+        /// <summary>DacFx's warnings: on the rows they name, and all of them behind the warnings button.</summary>
+        private void ShowWarnings(DacCompareResult result)
+        {
+            _warnings.Clear();
+            foreach (var row in _rows) row.Warning = null;
+            foreach (var message in result.Errors)
+            {
+                string text = Regex.Replace(message ?? "", @"^\s*(Warning|Error)\s+SQL\d+:\s*", "").Trim();
+                if (text.Length == 0) continue;
+                _warnings.Add(text);
+                foreach (var row in _rows)
+                    if (!string.IsNullOrEmpty(row.Name) && text.IndexOf(row.Name, StringComparison.OrdinalIgnoreCase) >= 0) row.Warning = row.Warning == null ? text : row.Warning + " " + text;
+            }
+            _warningsText.Text = string.Join(Environment.NewLine + Environment.NewLine, _warnings);
+            _warningsButton.Content = "\u26A0 " + _warnings.Count + (_warnings.Count == 1 ? " warning" : " warnings");
+            _warningsButton.ToolTip = "What DacFx warns about (possible data loss, say). The rows it names say so in their Note.";
+            _warningsButton.Visibility = _warnings.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void AddSide(Grid grid, int row, string label, string tip, Picker picker)
@@ -519,14 +677,22 @@ namespace Quill.Ssms.Features.Compare
             check.SetValue(FocusableProperty, false);
             check.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
             check.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnCheckClick));
-            grid.Columns.Add(new GridViewColumn { CellTemplate = new DataTemplate { VisualTree = check }, Width = 34 });
+            _allCheck.Click += (s, e) => Toggle(ShownRows(), _allCheck.IsChecked == true);
+            _allCheck.Margin = new Thickness(5, 0, 0, 0);
+            grid.Columns.Add(new GridViewColumn { Header = _allCheck, CellTemplate = new DataTemplate { VisualTree = check }, Width = 34 });
             grid.Columns.Add(new GridViewColumn { Header = "Name", DisplayMemberBinding = new Binding(nameof(CompareRow.Name)), Width = 360 });
             grid.Columns.Add(new GridViewColumn { Header = "Type", DisplayMemberBinding = new Binding(nameof(CompareRow.Type)), Width = 150 });
             var note = new FrameworkElementFactory(typeof(TextBlock));
             note.SetBinding(TextBlock.TextProperty, new Binding(nameof(CompareRow.Note)));
-            note.SetValue(TextBlock.ForegroundProperty, _t.Muted);
+            note.SetBinding(TextBlock.ForegroundProperty, new Binding(nameof(CompareRow.NoteBrush)));
+            note.SetBinding(ToolTipProperty, new Binding(nameof(CompareRow.Note)));
             note.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
-            grid.Columns.Add(new GridViewColumn { Header = "Note", CellTemplate = new DataTemplate { VisualTree = note }, Width = 420 });
+            _noteColumn = new GridViewColumn { Header = "Note", CellTemplate = new DataTemplate { VisualTree = note }, Width = 420 };
+            grid.Columns.Add(_noteColumn);
+            _nameColumn = grid.Columns[1];
+            _typeColumn = grid.Columns[2];
+            // Note takes the room left over.
+            _list.SizeChanged += (s, e) => FitNote();
             _list.View = grid;
             _list.ItemsSource = _view;
             _list.SelectionMode = SelectionMode.Extended;
@@ -557,6 +723,13 @@ namespace Quill.Ssms.Features.Compare
             header.AppendChild(title);
             _list.GroupStyle.Add(new GroupStyle { HeaderTemplate = new DataTemplate { VisualTree = header } });
             BuildMenu();
+        }
+
+        private void FitNote()
+        {
+            if (_noteColumn == null || _list.ActualWidth <= 0) return;
+            double used = 34 + _nameColumn.ActualWidth + _typeColumn.ActualWidth + SystemParameters.VerticalScrollBarWidth + 12;
+            _noteColumn.Width = Math.Max(160, _list.ActualWidth - used);
         }
 
         private void BuildMenu()
@@ -642,8 +815,10 @@ namespace Quill.Ssms.Features.Compare
         /// <summary>Each group's check box and count, from the rows shown.</summary>
         private void UpdateGroups()
         {
-            if (_groups.Count == 0) return;
             var shown = ShownRows();
+            int all = shown.Count(r => r.Included);
+            _allCheck.IsChecked = all == 0 ? false : all == shown.Count ? true : (bool?)null;
+            _allCheck.IsEnabled = _result != null && shown.Any(r => r.CanToggle);
             foreach (var group in _groups.Values)
             {
                 var rows = shown.Where(r => r.Group == group.Name).ToList();
@@ -691,8 +866,8 @@ namespace Quill.Ssms.Features.Compare
 
         private void Wire()
         {
-            _source.Server.SelectionChanged += (s, e) => { if (!_building) ServerChanged(_source); };
-            _target.Server.SelectionChanged += (s, e) => { if (!_building) ServerChanged(_target); };
+            _source.Server.SelectionChanged += (s, e) => { if (!_building) ServerPicked(_source); };
+            _target.Server.SelectionChanged += (s, e) => { if (!_building) ServerPicked(_target); };
             _swap.Click += (s, e) => Swap();
             _compare.Click += (s, e) =>
             {
@@ -710,8 +885,6 @@ namespace Quill.Ssms.Features.Compare
                 chip.Checked += (s, e) => FilterChanged();
                 chip.Unchecked += (s, e) => FilterChanged();
             }
-            _pickAll.Click += (s, e) => Toggle(ShownRows(), true);
-            _pickNone.Click += (s, e) => Toggle(ShownRows(), false);
             _ignoreCosmetic.Checked += (s, e) => CosmeticChanged();
             _ignoreCosmetic.Unchecked += (s, e) => CosmeticChanged();
             _filter.Loaded += (s, e) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(AlignPlaceholder));
@@ -777,6 +950,11 @@ namespace Quill.Ssms.Features.Compare
 
         private void OnEscape()
         {
+            if (_warningsPopup.IsOpen)
+            {
+                _warningsPopup.IsOpen = false;
+                return;
+            }
             if (_list.ContextMenu?.IsOpen == true)
             {
                 _list.ContextMenu.IsOpen = false;
@@ -848,10 +1026,12 @@ namespace Quill.Ssms.Features.Compare
             {
                 foreach (var node in OpenQueryOnConnect.Roots())
                 {
-                    if (!OpenQueryOnConnect.ServerNode(node, out var info, out _, out _)) continue;
+                    if (!OpenQueryOnConnect.ServerNode(node, out var info, out _, out string name)) continue;
                     var ui = OpenQueryOnConnect.UIConnectionFor(info);
                     var c = ui != null ? SsmsConnection.FromUi(ui) : null;
-                    if (c != null && seen.Add(c.Key)) servers.Add(new ServerChoice { Connection = c });
+                    if (c == null) continue;
+                    if (seen.Add(c.Key)) servers.Add(new ServerChoice { Connection = c, ExplorerName = name });
+                    else if (servers.FirstOrDefault(x => x.Connection.Key == c.Key) is ServerChoice known && known.ExplorerName == null) known.ExplorerName = name;
                 }
             }
             catch (Exception ex)
@@ -861,6 +1041,38 @@ namespace Quill.Ssms.Features.Compare
             foreach (var p in picked)
                 if (p != null && seen.Add(p.Connection.Key)) servers.Add(p);
             _servers = servers;
+
+            // My Servers: the names of those connected; the rest listed to connect.
+            _toConnect = new List<MyServerChoice>();
+            try
+            {
+                foreach (var row in ServerList.MenuRows(QuillHost.Engine?.Settings))
+                {
+                    var connected = servers.Where(x => x.Is(row)).ToList();
+                    foreach (var x in connected)
+                        if (string.IsNullOrEmpty(x.MyName) && !string.IsNullOrWhiteSpace(row.Name)) x.MyName = row.Name.Trim();
+                    if (connected.Count == 0) _toConnect.Add(new MyServerChoice { Row = row });
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Compare Schemas: My Servers", ex);
+            }
+
+            // A side connecting to a My Servers row gets it now that it is here.
+            foreach (var p in new[] { _source, _target })
+            {
+                if (p.Pending == null) continue;
+                var arrived = servers.FirstOrDefault(x => x.Supported && x.Is(p.Pending));
+                if (arrived != null)
+                {
+                    if (ReferenceEquals(p, _source)) sourceKey = arrived.Connection.Key;
+                    else targetKey = arrived.Connection.Key;
+                    _status.Text = "Connected to " + arrived.Label.Replace("  (", " (") + ".";
+                    p.Pending = null;
+                }
+                else if (DateTime.UtcNow - p.PendingSince > TimeSpan.FromMinutes(3)) p.Pending = null;
+            }
 
             var fresh = servers.Where(s => s.Supported && (first || !before.Contains(s.Connection.Key))).ToList();
             if (targetKey == null)
@@ -922,12 +1134,66 @@ namespace Quill.Ssms.Features.Compare
             _building = true;
             picker.Server.Items.Clear();
             foreach (var s in _servers) picker.Server.Items.Add(new ComboBoxItem { Content = s.Label, Tag = s, IsEnabled = s.Supported });
+            if (_toConnect.Count > 0)
+            {
+                picker.Server.Items.Add(new ComboBoxItem
+                {
+                    Content = "My Servers - not connected",
+                    IsEnabled = false,
+                    Foreground = _t.Muted,
+                    FontSize = Math.Max(9, FontSize - 1),
+                    Margin = new Thickness(0, _servers.Count > 0 ? 6 : 0, 0, 0),
+                });
+                foreach (var m in _toConnect)
+                    picker.Server.Items.Add(new ComboBoxItem { Content = m.Label, Tag = m, ToolTip = "Connects Object Explorer to it, with the sign-in My Servers uses" });
+            }
             picker.Server.SelectedIndex = _servers.FindIndex(s => s.Supported && s.Connection.Key == key);
             _building = false;
             if (before == null || before != key || picker.Database.Items.Count == 0) ServerChanged(picker);
         }
 
         private static ServerChoice SelectedServer(Picker picker) => (picker.Server.SelectedItem as ComboBoxItem)?.Tag as ServerChoice;
+
+        /// <summary>A server picked: a My Servers row not connected yet connects, the rest lists its databases.</summary>
+        private void ServerPicked(Picker picker)
+        {
+            if (!((picker.Server.SelectedItem as ComboBoxItem)?.Tag is MyServerChoice my))
+            {
+                picker.Pending = null;
+                ServerChanged(picker);
+                return;
+            }
+            // The list shows what it did until the connection is there.
+            _building = true;
+            picker.Server.SelectedIndex = -1;
+            _building = false;
+            picker.Database.ItemsSource = null;
+            Connect(picker, my);
+        }
+
+        private void Connect(Picker picker, MyServerChoice my)
+        {
+            var row = my.Row;
+            picker.Pending = row;
+            picker.PendingSince = DateTime.UtcNow;
+            if (!string.IsNullOrWhiteSpace(row.Database)) picker.Want = row.Database.Trim();
+            _status.Text = "Connecting to " + my.Label.Replace("  (", " (") + "...";
+            bool started;
+            try
+            {
+                // Its New query and Select in tree are for connecting by hand, not for this.
+                OpenQueryOnConnect.QuietNextConnect(row);
+                started = RegisteredServers.Connect(row.Server);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Compare Schemas: connecting to a My Servers row", ex);
+                started = false;
+            }
+            if (started) return;
+            picker.Pending = null;
+            _status.Text = "Could not connect to " + row.Server.Trim() + ": see Quill's log.";
+        }
 
         private void ServerChanged(Picker picker)
         {
@@ -1153,6 +1419,8 @@ namespace Quill.Ssms.Features.Compare
         {
             _result = null;
             _needs = null;
+            _warnings.Clear();
+            _warningsButton.Visibility = Visibility.Collapsed;
             _cosmeticKnown = false;
             _cosmeticWasChecked.Clear();
             _comparedSource = _comparedTarget = null;
@@ -1213,7 +1481,9 @@ namespace Quill.Ssms.Features.Compare
             _empty.Visibility = Visibility.Collapsed;
             _list.Visibility = Visibility.Visible;
             UpdateCounts();
-            _status.Text = _rows.Count + " differences" + took + (kept ? ". What you checked is kept" : "") + (result.Errors.Count > 0 ? ". DacFx warned: " + result.Errors[0] : "");
+            ShowWarnings(result);
+            UpdateNotes();
+            _status.Text = _rows.Count + " differences" + took + (kept ? ". What you checked is kept" : "");
             PreviewMessage("Select a difference to see the source and the target side by side.");
             var again = selectedKey == null ? null : _rows.FirstOrDefault(r => KeyOf(r.Item) == selectedKey);
             if (again != null && _view.Contains(again))
@@ -1328,11 +1598,15 @@ namespace Quill.Ssms.Features.Compare
                 if (!row.CanToggle)
                 {
                     row.Note = "Always part of the update";
+                    row.NoteBrush = _t.Muted;
                     continue;
                 }
                 var by = row.Included ? NeededBy(row.Item) : new List<string>();
-                row.Note = by.Count > 0 ? "Needed by " + by[0] + (by.Count > 1 ? " and " + (by.Count - 1) + " more" : "")
+                string needed = by.Count > 0 ? "Needed by " + by[0] + (by.Count > 1 ? " and " + (by.Count - 1) + " more" : "") : "";
+                row.Note = row.Warning != null ? "\u26A0 " + row.Warning
+                    : needed.Length > 0 ? needed
                     : row.Cosmetic ? "Only comments, spacing or case differ" : "";
+                row.NoteBrush = row.Warning != null ? _t.Warning : _t.Muted;
             }
         }
 
@@ -1348,7 +1622,6 @@ namespace Quill.Ssms.Features.Compare
             int picked = _rows.Count(r => r.Included);
             _script.IsEnabled = _result != null && picked > 0;
             _script.Content = picked == 0 ? "_Script" : picked == 1 ? "_Script 1 change" : "_Script " + picked + " changes";
-            _pickAll.IsEnabled = _pickNone.IsEnabled = _result != null;
             UpdateGroups();
             UpdateCallToAction();
         }
@@ -1481,7 +1754,7 @@ namespace Quill.Ssms.Features.Compare
             var result = _result;
             if (row == null || result == null)
             {
-                PreviewMessage(result == null ? "" : _list.SelectedItems.Count > 1 ? "Space picks or unpicks the selected differences." : "Select a difference to see the source and the target side by side.");
+                PreviewMessage(result == null ? "" : _list.SelectedItems.Count > 1 ? "Space checks or unchecks the selected differences." : "Select a difference to see the source and the target side by side.");
                 return;
             }
             _previewTitle.Text = row.Type + " " + row.Name;
@@ -1489,7 +1762,16 @@ namespace Quill.Ssms.Features.Compare
             Task.Run(() =>
             {
                 result.Scripts(row.Item, out string source, out string target);
-                return Tuple.Create(SideBySide.Of(source, target, loose), source != null, target != null);
+                var s = SideBySide.Of(source, target, loose);
+                string why = null;
+                if (s.Changes.Count == 0 && source != null && target != null)
+                {
+                    var settings = result.SettingsChanged(row.Item);
+                    why = settings.Count > 0 ? string.Join(" and ", settings) + " differs (not in the script)"
+                        : loose && SideBySide.Of(source, target).Changes.Count > 0 ? "only spacing or case differs"
+                        : source != target ? "only line ends or trailing spaces differ" : "the scripts match";
+                }
+                return Tuple.Create(s, source != null, target != null, why);
             }).ContinueWith(t =>
             {
                 if (version != _previewVersion) return;
@@ -1498,6 +1780,7 @@ namespace Quill.Ssms.Features.Compare
                     PreviewMessage("Could not script it: " + t.Exception?.GetBaseException().Message);
                     return;
                 }
+                _shownWhy = t.Result.Item4;
                 ShowSideBySide(t.Result.Item1, t.Result.Item2, t.Result.Item3);
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
@@ -1577,7 +1860,7 @@ namespace Quill.Ssms.Features.Compare
         private void UpdateChangePosition()
         {
             int count = _shown?.Changes.Count ?? 0;
-            _changePosition.Text = _shown == null ? "" : count == 0 ? "no changed lines" : count == 1 ? "1 change" : (_changeIndex + 1) + " of " + count + " changes";
+            _changePosition.Text = _shown == null ? "" : count == 0 ? "No changed lines: " + (_shownWhy ?? "the scripts match") : count == 1 ? "1 change" : (_changeIndex + 1) + " of " + count + " changes";
             _previousChange.IsEnabled = count > 1 && _changeIndex > 0;
             _nextChange.IsEnabled = count > 1 && _changeIndex < count - 1;
         }

@@ -123,9 +123,35 @@ namespace Quill.Ssms.Features.ObjectExplorer
             }
         }
 
+        /// <summary>Rows whose next connection runs none of their actions, and since when (a few minutes at most).</summary>
+        private static readonly List<KeyValuePair<ServerEntry, DateTime>> Quiet = new List<KeyValuePair<ServerEntry, DateTime>>();
+
+        /// <summary>
+        /// The next connection to the row's server opens no query window and selects nothing (Compare Schemas
+        /// connects it for itself).
+        /// </summary>
+        internal static void QuietNextConnect(ServerEntry row)
+        {
+            if (row != null) Quiet.Add(new KeyValuePair<ServerEntry, DateTime>(row, DateTime.UtcNow));
+        }
+
+        private static bool TakeQuiet(string server)
+        {
+            Quiet.RemoveAll(q => DateTime.UtcNow - q.Value > TimeSpan.FromMinutes(3));
+            int i = Quiet.FindIndex(q => ServerList.Matches(q.Key, server, RegisteredServers.ServerNameOf));
+            if (i < 0) return false;
+            Quiet.RemoveAt(i);
+            return true;
+        }
+
         private static void Connected(TreeNode node)
         {
             if (!ServerNode(node, out var info, out var urn, out var server)) return;
+            if (TakeQuiet(server))
+            {
+                Log.Write("Open query on connect: " + server + " connected for Compare Schemas; its My Servers actions skipped");
+                return;
+            }
             Act(node, info, urn, server, ServerList.Matching(QuillHost.Engine.Settings, server, RegisteredServers.ServerNameOf));
         }
 

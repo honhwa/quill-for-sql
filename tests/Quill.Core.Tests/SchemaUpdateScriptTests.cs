@@ -155,6 +155,9 @@ namespace Quill.Core.Tests
             Assert.False(Cosmetic.Same("SELECT 'Open'", "SELECT 'OPEN'"));
             Assert.False(Cosmetic.Same("SELECT 1", "SELECT 2"));
             Assert.False(Cosmetic.Same("SELECT 1", null));
+            // Dynamic SQL saved with other line ends, or spaces left at the end of its lines.
+            Assert.True(Cosmetic.Same("SET @q = '\r\nSELECT 1\r\nFROM t'", "SET @q = '\nSELECT 1   \nFROM t'"));
+            Assert.False(Cosmetic.Same("SET @q = 'SELECT 1 FROM t'", "SET @q = 'SELECT 1  FROM t'"));
         }
     }
 }

@@ -102,7 +102,8 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
   window (`gd` or `Ctrl+]` with VsVim, or right-click it) to open the folders down to it in Object
   Explorer and select it.
 - **Compare Schemas:** bring one database up to date with another, such as your local copy with the
-  shared development server. Tools > Quill > Compare Schemas lists every table, view, procedure,
+  shared development server (pick from the servers you're connected to, or from My Servers, which
+  connects for you). Tools > Quill > Compare Schemas lists every table, view, procedure,
   function and type that differs, with each one's source and target side by side and the changed
   lines marked (on the scroll bar too). Check the ones you want, one at a time, a group at a time or
   by selecting rows (nothing is dropped unless you check it); anything they depend on is checked
