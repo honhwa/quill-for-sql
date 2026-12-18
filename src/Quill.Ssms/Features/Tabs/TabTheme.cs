@@ -47,6 +47,7 @@ namespace Quill.Ssms.Features.Tabs
                     dark = (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255 < 0.5;
                     if (c.A == 255) editor = c;
                 }
+                else dark = DarkWithoutEditor();
                 var text = view?.FormattedLineSource?.DefaultTextProperties;
                 if (text != null)
                 {
@@ -76,6 +77,16 @@ namespace Quill.Ssms.Features.Tabs
             t.Error = B(dark ? "#F48771" : "#C42B1C");
             t.Editor = editor.HasValue ? Frozen(new SolidColorBrush(editor.Value)) : B(dark ? "#1E1E1E" : "#FFFFFF");
             return t;
+        }
+
+        /// <summary>
+        /// No query window to look at (a notification at startup): the last editor seen, else the shell's own window
+        /// color, which Visual Studio keeps in the application's resources. Dark when neither is known.
+        /// </summary>
+        private static bool DarkWithoutEditor()
+        {
+            var c = Highlight.EditorPalette.Background ?? (Application.Current?.TryFindResource("VsBrush.Window") as SolidColorBrush)?.Color;
+            return c == null || (0.2126 * c.Value.R + 0.7152 * c.Value.G + 0.0722 * c.Value.B) / 255 < 0.5;
         }
 
         private static SolidColorBrush Frozen(SolidColorBrush b)
@@ -211,6 +222,7 @@ namespace Quill.Ssms.Features.Tabs
         private RenameTabDialog(string current, TabTheme theme)
         {
             Title = "Rename Tab";
+            ThemeStyles.TitleBar(this, theme);
             SizeToContent = SizeToContent.WidthAndHeight;
             ResizeMode = ResizeMode.NoResize;
             ShowInTaskbar = false;

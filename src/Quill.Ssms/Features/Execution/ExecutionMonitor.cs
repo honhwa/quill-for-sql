@@ -160,7 +160,7 @@ namespace Quill.Ssms.Features.Execution
                 EnvironmentColor = environment.Color,
                 Server = server,
                 Database = database,
-                Document = document,
+                Document = DocumentNames.For(document),
             };
             foreach (var w in warnings)
             {
@@ -413,7 +413,7 @@ namespace Quill.Ssms.Features.Execution
                     content.Accent = Color.FromRgb(0xF2, 0xA9, 0x00);
                 }
 
-                content.Lines.Add(record.Document);
+                content.Lines.Add(DocumentNames.For(record.Document, _window.Control));
                 content.Lines.Add(Target(record));
                 if (open.Count > 0)
                 {

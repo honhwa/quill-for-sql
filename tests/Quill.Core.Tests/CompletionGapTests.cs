@@ -700,5 +700,25 @@ namespace Quill.Core.Tests
             var list = Engine.Complete(sql, sql.Length, Digits);
             Assert.True(list.IsEmpty || list.ReplaceStart == sql.Length);
         }
+
+        [Fact]
+        public void Names_WithTheTypedTextTogether_ComeBeforeScatteredPieces()
+        {
+            var md = new StaticMetadata(new DatabaseModel
+            {
+                Name = "Shop",
+                DefaultSchema = "dbo",
+                Objects =
+                {
+                    new DbObject { Schema = "dbo", Name = "warehouse_30_pallet_labels", Kind = DbObjectKind.Table },
+                    new DbObject { Schema = "dbo", Name = "shop_3pl_rates", Kind = DbObjectKind.Table },
+                    new DbObject { Schema = "dbo", Name = "shop_3pl_rate_history", Kind = DbObjectKind.Table },
+                    new DbObject { Schema = "dbo", Name = "vw_supplier_costs", Kind = DbObjectKind.View },
+                },
+            });
+            var list = Engine.Complete("select * from 3pl", 17, md);
+            var names = CompletionMatcher.FilterAndSort(list.Items, list.Prefix, Settings).Where(i => i.Object != null).Select(i => i.FilterText).ToList();
+            Assert.Equal("shop_3pl_rates | shop_3pl_rate_history | warehouse_30_pallet_labels", string.Join(" | ", names));
+        }
     }
 }

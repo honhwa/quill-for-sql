@@ -524,8 +524,8 @@ namespace Quill.Settings.Ui
         private bool ConfirmLeaveProfile()
         {
             if (_session == null || !_session.AnyDirty()) return true;
-            var answer = MessageBox.Show(Window.GetWindow(this), $"Save your changes to the {_profileName} profile first?", "Quill Settings",
-                MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            var answer = MessageDialog.Show(Window.GetWindow(this), $"Save your changes to the {_profileName} profile first?", "Quill Settings",
+                MessageBoxButton.YesNoCancel);
             if (answer == MessageBoxResult.Cancel) return false;
             if (answer == MessageBoxResult.Yes) return SaveProfile(out _);
             return true;
@@ -535,8 +535,8 @@ namespace Quill.Settings.Ui
         internal bool ConfirmClose()
         {
             if (!HasUnsavedChanges) return true;
-            var answer = MessageBox.Show(Window.GetWindow(this), "Save your changes first?", "Quill Settings",
-                MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            var answer = MessageDialog.Show(Window.GetWindow(this), "Save your changes first?", "Quill Settings",
+                MessageBoxButton.YesNoCancel);
             if (answer == MessageBoxResult.Cancel) return false;
             if (answer == MessageBoxResult.Yes) return SaveAll();
             return true;
@@ -701,8 +701,8 @@ namespace Quill.Settings.Ui
         {
             int n = DirtyCount;
             if (n == 0) return;
-            if (MessageBox.Show(Window.GetWindow(this), $"Throw away {Count(n, "unsaved change")}?", "Quill Settings",
-                    MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            if (MessageDialog.Show(Window.GetWindow(this), $"Throw away {Count(n, "unsaved change")}?", "Quill Settings",
+                    MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
             if (_settings.AnyDirty())
             {
                 LoadSettingsFile();
@@ -726,7 +726,7 @@ namespace Quill.Settings.Ui
         private bool ConfirmUnsaved(string question)
         {
             if (!HasUnsavedChanges) return true;
-            var answer = MessageBox.Show(Window.GetWindow(this), question, "Quill Settings", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            var answer = MessageDialog.Show(Window.GetWindow(this), question, "Quill Settings", MessageBoxButton.YesNoCancel);
             if (answer == MessageBoxResult.Cancel) return false;
             return answer != MessageBoxResult.Yes || SaveAll();
         }
@@ -800,7 +800,7 @@ namespace Quill.Settings.Ui
             }
             catch (Exception ex) when (ex is FormatException || ex is IOException || ex is UnauthorizedAccessException)
             {
-                MessageBox.Show(Window.GetWindow(this), Path.GetFileName(open.FileName) + " cannot be imported. " + ex.Message, "Quill Settings", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageDialog.Show(Window.GetWindow(this), Path.GetFileName(open.FileName) + " cannot be imported. " + ex.Message, "Quill Settings", MessageBoxButton.OK);
                 return;
             }
 
@@ -839,7 +839,7 @@ namespace Quill.Settings.Ui
             }
             if (choices.Count == 0)
             {
-                MessageBox.Show(Window.GetWindow(this), Path.GetFileName(open.FileName) + " holds nothing to import.", "Quill Settings", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageDialog.Show(Window.GetWindow(this), Path.GetFileName(open.FileName) + " holds nothing to import.", "Quill Settings", MessageBoxButton.OK);
                 return;
             }
 

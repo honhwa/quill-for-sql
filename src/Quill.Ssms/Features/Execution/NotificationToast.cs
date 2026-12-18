@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Quill.Ssms.Features.Tabs;
 
 namespace Quill.Ssms.Features.Execution
 {
@@ -56,8 +57,10 @@ namespace Quill.Ssms.Features.Execution
             Width = 380;
             Left = -32000;
             Top = -32000;
-            Background = Brushes.White;
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0xA0, 0xA0, 0xA0));
+            var theme = TabTheme.Current();
+            ThemeStyles.Apply(this, theme);
+            Background = theme.Header;
+            BorderBrush = theme.Dark ? theme.Faint : theme.Border;
             BorderThickness = new Thickness(1);
             FontFamily = new FontFamily("Segoe UI");
             FontSize = 12;
@@ -74,17 +77,17 @@ namespace Quill.Ssms.Features.Execution
             grid.Children.Add(accent);
 
             var body = new StackPanel { Margin = new Thickness(12, 10, 4, 10) };
-            body.Children.Add(new TextBlock { Text = content.Title, FontWeight = FontWeights.SemiBold, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis });
+            body.Children.Add(new TextBlock { Text = content.Title, Foreground = theme.Strong, FontWeight = FontWeights.SemiBold, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis });
             TextBlock lastLine = null;
             foreach (var line in content.Lines)
             {
                 if (string.IsNullOrEmpty(line)) continue;
-                lastLine = new TextBlock { Text = line, Foreground = new SolidColorBrush(Color.FromRgb(0x40, 0x40, 0x40)), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
+                lastLine = new TextBlock { Text = line, Foreground = theme.Muted, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
                 body.Children.Add(lastLine);
             }
             if (!string.IsNullOrEmpty(content.LinkText) && content.OnLink != null)
             {
-                var link = Link(content.LinkText, content.LinkToolTip, content.OnLink);
+                var link = Link(content.LinkText, content.LinkToolTip, content.OnLink, theme);
                 if (lastLine != null)
                 {
                     // On the last line, at its right end.
@@ -107,7 +110,7 @@ namespace Quill.Ssms.Features.Execution
                 body.Children.Add(new TextBlock
                 {
                     Text = content.Error,
-                    Foreground = new SolidColorBrush(Color.FromRgb(0xB7, 0x1C, 0x1C)),
+                    Foreground = theme.Error,
                     TextWrapping = TextWrapping.Wrap,
                     MaxHeight = 48,
                     TextTrimming = TextTrimming.CharacterEllipsis,
@@ -118,8 +121,8 @@ namespace Quill.Ssms.Features.Execution
             {
                 body.Children.Add(new Border
                 {
-                    Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xF4, 0xCC)),
-                    BorderBrush = new SolidColorBrush(Color.FromRgb(0xF2, 0xC0, 0x37)),
+                    Background = new SolidColorBrush(theme.Dark ? Color.FromRgb(0x42, 0x38, 0x1A) : Color.FromRgb(0xFF, 0xF4, 0xCC)),
+                    BorderBrush = theme.Dark ? theme.Warning : new SolidColorBrush(Color.FromRgb(0xF2, 0xC0, 0x37)),
                     BorderThickness = new Thickness(1),
                     Padding = new Thickness(8, 5, 8, 5),
                     Margin = new Thickness(0, 6, 0, 0),
@@ -133,7 +136,7 @@ namespace Quill.Ssms.Features.Execution
             {
                 Text = "×",
                 FontSize = 16,
-                Foreground = new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x70)),
+                Foreground = theme.Muted,
                 Padding = new Thickness(8, 2, 8, 4),
                 VerticalAlignment = VerticalAlignment.Top,
                 Cursor = Cursors.Arrow,
@@ -173,13 +176,13 @@ namespace Quill.Ssms.Features.Execution
             };
         }
 
-        private TextBlock Link(string text, string toolTip, Action onClick)
+        private TextBlock Link(string text, string toolTip, Action onClick, TabTheme theme)
         {
             var link = new TextBlock
             {
                 Text = text,
                 FontSize = 11.5,
-                Foreground = new SolidColorBrush(Color.FromRgb(0x1A, 0x62, 0xC0)),
+                Foreground = theme.Accent,
                 Margin = new Thickness(10, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Bottom,
                 Cursor = Cursors.Hand,

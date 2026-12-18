@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using Quill.Ssms.Features.Highlight;
+using Quill.Ssms.Features.Tabs;
 using Microsoft.VisualStudio.Shell.Interop;
 
 namespace Quill.Ssms.Features.Execution
@@ -41,7 +42,7 @@ namespace Quill.Ssms.Features.Execution
     {
         private readonly Button _cancel;
 
-        private ExecutionWarningDialog(WarningRequest request)
+        private ExecutionWarningDialog(WarningRequest request, TabTheme theme)
         {
             Title = "Quill - Execution warning";
             Width = 720;
@@ -49,11 +50,11 @@ namespace Quill.Ssms.Features.Execution
             ResizeMode = ResizeMode.NoResize;
             ShowInTaskbar = false;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            Background = Brushes.White;
             FontFamily = new FontFamily("Segoe UI");
-            FontSize = 12;
+            FontSize = 12.5;
             UseLayoutRounding = true;
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            ThemeStyles.Apply(this, theme);
 
             var root = new DockPanel { LastChildFill = true };
 
@@ -68,10 +69,11 @@ namespace Quill.Ssms.Features.Execution
             root.Children.Add(band);
 
             // Buttons.
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(16, 4, 16, 14) };
-            var execute = new Button { Content = "_Execute", MinWidth = 90, Height = 26, Margin = new Thickness(0, 0, 8, 0) };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(16, 6, 16, 16) };
+            var execute = new Button { Content = "_Execute", MinWidth = 96, MinHeight = 28, Margin = new Thickness(0, 0, 8, 0) };
             execute.Click += (s, e) => DialogResult = true;
-            _cancel = new Button { Content = "Cancel", MinWidth = 90, Height = 26, IsDefault = true, IsCancel = true };
+            _cancel = new Button { Content = "Cancel", MinWidth = 96, MinHeight = 28, IsDefault = true, IsCancel = true };
+            _cancel.SetResourceReference(StyleProperty, "Primary");
             buttons.Children.Add(execute);
             buttons.Children.Add(_cancel);
             DockPanel.SetDock(buttons, Dock.Bottom);
@@ -82,24 +84,27 @@ namespace Quill.Ssms.Features.Execution
             int n = request.Items.Count;
             body.Children.Add(new TextBlock
             {
-                Text = $"{(string.IsNullOrEmpty(request.Document) ? "This script" : request.Document)} contains {n} statement{(n == 1 ? "" : "s")} that can change or remove data. Execute anyway?",
+                Text = $"{(string.IsNullOrEmpty(request.Document) ? "This script" : "\"" + request.Document + "\"")} contains {n} statement{(n == 1 ? "" : "s")} that can change or remove data. Execute anyway?",
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 13,
                 Margin = new Thickness(0, 0, 0, 10),
             });
 
             var list = new StackPanel();
-            foreach (var item in request.Items) list.Children.Add(Row(item));
+            foreach (var item in request.Items) list.Children.Add(Row(item, theme));
             body.Children.Add(new Border
             {
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0xD0, 0xD0, 0xD0)),
+                Background = theme.Editor,
+                BorderBrush = theme.Border,
                 BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(0, 3, 0, 3),
                 Child = new ScrollViewer { Content = list, MaxHeight = 280, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled },
             });
             body.Children.Add(new TextBlock
             {
                 Text = "Statements between -- nowarn and -- endnowarn are not checked.",
-                Foreground = new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x70)),
+                Foreground = theme.Muted,
                 Margin = new Thickness(0, 8, 0, 0),
             });
             root.Children.Add(body);
@@ -126,7 +131,7 @@ namespace Quill.Ssms.Features.Execution
             bool modeless = false;
             try
             {
-                var dialog = new ExecutionWarningDialog(request);
+                var dialog = new ExecutionWarningDialog(request, TabTheme.Current());
                 if (owner != IntPtr.Zero) new WindowInteropHelper(dialog).Owner = owner;
                 else dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
                 // The shell's convention around modal dialogs: no modeless UI (tool windows, other dialogs) meanwhile.
@@ -160,27 +165,29 @@ namespace Quill.Ssms.Features.Execution
             return string.IsNullOrEmpty(r.Database) ? r.Server : r.Server + "." + r.Database;
         }
 
-        private static UIElement Row(WarningItem item)
+        private static UIElement Row(WarningItem item, TabTheme theme)
         {
             var grid = new Grid { Margin = new Thickness(8, 4, 8, 4) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(78) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(62) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var kind = new TextBlock { Text = item.Kind, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromRgb(0xB7, 0x1C, 0x1C)) };
-            var line = new TextBlock { Text = "line " + item.Line, Foreground = new SolidColorBrush(Color.FromRgb(0x70, 0x70, 0x70)) };
-            var colors = SqlColors.For(Colors.White);
+            var kind = new TextBlock { Text = item.Kind, FontWeight = FontWeights.Bold, Foreground = theme.Error, VerticalAlignment = VerticalAlignment.Center };
+            var line = new TextBlock { Text = "line " + item.Line, Foreground = theme.Muted, VerticalAlignment = VerticalAlignment.Center };
+            var colors = SqlColors.For(((SolidColorBrush)theme.Editor).Color);
             var text = new TextBlock
             {
-                FontFamily = new FontFamily("Consolas"),
+                FontFamily = theme.Mono,
                 TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
             };
+            if (colors.Text != null) text.Foreground = colors.Text;
             colors.AddRuns(text.Inlines, item.Statement);
             if (!string.IsNullOrEmpty(item.FullStatement))
             {
-                var full = new TextBlock { FontFamily = new FontFamily("Consolas"), MaxWidth = 900, TextWrapping = TextWrapping.Wrap };
-                SqlColors.For(SystemColors.InfoColor).AddRuns(full.Inlines, item.FullStatement);
-                text.ToolTip = new ToolTip { Content = full };
+                var full = new TextBlock { FontFamily = theme.Mono, MaxWidth = 900, TextWrapping = TextWrapping.Wrap };
+                SqlColors.For(((SolidColorBrush)theme.Header).Color).AddRuns(full.Inlines, item.FullStatement);
+                text.ToolTip = new ToolTip { Content = full, MaxWidth = 920 };
             }
             Grid.SetColumn(line, 1);
             Grid.SetColumn(text, 2);

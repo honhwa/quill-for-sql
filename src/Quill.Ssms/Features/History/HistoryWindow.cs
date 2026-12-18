@@ -749,10 +749,9 @@ namespace Quill.Ssms.Features.History
                 return;
             }
             if (count == 0) return;
-            var answer = MessageBox.Show(this,
-                string.Format(CultureInfo.CurrentCulture, "Delete all {0:N0} entries of the execution history in\n{1}?\n\nThis cannot be undone.", count, store.Folder),
-                "Quill", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-            if (answer != MessageBoxResult.Yes) return;
+            if (!ConfirmDialog.Ask(this, "Quill",
+                string.Format(CultureInfo.CurrentCulture, count == 1 ? "Delete the one query in the execution history?" : "Delete all {0:N0} queries in the execution history?", count),
+                "This cannot be undone. The history is kept in " + store.Folder, "_Delete")) return;
             Task.Run(() => store.Clear()).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() =>
             {
                 if (t.IsFaulted) Report("clear", t.Exception?.GetBaseException());

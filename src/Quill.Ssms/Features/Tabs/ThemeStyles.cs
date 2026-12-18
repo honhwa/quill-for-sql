@@ -431,7 +431,6 @@ namespace Quill.Ssms.Features.Tabs
   </Style>
 </ResourceDictionary>";
 
-        /// <summary>Themes <paramref name="window"/> (call before its content is built).</summary>
         /// <summary>A chevron (left or right) drawn at a readable size, in <paramref name="owner"/>'s text color.</summary>
         public static FrameworkElement Chevron(bool left, System.Windows.Controls.Control owner)
         {
@@ -451,11 +450,18 @@ namespace Quill.Ssms.Features.Tabs
             return path;
         }
 
+        /// <summary>Themes <paramref name="window"/> (call before its content is built).</summary>
         public static void Apply(Window window, TabTheme t)
         {
             window.Background = t.Window;
             window.Foreground = t.Text;
             Fill(window.Resources, t);
+            TitleBar(window, t);
+        }
+
+        /// <summary>Only the title bar, for a window that colors its own content (call before it is shown).</summary>
+        public static void TitleBar(Window window, TabTheme t)
+        {
             if (t.Dark) window.SourceInitialized += (s, e) => DarkTitleBar(window);
         }
 

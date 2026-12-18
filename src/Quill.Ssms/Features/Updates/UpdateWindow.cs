@@ -47,6 +47,7 @@ namespace Quill.Ssms.Features.Updates
             FontFamily = new FontFamily("Segoe UI");
             FontSize = 12.5;
             Content = _body;
+            ThemeStyles.TitleBar(this, _t);
             Closing += (s, e) => _download?.Cancel();
             Closed += (s, e) =>
             {
