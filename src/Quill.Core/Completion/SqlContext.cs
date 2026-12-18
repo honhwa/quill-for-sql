@@ -312,6 +312,7 @@ namespace Quill.Core.Completion
             Lex(seg, version, T, checkCaret: true);
             _caretInStringAllowed = false;
             if (Suppressed) return;
+            JoinNameFromDigits();
             BuildParens(T);
             FindWord();
             CollectTempTables(T, Caret);
@@ -508,6 +509,46 @@ namespace Quill.Core.Completion
             if (s == null || !s.Joined) return false;
             var join = At(s.StartTok - 1);
             return join != null && join.Is("JOIN") && !(At(s.StartTok - 2)?.Is("CROSS") ?? false);
+        }
+
+        // ---------------------------------------------------------------- names typed from a digit
+
+        private static readonly HashSet<string> NameFollows = Set("FROM", "JOIN", "APPLY", "INTO", "UPDATE", "TABLE", "VIEW", "PROC", "PROCEDURE", "FUNCTION", "EXEC", "EXECUTE");
+
+        /// <summary>
+        /// "from 3pl" (looking for shipment_3pl_lines): a name can be typed from a digit inside it, which lexes as a
+        /// number and a word. A number cannot stand right after FROM, JOIN and the like or after "schema.", so
+        /// there the digits and what is joined on to them become one word. Numbers anywhere else stay numbers.
+        /// </summary>
+        private void JoinNameFromDigits()
+        {
+            for (int i = 1; i < T.Count && T[i].Start < Caret; i++)
+            {
+                if (T[i].Kind != TokKind.Number) continue;
+                int last = i;
+                while (last + 1 < T.Count && T[last + 1].Start == T[last].End && (T[last + 1].Kind == TokKind.Word || T[last + 1].Kind == TokKind.Number)) last++;
+                if (T[last].End < Caret)
+                {
+                    i = last;
+                    continue;
+                }
+
+                int start = T[i].Start;
+                var before = T[i - 1];
+                // "dbo.3pl" lexes as dbo, .3 and pl.
+                bool dotted = T[i].Text[0] == '.' && before.IsName && before.End == start;
+                if (dotted) start++;
+                string name = Text.Substring(start, T[last].End - start);
+                bool named = dotted || before.IsAny(NameFollows) || (before.Kind == TokKind.Dot && before.End == start && i >= 2 && T[i - 2].IsName);
+                if (!named || name.Length == 0 || !name.All(c => char.IsLetterOrDigit(c) || c == '_' || c == '$' || c == '#' || c == '@')) return;
+
+                var joined = new List<Tok>();
+                if (dotted) joined.Add(new Tok { Kind = TokKind.Dot, Text = ".", Start = start - 1, End = start });
+                joined.Add(new Tok { Kind = TokKind.Word, Text = name, Name = name, Upper = name.ToUpperInvariant(), Start = start, End = T[last].End });
+                T.RemoveRange(i, last - i + 1);
+                T.InsertRange(i, joined);
+                return;
+            }
         }
 
         // ---------------------------------------------------------------- caret word and qualifier

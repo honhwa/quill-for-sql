@@ -660,5 +660,45 @@ namespace Quill.Core.Tests
             Assert.False(loaded.MetadataPending);
             Assert.Contains(CompletionMatcher.FilterAndSort(loaded.Items, "custo", Settings), i => i.FilterText == "Customer");
         }
+
+        private static readonly StaticMetadata Digits = new StaticMetadata(new DatabaseModel
+        {
+            Name = "Shop",
+            DefaultSchema = "dbo",
+            Objects =
+            {
+                new DbObject { Schema = "dbo", Name = "shipment_3pl_rate_lines", Kind = DbObjectKind.Table, Columns = { Col("Id", "int") } },
+                new DbObject { Schema = "dbo", Name = "Customer", Kind = DbObjectKind.Table, Columns = { Col("Id", "int") } },
+                new DbObject { Schema = "Sales", Name = "Pack5e2Box", Kind = DbObjectKind.Table, Columns = { Col("Id", "int") } },
+            },
+        });
+
+        [Theory]
+        [InlineData("select * from 3", "3", "shipment_3pl_rate_lines")]
+        [InlineData("select * from 3pl", "3pl", "shipment_3pl_rate_lines")]
+        [InlineData("select * from 3pllines", "3pllines", "shipment_3pl_rate_lines")]
+        [InlineData("select * from Customer c join 3plrate", "3plrate", "shipment_3pl_rate_lines")]
+        [InlineData("select * from dbo.3pl", "3pl", "shipment_3pl_rate_lines")]
+        [InlineData("select * from 5e2b", "5e2b", "Pack5e2Box")]
+        public void Names_CanBeTypedFromADigit(string sql, string typed, string expected)
+        {
+            var list = Engine.Complete(sql, sql.Length, Digits);
+            Assert.Equal("TableName", list.Clause);
+            Assert.Equal(sql.Length - typed.Length, list.ReplaceStart);
+            Assert.Equal(typed, list.Prefix);
+            Assert.Equal(expected, CompletionMatcher.FilterAndSort(list.Items, typed, Settings).First(i => i.Kind == CompletionKind.Table).FilterText);
+        }
+
+        [Theory]
+        [InlineData("select * from Customer where Id = 3")]
+        [InlineData("select top 3")]
+        [InlineData("select 1.5")]
+        [InlineData("select * from Customer where Id in (1, 3")]
+        public void Numbers_StayNumbers(string sql)
+        {
+            // Nothing to replace: the editor takes that for "not a name" and opens no list.
+            var list = Engine.Complete(sql, sql.Length, Digits);
+            Assert.True(list.IsEmpty || list.ReplaceStart == sql.Length);
+        }
     }
 }
