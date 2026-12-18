@@ -646,5 +646,19 @@ namespace Quill.Core.Tests
             Assert.Null(ProcedureDefaults.Parse("CREATE VIEW v AS SELECT 1 AS x", 170));
             Assert.Null(ProcedureDefaults.Parse(null, 170));
         }
+
+        [Fact]
+        public void TableName_BeforeTheDatabaseHasLoaded_IsPendingAndRunsOutOfMatches()
+        {
+            // The editor must not take this for "no such table": it waits for the load and lists again.
+            var loading = new StaticMetadata(null);
+            var open = Engine.Complete("select * from ", 14, loading);
+            Assert.True(open.MetadataPending);
+            Assert.Empty(CompletionMatcher.FilterAndSort(open.Items, "custo", Settings));
+
+            var loaded = Engine.Complete("select * from custo", 19, Metadata());
+            Assert.False(loaded.MetadataPending);
+            Assert.Contains(CompletionMatcher.FilterAndSort(loaded.Items, "custo", Settings), i => i.FilterText == "Customer");
+        }
     }
 }

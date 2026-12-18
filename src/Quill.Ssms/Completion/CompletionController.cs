@@ -38,6 +38,16 @@ namespace Quill.Ssms.CodeCompletion
         private ICompletionSession _session;
         private QuillCompletionSet _set;
         private bool _setWasPending;
+        /// <summary>The tables the open list was built from (null: not loaded yet).</summary>
+        private DatabaseModel _setModel;
+        /// <summary>
+        /// Where the word starts whose list ran out of matches while the database was still loading, or null. The
+        /// list comes back once the tables are here, as long as the caret is still where the typing left it.
+        /// </summary>
+        private ITrackingPoint _waitingWord;
+        private int _waitingCaret;
+        private readonly DateTime _openedUtc = DateTime.UtcNow;
+        private int _closedByEditor;
         private Trigger _pending;
         private int _pendingStart;
         private SsmsConnection _connection;
@@ -101,6 +111,7 @@ namespace Quill.Ssms.CodeCompletion
                     return false;
 
                 case Std2KCmd.Cancel:
+                    _waitingWord = null;
                     if (!Active)
                     {
                         _timer.Stop();
@@ -138,6 +149,7 @@ namespace Quill.Ssms.CodeCompletion
                 case Std2KCmd.End:
                 case Std2KCmd.Bol:
                 case Std2KCmd.Eol:
+                    _waitingWord = null;
                     if (Active) Dismiss();
                     _timer.Stop();
                     return false;
@@ -148,7 +160,9 @@ namespace Quill.Ssms.CodeCompletion
         /// <summary>Before a character is inserted: a non-word character closes the list (nothing is committed).</summary>
         public void BeforeTypeChar(char ch)
         {
-            if (Active && !IsWordChar(ch)) Dismiss();
+            if (IsWordChar(ch)) return;
+            _waitingWord = null;
+            if (Active) Dismiss();
         }
 
         /// <summary>After a character was inserted: filter the open list, or schedule a new one.</summary>
@@ -160,6 +174,11 @@ namespace Quill.Ssms.CodeCompletion
                 return;
             }
             if (!Settings.AutoListMembers) return;
+            if (_waitingWord != null && IsWordChar(ch))
+            {
+                _waitingCaret = Caret;
+                if (ShowIfLoaded()) return;
+            }
             var snapshot = _view.TextBuffer.CurrentSnapshot;
             int caret = Caret;
             if (ch == '.')
@@ -197,7 +216,47 @@ namespace Quill.Ssms.CodeCompletion
             }
             _session.Filter();
             _set.SelectBestMatch();
-            if (_set.Completions.Count == 0) Dismiss();
+            if (_set.Completions.Count > 0) return;
+
+            // Nothing matches. Right after connecting that can be because the tables were not loaded when the
+            // list was made, or were those of the database the window was on a moment before.
+            bool pending = _setWasPending;
+            var model = _setModel;
+            Dismiss();
+            if (!Settings.AutoListMembers) return;
+            var now = CurrentModel();
+            if (now != null && !ReferenceEquals(now, model)) Show(explicitRequest: false);
+            else if (now == null && pending) WaitForTables(span.Start.Position);
+        }
+
+        // ---------------------------------------------------------------- waiting for the database
+
+        private DatabaseModel CurrentModel() =>
+            Metadata(QuillHost.Engine, _view.TextBuffer.CurrentSnapshot.GetText(), Caret)?.Current;
+
+        private void WaitForTables(int wordStart)
+        {
+            _waitingWord = _view.TextBuffer.CurrentSnapshot.CreateTrackingPoint(wordStart, PointTrackingMode.Negative);
+            _waitingCaret = Caret;
+        }
+
+        /// <summary>Lists again for the word that was waiting, if the tables are here and it is still being typed.</summary>
+        private bool ShowIfLoaded()
+        {
+            if (_waitingWord == null || Active || _view.IsClosed) return false;
+            var snapshot = _view.TextBuffer.CurrentSnapshot;
+            int start = _waitingWord.GetPosition(snapshot), caret = Caret;
+            bool typing = caret == _waitingCaret && caret >= start && _view.HasAggregateFocus;
+            for (int i = start; typing && i < caret; i++)
+                if (!IsWordChar(snapshot[i]) && !(i == start && snapshot[i] == '[')) typing = false;
+            if (!typing)
+            {
+                _waitingWord = null;
+                return false;
+            }
+            if (CurrentModel() == null) return false;
+            Show(explicitRequest: false, afterKeyword: caret == start);
+            return Active;
         }
 
         // ---------------------------------------------------------------- triggering
@@ -251,14 +310,17 @@ namespace Quill.Ssms.CodeCompletion
         private void Show(bool explicitRequest, bool afterKeyword = false)
         {
             _hint.Hide();
+            _waitingWord = null;
             var engine = QuillHost.Engine;
             var snapshot = _view.TextBuffer.CurrentSnapshot;
             string text = snapshot.GetText();
             int caret = Caret;
             var md = Metadata(engine, text, caret);
             var list = engine.Complete(text, caret, md);
+            bool loading = list.MetadataPending && md != null;
             if (list.IsEmpty)
             {
+                if (loading && Settings.AutoListMembers) WaitForTables(Math.Max(0, Math.Min(list.ReplaceStart, caret)));
                 if (explicitRequest) QuillHost.SetStatus(md == null ? "Quill: no suggestions (no connection)" : "Quill: no suggestions here");
                 return;
             }
@@ -267,7 +329,11 @@ namespace Quill.Ssms.CodeCompletion
             int start = Math.Max(0, Math.Min(list.ReplaceStart, caret));
             var applicable = snapshot.CreateTrackingSpan(start, caret - start, SpanTrackingMode.EdgeInclusive);
             var set = new QuillCompletionSet(applicable, list.Items.Select(i => new QuillCompletion(i)).ToList(), Settings);
-            if (set.Completions.Count == 0) return;
+            if (set.Completions.Count == 0)
+            {
+                if (loading && Settings.AutoListMembers) WaitForTables(start);
+                return;
+            }
 
             var session = _broker.CreateCompletionSession(_view, snapshot.CreateTrackingPoint(caret, PointTrackingMode.Positive), true);
             session.Properties.AddProperty(typeof(QuillCompletionSet), set);
@@ -275,6 +341,7 @@ namespace Quill.Ssms.CodeCompletion
             _session = session;
             _set = set;
             _setWasPending = list.MetadataPending;
+            _setModel = md?.Current;
             session.Start();
             if (session.IsDismissed)
             {
@@ -285,7 +352,7 @@ namespace Quill.Ssms.CodeCompletion
             if (session.SelectedCompletionSet != set) session.SelectedCompletionSet = set;
             set.SelectBestMatch();
             CompletionHoverPreview.Attach(session, Settings.HoverPreviewDelayMs);
-            if (list.MetadataPending && md != null) QuillHost.SetStatus("Quill: loading database objects...");
+            if (loading) QuillHost.SetStatus("Quill: loading database objects...");
         }
 
         private void OnSessionDismissed(object sender, EventArgs e)
@@ -293,6 +360,11 @@ namespace Quill.Ssms.CodeCompletion
             if (sender is ICompletionSession s) s.Dismissed -= OnSessionDismissed;
             if (ReferenceEquals(sender, _session))
             {
+                // Closed by the editor, not by Quill (Dismiss forgets the session first). Right after a window
+                // opens something else may be taking the focus: leave a trace of it.
+                var age = DateTime.UtcNow - _openedUtc;
+                if (age < TimeSpan.FromMinutes(2) && _closedByEditor++ < 10)
+                    Log.Write($"Completion: the editor closed the list {age.TotalSeconds:0.0} s after the window opened (focus in the editor: {(_view.HasAggregateFocus ? "yes" : "no")}, tables loaded: {(_setWasPending ? "no" : "yes")})");
                 _session = null;
                 _set = null;
             }
@@ -486,10 +558,22 @@ namespace Quill.Ssms.CodeCompletion
             {
                 if (_view.IsClosed) return;
                 QuillHost.SetStatus("Quill: database objects loaded");
-                if (!Active || !_setWasPending) return;
-                // The open list was built without the database: rebuild it now that it is here.
-                Dismiss();
-                Show(explicitRequest: false);
+                try
+                {
+                    if (!Active)
+                    {
+                        ShowIfLoaded();
+                        return;
+                    }
+                    // The open list was built without the database: rebuild it if it is this one that loaded.
+                    if (!_setWasPending || CurrentModel() == null) return;
+                    Dismiss();
+                    Show(explicitRequest: false);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("completion after loading", ex);
+                }
             });
         }
 
