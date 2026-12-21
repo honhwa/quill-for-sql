@@ -386,6 +386,7 @@ namespace Quill.Ssms.CodeCompletion
             if (session.SelectedCompletionSet != set) session.SelectedCompletionSet = set;
             set.SelectBestMatch();
             CompletionHoverPreview.Attach(session, Settings.HoverPreviewDelayMs);
+            CompletionClicks.Attach(session, Choose);
             if (loading) QuillHost.SetStatus("Quill: loading database objects...");
         }
 
@@ -438,6 +439,15 @@ namespace Quill.Ssms.CodeCompletion
         }
 
         // ---------------------------------------------------------------- commit and expand
+
+        /// <summary>An item clicked in the list: selected and inserted, as Tab inserts it.</summary>
+        private void Choose(Completion completion)
+        {
+            var set = _set;
+            if (set == null || _session == null || _session.IsDismissed || !(completion is QuillCompletion)) return;
+            set.SelectionStatus = new CompletionSelectionStatus(completion, true, true);
+            Commit(viaEnter: false, out _);
+        }
 
         /// <summary>Inserts the selected item. False when nothing is really selected (the list is just closed).</summary>
         private bool Commit(bool viaEnter, out bool newLine)

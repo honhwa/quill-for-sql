@@ -1,13 +1,10 @@
 using System;
-using System.Collections.Generic;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using Microsoft.VisualStudio.Language.Intellisense;
 using Microsoft.VisualStudio.Text.Editor;
@@ -29,8 +26,6 @@ namespace Quill.Ssms.CodeCompletion
     /// </summary>
     internal sealed class CompletionHoverPreview
     {
-        private static readonly Dictionary<Type, PropertyInfo> CompletionProperties = new Dictionary<Type, PropertyInfo>();
-
         private readonly ICompletionSession _session;
         private readonly ITextView _view;
         private readonly DispatcherTimer _timer;
@@ -156,7 +151,7 @@ namespace Quill.Ssms.CodeCompletion
 
         private void OnMouseMove(object sender, MouseEventArgs e) => Guard(() =>
         {
-            var row = RowAt(e.OriginalSource as DependencyObject);
+            var row = CompletionRows.RowAt(e.OriginalSource as DependencyObject, _surface);
             if (ReferenceEquals(row, _row)) return;
             Hide();
             if (row == null) return;
@@ -170,7 +165,7 @@ namespace Quill.Ssms.CodeCompletion
             var row = _row;
             if (row == null || _session.IsDismissed || _surface == null || !row.IsMouseOver) return;
             if (PresentationSource.FromVisual(row) == null || PresentationSource.FromVisual(_surface) == null) return;
-            var completion = CompletionOf(row);
+            var completion = CompletionRows.CompletionOf(row);
             if (completion == null || ReferenceEquals(completion, _session.SelectedCompletionSet?.SelectionStatus?.Completion)) return;
             Show(completion, row);
         });
@@ -262,48 +257,6 @@ namespace Quill.Ssms.CodeCompletion
         }
 
         // ---------------------------------------------------------------- the presenter's list
-
-        /// <summary>The list row an element under the mouse belongs to; null off the rows (scroll bar, filters).</summary>
-        private ListBoxItem RowAt(DependencyObject node)
-        {
-            for (int depth = 0; node != null && depth < 64; depth++)
-            {
-                if (node is ListBoxItem row) return row;
-                if (ReferenceEquals(node, _surface)) return null;
-                node = node is Visual || node is Visual3D
-                    ? VisualTreeHelper.GetParent(node) ?? LogicalTreeHelper.GetParent(node)
-                    : (node is ContentElement ce ? ContentOperations.GetParent(ce) : null) ?? LogicalTreeHelper.GetParent(node);
-            }
-            return null;
-        }
-
-        /// <summary>The completion a row shows: the item itself, or the presenter's view of it (its Completion property).</summary>
-        private static Completion CompletionOf(ListBoxItem row)
-        {
-            var list = ItemsControl.ItemsControlFromItemContainer(row);
-            object data = list?.ItemContainerGenerator.ItemFromContainer(row);
-            if (data == null || data == DependencyProperty.UnsetValue) data = row.DataContext;
-            if (data is Completion completion) return completion;
-            if (data == null) return null;
-
-            var type = data.GetType();
-            if (!CompletionProperties.TryGetValue(type, out var property))
-            {
-                try
-                {
-                    property = type.GetProperty("Completion", BindingFlags.Public | BindingFlags.Instance);
-                }
-                catch (AmbiguousMatchException)
-                {
-                    property = null;
-                }
-                if (property != null && (!typeof(Completion).IsAssignableFrom(property.PropertyType) || property.GetIndexParameters().Length > 0)) property = null;
-                CompletionProperties[type] = property;
-                if (property == null)
-                    QuillHost.LogOnce("hover-preview-item", "Completion hover preview off: list items are " + type.FullName + ", with no Completion property");
-            }
-            return property?.GetValue(data) as Completion;
-        }
 
         // ---------------------------------------------------------------- helpers
 
