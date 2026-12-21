@@ -169,6 +169,11 @@ namespace Quill.Settings.Ui
             set => Value = value;
         }
 
+        /// <summary>The option it depends on is on, or it depends on none. Off: shown greyed out, with what to turn on.</summary>
+        public bool IsAvailable => Def.Requires == null || Session.Get(Def.Requires) is bool b && b;
+        public string RequiresText => Def.Requires == null ? null : "Turn on \"" + Def.Requires.Label + "\" to use this.";
+        public Visibility RequiresVisibility => IsAvailable ? Visibility.Collapsed : Visibility.Visible;
+
         /// <summary>The values to pick from; a value the file holds that is not one of them is listed too, so it shows.</summary>
         public IReadOnlyList<EnumChoice> Choices
         {

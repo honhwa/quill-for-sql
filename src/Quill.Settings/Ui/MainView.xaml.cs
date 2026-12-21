@@ -574,9 +574,12 @@ namespace Quill.Settings.Ui
             {
                 foreach (var r in _optionRows) r.Refresh();
             }
-            else if (_byDef.TryGetValue(def, out var row))
+            else
             {
-                row.Refresh();
+                if (_byDef.TryGetValue(def, out var row)) row.Refresh();
+                // Options that depend on it (greyed out while it is off).
+                foreach (var r in _optionRows)
+                    if (r.Def.Requires == def) r.Refresh();
             }
             UpdateChrome();
             UpdateSectionCounts();

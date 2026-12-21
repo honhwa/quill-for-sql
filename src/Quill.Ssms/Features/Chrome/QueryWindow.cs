@@ -90,6 +90,7 @@ namespace Quill.Ssms.Features.Chrome
             _frameEvents = frame as INotifyPropertyChanged;
             if (_frameEvents != null) _frameEvents.PropertyChanged += OnFrameChanged;
             QuillHost.LogOnce("chrome-frame", $"Chrome: query window frame {frame.GetType().FullName}, change events {(_frameEvents != null ? "yes" : "no (timer only)")}");
+            ChromeGuard.Run("close without asking to save", () => Tabs.CloseWithoutSaving.Watch(this));
         }
 
         private bool EnsureDocView()

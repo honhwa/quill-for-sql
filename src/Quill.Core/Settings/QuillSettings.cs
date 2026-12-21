@@ -327,6 +327,11 @@ namespace Quill.Core.Settings
         /// </summary>
         public bool OfferRecovered { get; set; } = true;
         /// <summary>
+        /// Closing an untitled query window (or Close All and the like) doesn't ask to save it: Quill keeps its SQL
+        /// (KeepText), so the tab list and Ctrl+Shift+T reopen it. Windows with a file of their own still ask.
+        /// </summary>
+        public bool SkipSavePromptOnClose { get; set; }
+        /// <summary>
         /// Closing SSMS doesn't ask to save untitled query windows: Quill keeps their SQL (KeepText) and offers them
         /// back at the next start. Windows with a file of their own still ask.
         /// </summary>

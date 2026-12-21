@@ -77,8 +77,8 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
   open or closed, by its name, server or the SQL inside, with a preview of each. Ctrl+Tab switches
   windows with the same list, so you see each one's SQL as you go. Ctrl+Shift+T reopens the
   last one you closed, and if SSMS ends with windows open, Quill offers them back at the next start.
-  You can also have SSMS close without asking to save untitled windows: Quill keeps their SQL and
-  offers them back the same way.
+  You can also skip the "Save changes?" prompt for untitled windows, when you close a window, when
+  SSMS closes, or both: Quill keeps their SQL, so Ctrl+Shift+T or the next start brings them back.
 
   https://github.com/user-attachments/assets/c46892e6-f4a5-473e-b8ac-881624df80db
 

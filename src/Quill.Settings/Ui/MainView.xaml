@@ -139,13 +139,14 @@
                                 Style="{StaticResource ResultTarget}" MouseLeftButtonUp="OnResultClicked">
                         <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <ui:HelpText Text="{Binding Description}" Visibility="{Binding DescriptionVisibility}" TextElement.Foreground="{DynamicResource Fg.Muted}" Margin="0,2,0,0" />
+                        <TextBlock Text="{Binding RequiresText}" Visibility="{Binding RequiresVisibility}" Foreground="{DynamicResource Fg.Default}" TextWrapping="Wrap" Margin="0,4,0,0" />
                     </StackPanel>
                     <Button Grid.Column="1" Style="{StaticResource GhostButton}" Visibility="{Binding ResetVisibility}" ToolTip="{Binding ResetTooltip}"
                             Click="OnReset" VerticalAlignment="Center" Margin="0,0,6,0" Padding="6,3">
                         <TextBlock Text="&#xE7A7;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource Fg.Muted}" />
                     </Button>
-                    <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplateSelector="{StaticResource EditorSelector}"
-                                    VerticalAlignment="Center" Focusable="False" />
+                    <ContentControl x:Name="Editor" Grid.Column="2" Content="{Binding}" ContentTemplateSelector="{StaticResource EditorSelector}"
+                                    VerticalAlignment="Center" Focusable="False" IsEnabled="{Binding IsAvailable}" />
                 </Grid>
             </Border>
             <DataTemplate.Triggers>
@@ -154,6 +155,9 @@
                 </Trigger>
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                     <Setter TargetName="Card" Property="Background" Value="{DynamicResource Bg.Selected}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsAvailable}" Value="False">
+                    <Setter TargetName="Editor" Property="Opacity" Value="0.4" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>

@@ -196,6 +196,7 @@ namespace Quill.Settings.Model
             ["TabSettings.CtrlTabOrder"] = "Ctrl+Tab order",
             ["TabSettings.KeepText"] = "Keep the text of query windows",
             ["TabSettings.OfferRecovered"] = "Tell me about windows from last time",
+            ["TabSettings.SkipSavePromptOnClose"] = "Close query windows without asking to save",
             ["TabSettings.SkipSavePromptOnExit"] = "Close SSMS without asking to save query windows",
             ["TabSettings.KeepClosedDays"] = "Keep closed windows for (days)",
             ["TabSettings.MaxTextKb"] = "Skip windows bigger than (KB)",
@@ -328,8 +329,10 @@ namespace Quill.Settings.Model
             ["TabSettings.CtrlTabOrder"] = "Tab order: the next tab to the right (Ctrl+Shift+Tab: to the left), around to the first. Most recently used: the window you were in before, as SSMS's own switcher does.",
             ["TabSettings.OfferRecovered"] = "When SSMS ended with query windows still open, a note at its next start offers them back. Off, they are still in Quill's tab list, marked \"SSMS ended\".",
             ["TabSettings.KeepText"] = "Saved as you type, on this computer only, so Quill's tab list can reopen a closed window (Ctrl+Shift+T reopens the last one) and windows come back after SSMS ends unexpectedly.",
+            ["TabSettings.SkipSavePromptOnClose"] = "Closing an untitled query window doesn't ask \"Save changes?\", and neither do Close All and the other close commands. Quill keeps its SQL: Ctrl+Shift+T or the tab list (Ctrl+K, Ctrl+T) reopens it.\n" +
+                "Windows saved to a file still ask, so the file gets your changes.",
             ["TabSettings.SkipSavePromptOnExit"] = "When SSMS closes, untitled query windows close without the \"Save changes?\" prompt. Quill keeps their SQL and offers them back the next time SSMS starts.\n" +
-                "Windows saved to a file still ask, so the file gets your changes. Needs Keep the text of query windows.",
+                "Windows saved to a file still ask, so the file gets your changes.",
             ["TabSettings.KeepClosedDays"] = "Closed windows older than this are removed. 0 keeps them forever.",
             ["TabSettings.MaxTextKb"] = "Bigger windows are listed, but their text is not kept.",
             ["TabSettings.Folder"] = "Where the windows are kept. Empty: the tabs folder next to settings.json.",
@@ -451,6 +454,13 @@ namespace Quill.Settings.Model
             ["StripeAmount"] = (1, 40),
         };
 
+        /// <summary>Options that do nothing while another one is off (its path): shown greyed out until it is on.</summary>
+        private static readonly Dictionary<string, string> RequiresPaths = new Dictionary<string, string>
+        {
+            ["TabSettings.SkipSavePromptOnClose"] = "tabs.keepText",
+            ["TabSettings.SkipSavePromptOnExit"] = "tabs.keepText",
+        };
+
         internal static void Describe(OptionDef def, IDocSource docs)
         {
             var p = def.Property;
@@ -467,6 +477,7 @@ namespace Quill.Settings.Model
             if (def.Kind == OptionKind.Enum) def.Choices = Choices(p.PropertyType, docs);
             def.Wide = def.Kind == OptionKind.Text && WideText.Contains(p.Name);
             def.CanReset = !NoReset.Contains(p.DeclaringType.Name + "." + p.Name);
+            def.RequiresPath = Lookup(RequiresPaths, keys);
             // A string or number with a fixed set of values: a list like an enum's.
             if (fixedChoices != null) def.Choices = fixedChoices;
         }

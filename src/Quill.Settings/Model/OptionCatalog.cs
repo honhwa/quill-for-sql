@@ -52,6 +52,9 @@ namespace Quill.Settings.Model
         /// text whose description says blank means the default: there, emptying it is the obvious way back.
         /// </summary>
         public bool CanReset { get; internal set; } = true;
+        /// <summary>An on/off option that has to be on for this one to do anything (Keep the text, for the save prompts); null for none.</summary>
+        public OptionDef Requires { get; internal set; }
+        internal string RequiresPath { get; set; }
         /// <summary>Picked from a list: an enum, or a string or number with a fixed set of values.</summary>
         public bool HasChoices => Choices.Count > 0;
         /// <summary>The type of one row (Kind Table) or one item (Kind StringList).</summary>
@@ -240,7 +243,11 @@ namespace Quill.Settings.Model
             Root = root;
             Options = options;
             ByPath = options.ToDictionary(o => o.Path, StringComparer.OrdinalIgnoreCase);
-            foreach (var o in options) o.Catalog = this;
+            foreach (var o in options)
+            {
+                o.Catalog = this;
+                if (o.RequiresPath != null && ByPath.TryGetValue(o.RequiresPath, out var required)) o.Requires = required;
+            }
         }
 
         /// <summary>FormatProfile or QuillSettings.</summary>

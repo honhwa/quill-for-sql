@@ -294,7 +294,13 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     unsaved SQL is written to the store and its doc data marked clean (`IVsPersistDocData2.SetDocDataDirty`,
     declared in `Interop/PersistDocData2.cs`), and its record stays open as it closes, so the next start
     offers it back like a window of an SSMS that ended. If SSMS is still usable a few seconds later (the
-    prompt for a file was cancelled), they are marked unsaved again. `TabListWindow` (Quill > Tabs, Ctrl+K Ctrl+T) lists open windows by last
+    prompt for a file was cancelled), they are marked unsaved again. With `tabs.skipSavePromptOnClose`,
+    `CloseWithoutSaving` does the same for a window closing: it listens on each query window's frame
+    (`IVsWindowFrame2.Advise`), whose `OnClose` comes after the view's own and before the shell releases the
+    document and asks to save; and Close All, Close All But This, Close All But Pinned and Close Tabs to the
+    Right, which ask about every window before closing any, are seen first through the priority command
+    target. Those windows close normally (their records are closed, so Ctrl+Shift+T reopens them); any still
+    open once the main window is usable again are marked unsaved again. `TabListWindow` (Quill > Tabs, Ctrl+K Ctrl+T) lists open windows by last
     worked, other document windows, then closed ones, filters on names, connection and SQL
     (`TabSearch`), previews with matches marked, switches (`frame.Show`) or reopens (a file by path, else
     `QueryWindowOpener` with a pending adopt so the new window takes the old record). Its size and divider

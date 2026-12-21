@@ -75,6 +75,13 @@ namespace Quill.Ssms.Features.Tabs
 
             public int Exec(ref Guid pguidCmdGroup, uint nCmdID, uint nCmdexecopt, IntPtr pvaIn, IntPtr pvaOut)
             {
+                // Close All and the like: untitled windows marked saved before the shell asks about them all.
+                if (CloseWithoutSaving.IsCloseCommand(pguidCmdGroup, nCmdID) && !OleCmdExecOpt.IsQueryParameterList(nCmdexecopt))
+                {
+                    var group = pguidCmdGroup;
+                    ChromeGuard.Run("close without asking to save", () => CloseWithoutSaving.BeforeCommand(group, nCmdID));
+                    return HResult.OLECMDERR_E_NOTSUPPORTED; // the shell closes the windows as usual
+                }
                 // Ctrl+Tab, Ctrl+Shift+Tab: Quill's list as the window switcher (SSMS's own when it can't).
                 if ((nCmdID == TabSwitcher.NextDocumentNav || nCmdID == TabSwitcher.PrevDocumentNav) && pguidCmdGroup == Std97
                     && TabsFeature.Settings.CtrlTabSwitcher && !OleCmdExecOpt.IsQueryParameterList(nCmdexecopt))
