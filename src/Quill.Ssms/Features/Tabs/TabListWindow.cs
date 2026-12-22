@@ -219,6 +219,13 @@ namespace Quill.Ssms.Features.Tabs
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Document = new FlowDocument { PagePadding = PreviewPadding },
+                // Set to null, not left unset: no Cut, Copy, Paste menu of WPF's own (ShowPreviewMenu instead).
+                ContextMenu = null,
+            };
+            _preview.ContextMenuOpening += (s, e) =>
+            {
+                e.Handled = true;
+                if (!_switcher) ShowPreviewMenu();
             };
             _preview.PreviewKeyDown += OnPreviewBoxKey;
             _preview.PreviewTextInput += OnPreviewBoxTyped;
@@ -1130,6 +1137,41 @@ namespace Quill.Ssms.Features.Tabs
         private void ShowMenu(Row row)
         {
             if (_switcher || row.Other != null) return;
+            OpenMenu((item, line) =>
+            {
+                bool named = row.Record.CustomName != null;
+                item(row.Open != null ? "Switch to It" : "Reopen", "Enter", () => Choose(row));
+                item("Rename...", null, () => RenameRow(row));
+                if (named) item("Automatic Name", null, () => Rename(row, ""));
+                if (row.Closed != null)
+                {
+                    line();
+                    item("Forget", "Shift+Delete", () => Forget(row));
+                }
+            });
+        }
+
+        /// <summary>Right-click in the preview: copy what is selected, or select all of it.</summary>
+        private void ShowPreviewMenu()
+        {
+            OpenMenu((item, line) =>
+            {
+                if (!_preview.Selection.IsEmpty) item("Copy", "Ctrl+C", () => _preview.Copy());
+                item("Select All", "Ctrl+A", () =>
+                {
+                    _preview.Focus();
+                    _preview.SelectAll();
+                });
+            });
+        }
+
+        /// <summary>
+        /// A menu in the list's own look, at the pointer: <paramref name="fill"/> adds its items (text, keys or null,
+        /// what it does) and lines. A Popup, not WPF's ContextMenu, which took the list's focus and closed the list
+        /// as it went away. Esc closes it (<see cref="Escape"/>).
+        /// </summary>
+        private void OpenMenu(Action<Action<string, string, Action>, Action> fill)
+        {
             if (_menu != null) _menu.IsOpen = false;
             var panel = new StackPanel { Margin = new Thickness(0, 4, 0, 4), MinWidth = 170 };
             var popup = new Popup
@@ -1162,15 +1204,7 @@ namespace Quill.Ssms.Features.Tabs
             }
             void Line() => panel.Children.Add(new Border { Height = 1, Background = _t.Border, Margin = new Thickness(0, 4, 0, 4) });
 
-            bool named = row.Record.CustomName != null;
-            Item(row.Open != null ? "Switch to It" : "Reopen", "Enter", () => Choose(row));
-            Item("Rename...", null, () => RenameRow(row));
-            if (named) Item("Automatic Name", null, () => Rename(row, ""));
-            if (row.Closed != null)
-            {
-                Line();
-                Item("Forget", "Shift+Delete", () => Forget(row));
-            }
+            fill(Item, Line);
             popup.Child = new Border
             {
                 Background = _t.Window,
