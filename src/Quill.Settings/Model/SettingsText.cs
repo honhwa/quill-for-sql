@@ -32,8 +32,8 @@ namespace Quill.Settings.Model
 
         /// <summary>
         /// The pages of settings.json in the order the window lists them. Formatting is the formatter page's "When to
-        /// format" part. A page lists top-level properties, or a nested group as "Parent.Child", which then leaves
-        /// its parent's page.
+        /// format" part. A page lists top-level properties, or a nested group or a single option as "Parent.Child",
+        /// which then leaves its parent's page.
         /// </summary>
         public static readonly Page[] Pages =
         {
@@ -42,8 +42,9 @@ namespace Quill.Settings.Model
             new Page("aliases", "Aliases", "The alias Quill adds after a table or view you pick from the list, and fixed aliases for the tables you name.", "Completion.Aliases"),
             new Page("environments", "Environments", "Name your servers' environments and color their query windows, so production never looks like a sandbox.", "Environments", "EnvironmentRules", "TabColors"),
             new Page("executionWarnings", "Execution warnings", "Ask before running a DELETE or UPDATE without WHERE, a DROP or a TRUNCATE, on the environments set to warn.", "ExecutionWarnings"),
-            new Page("tabs", "Tabs", "Names for untitled query windows, Quill's tab list, and getting closed windows back.", "Tabs"),
-            new Page("caption", "Window and tab titles", "What SSMS's title bar and query tabs show.", "Caption"),
+            new Page("tabs", "Tabs", "Quill's tab list, and getting closed windows back.", "Tabs"),
+            new Page("caption", "Window and tab titles", "What SSMS's title bar and query tabs show, and names for untitled query windows.",
+                "Caption", "Tabs.SmartNames", "Tabs.MaxNameLength", "Tabs.ConnectionOnTab"),
             new Page("history", "Query history", "Every query you run is kept, to search and run again.", "History"),
             new Page("notifications", "Notifications", "Tell you when a long query finishes, and remind you of open transactions.", "Notifications"),
             new Page("resultGrid", "Results grid", "The summary of selected cells, and row shading.", "ResultGrid"),
@@ -319,7 +320,8 @@ namespace Quill.Settings.Model
                 "- Double-click a tab to rename it (Enter keeps the name it shows). The name stays when you close and reopen it, after SSMS restarts too.\n" +
                 "- Right-click it to rename it, or to go back to the automatic name.",
             ["TabSettings.MaxNameLength"] = "Longer names end in an ellipsis.",
-            ["TabSettings.ConnectionOnTab"] = "SSMS puts the server, database and login after every tab's name (SQLQuery1.sql - SERVER.db (login)), which leaves little room for the name. Off: the tab shows just the name, and the connection shows when you point at the tab.",
+            ["TabSettings.ConnectionOnTab"] = "SSMS puts the server, database and login after every tab's name (SQLQuery1.sql - SERVER.db (login)), which leaves little room for the name. Off: the tab shows just the name, and the connection shows when you point at the tab.\n" +
+                "Only while \"Change query tab titles\" is off: when it is on, the tab title above decides.",
             ["TabSettings.ReplaceListButton"] = "The button at the end of the tabs opens Quill's list: sorted by when you last worked in each window, filtered as you type, with a preview.\n" +
                 "Quill > Tabs (Ctrl+K, Ctrl+T) opens it either way.",
             ["TabSettings.CtrlTabSwitcher"] = "Ctrl+Tab opens the list of open windows with the next one picked and its SQL showing. Hold Ctrl:\n" +

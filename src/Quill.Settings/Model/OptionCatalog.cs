@@ -302,7 +302,8 @@ namespace Quill.Settings.Model
                     pages.Add(new SettingsText.Page(JsonBinder.CamelCase(p.Name), SettingsText.Humanize(p.Name), null, p.Name));
             pages.RemoveAll(pg => hidePages.Contains(pg.Key));
 
-            // Nested groups with a page of their own ("Completion.Aliases") are left out of their parent's page.
+            // Nested groups and options listed on another page ("Completion.Aliases", "Tabs.SmartNames") are left out
+            // of their parent's page.
             var ownPage = new HashSet<string>(pages.SelectMany(pg => pg.Properties).Where(n => n.Contains('.')));
             foreach (var page in pages)
             {
@@ -362,7 +363,11 @@ namespace Quill.Settings.Model
             // Plain options first, then the nested groups, so a group's own settings sit under its header.
             var props = Properties(type).Where(p => formatter || !SettingsText.Hidden(p)).ToList();
             foreach (var p in props.Where(p => !IsGroupType(p.PropertyType)))
-                AddOption(group, chain.Concat(new[] { p }).ToArray(), docs, all, formatter);
+            {
+                var option = chain.Concat(new[] { p }).ToArray();
+                if (skip != null && skip.Contains(Path(option))) continue;
+                AddOption(group, option, docs, all, formatter);
+            }
             foreach (var p in props.Where(p => IsGroupType(p.PropertyType)))
             {
                 if (skip != null && skip.Contains(Path(chain.Concat(new[] { p }).ToArray()))) continue;

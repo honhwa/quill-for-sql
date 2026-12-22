@@ -49,6 +49,17 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
+        public void TabNamesAreWithTheTabTitles()
+        {
+            var titles = Settings.FindSection("caption");
+            Assert.Same(titles, Settings.Find("tabs.smartNames").Group);
+            Assert.Same(titles, Settings.Find("tabs.connectionOnTab").Group);
+            Assert.Single(Settings.Options, o => o.Path == "tabs.smartNames");
+            Assert.Same(Settings.FindSection("tabs"), Settings.Find("tabs.keepText").Group);
+            Assert.Equal("caption.changeMainWindowTitle", titles.Options[0].Path);
+        }
+
+        [Fact]
         public void ListsOfObjectsAreTables()
         {
             var env = Settings.Find("environments");
