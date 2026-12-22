@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -39,7 +40,9 @@ namespace Quill.Settings.Ui
         private readonly ProfileFiles _files;
         private readonly OptionCatalog _formatCatalog;
         private readonly OptionCatalog _settingsCatalog;
-        private readonly List<Row> _rows = new List<Row>();
+        private readonly ObservableCollection<Row> _rows = new ObservableCollection<Row>();
+        /// <summary>The rows as built, page after page: their order outside a search (<see cref="Arrange"/>).</summary>
+        private List<Row> _builtOrder = new List<Row>();
         private readonly List<OptionRow> _optionRows = new List<OptionRow>();
         private readonly Dictionary<OptionDef, OptionRow> _byDef = new Dictionary<OptionDef, OptionRow>();
         private readonly List<SectionItem> _nav = new List<SectionItem>();
@@ -286,6 +289,7 @@ namespace Quill.Settings.Ui
                 if (section.Path == "aliases" || (section.Path == "completion" && !present.Contains("aliases"))) AddSnippets();
             }
             if (_snippetLink == null) AddSnippets();
+            _builtOrder = _rows.ToList();
             OptionsList.ItemsSource = _rows;
             SectionList.ItemsSource = _nav;
         }
@@ -1548,6 +1552,7 @@ namespace Quill.Settings.Ui
                 r.IsVisible = onPage && terms.All(t => r.SearchText.Contains(t)) && (!changedOnly || r.IsCustomized);
                 if (r.IsVisible) shown++;
             }
+            Arrange(terms);
             int snippetMatches = _searching && !changedOnly
                 ? _snippets.Snippets.Count(s => terms.All(t => (s.Shortcut + " " + s.Description + " " + s.Body).ToLowerInvariant().Contains(t)))
                 : 0;
@@ -1580,6 +1585,66 @@ namespace Quill.Settings.Ui
             NoMatches.Visibility = shown == 0 ? Visibility.Visible : Visibility.Collapsed;
             NoMatches.Text = _searching ? "Nothing matches." : "Everything here is at Quill's default.";
             UpdateLayout(_searching ? _optionRows.Any(r => r.IsFormatter && r.IsVisible) : _page == FormatterPage);
+        }
+
+        /// <summary>
+        /// While searching, the pages whose settings match best come first, so a setting named just what was typed
+        /// is at the top; each page keeps its own order, under its headings. Outside a search, the order as built.
+        /// Rows are moved, not rebuilt, so their controls stay.
+        /// </summary>
+        private void Arrange(string[] terms)
+        {
+            var order = _builtOrder;
+            if (_searching && terms.Length > 0)
+            {
+                string phrase = string.Join(" ", terms);
+                var pages = new List<List<Row>>();
+                foreach (var row in _builtOrder)
+                {
+                    if (pages.Count == 0 || pages[pages.Count - 1][0].Page != row.Page) pages.Add(new List<Row>());
+                    pages[pages.Count - 1].Add(row);
+                }
+                order = pages
+                    .Select((rows, i) => new
+                    {
+                        Rows = rows,
+                        Index = i,
+                        Score = rows.OfType<OptionRow>().Where(r => r.IsVisible).Select(r => SearchScore(r, phrase, terms)).DefaultIfEmpty(-1).Max(),
+                    })
+                    .OrderByDescending(p => p.Score).ThenBy(p => p.Index)
+                    .SelectMany(p => p.Rows)
+                    .ToList();
+            }
+            for (int i = 0; i < order.Count && i < _rows.Count; i++)
+            {
+                if (!ReferenceEquals(_rows[i], order[i])) _rows.Move(_rows.IndexOf(order[i]), i);
+            }
+        }
+
+        /// <summary>
+        /// How well a setting matches a search: first its name being what was typed, starting with it, or having it
+        /// as words; then how many of the words typed are whole words in its name or description ("tab" in "tab
+        /// title", not in "table"); then how many are in its name.
+        /// </summary>
+        private static int SearchScore(OptionRow row, string phrase, string[] terms)
+        {
+            string label = row.SearchLabel, description = row.SearchDescription;
+            int name = label == phrase ? 3 : label.StartsWith(phrase, StringComparison.Ordinal) ? 2 : IsWord(label, phrase, prefix: true) ? 1 : 0;
+            int words = terms.Count(t => IsWord(label, t) || IsWord(description, t));
+            int inName = terms.Count(t => label.Contains(t));
+            return name * 10000 + words * 100 + inName;
+        }
+
+        /// <summary><paramref name="word"/> in <paramref name="text"/> with no letter or digit just before it, nor (unless <paramref name="prefix"/>) just after.</summary>
+        private static bool IsWord(string text, string word, bool prefix = false)
+        {
+            if (word.Length == 0) return false;
+            for (int at = text.IndexOf(word, StringComparison.Ordinal); at >= 0; at = text.IndexOf(word, at + 1, StringComparison.Ordinal))
+            {
+                int end = at + word.Length;
+                if ((at == 0 || !char.IsLetterOrDigit(text[at - 1])) && (prefix || end == text.Length || !char.IsLetterOrDigit(text[end]))) return true;
+            }
+            return false;
         }
 
         private void OnLinkRow(object sender, RoutedEventArgs e)

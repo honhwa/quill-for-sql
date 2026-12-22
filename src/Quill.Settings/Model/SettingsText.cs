@@ -343,9 +343,9 @@ namespace Quill.Settings.Model
             ["HistorySettings.DefaultFilter"] = "The time range the history window shows first.",
 
             ["CaptionSettings.ChangeMainWindowTitle"] = "Show the file, server and database in SSMS's title bar.",
-            ["CaptionSettings.MainWindowTemplate"] = "$File$, $Project$, $Server$, $Database$ and $User$ are filled in. A part in [brackets] is left out when a value in it is empty.",
+            ["CaptionSettings.MainWindowTemplate"] = "$File$, $Project$, $Server$, $Database$, $User$ and $Environment$ are filled in. A part in [brackets] is left out when its values are empty: $File$[ - $Server$] is just the file name when the window isn't connected.",
             ["CaptionSettings.ChangeTabCaption"] = "Show the server and database on each query tab.",
-            ["CaptionSettings.TabTemplate"] = "Same placeholders as the title.",
+            ["CaptionSettings.TabTemplate"] = "The name on each query tab. Same placeholders as the title.",
             ["CaptionSettings.AdjustTabWidth"] = "Widen the tab so the whole title shows.",
 
             ["ResultGridSettings.SummaryPanel"] = "Count, sum, average, smallest and largest of the cells you select.",

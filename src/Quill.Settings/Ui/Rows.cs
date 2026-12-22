@@ -144,6 +144,8 @@ namespace Quill.Settings.Ui
             SearchText = (def.Label + " " + HelpText.Plain(def.Description) + " " + def.Path + " " + def.Breadcrumb + " "
                 + string.Join(" ", def.Choices.Select(c => c.Label)) + " "
                 + string.Join(" ", def.Columns.Select(c => c.Label + " " + c.Description))).ToLowerInvariant();
+            SearchLabel = (def.Label ?? "").ToLowerInvariant();
+            SearchDescription = HelpText.Plain(def.Description ?? "").ToLowerInvariant();
         }
 
         public OptionDef Def { get; }
@@ -151,6 +153,9 @@ namespace Quill.Settings.Ui
         public string Description => Def.Description;
         public Visibility DescriptionVisibility => string.IsNullOrEmpty(Def.Description) ? Visibility.Collapsed : Visibility.Visible;
         public string SearchText { get; }
+        /// <summary>The name and the description, lowercase, for ranking search results.</summary>
+        public string SearchLabel { get; }
+        public string SearchDescription { get; }
         public OptionKind Kind => Def.Kind;
         public string Tooltip => (Def.Catalog != null && Def.Catalog.IsFormatter ? "Profile: " : "settings.json: ") + Def.Path;
         public bool IsFormatter => Def.Catalog != null && Def.Catalog.IsFormatter;

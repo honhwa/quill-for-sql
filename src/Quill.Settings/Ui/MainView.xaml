@@ -316,14 +316,14 @@
                         <Button x:Name="ImportButton" Style="{StaticResource GhostButton}" Padding="8,4" Click="OnImport"
                                 ToolTip="Take settings, servers, profiles or snippets from an exported file. What you have now is backed up first.">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#xE8B5;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBlock Text="Import..." VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                         <Button x:Name="ExportButton" Style="{StaticResource GhostButton}" Padding="8,4" Margin="4,0,0,0" Click="OnExport"
                                 ToolTip="Save your settings, servers, profiles and snippets to one file: a backup, or to share.">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#xEDE1;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="&#xE898;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBlock Text="Export..." VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
