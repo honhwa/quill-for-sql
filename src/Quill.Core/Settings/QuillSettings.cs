@@ -359,6 +359,11 @@ namespace Quill.Core.Settings
         public string MainWindowTemplate { get; set; } = "[$Project$ - ]$File$[ - $Server$.$Database$ ($User$)]";
         public bool ChangeTabCaption { get; set; } = true;
         public string TabTemplate { get; set; } = "$File$[ - $Server$.$Database$ ($User$)]";
+        /// <summary>
+        /// A small label at the start of each query tab, in the environment's color, from the same placeholders
+        /// ($Environment$, $Server$ ...); empty for none.
+        /// </summary>
+        public string TabBadge { get; set; } = "";
         public bool AdjustTabWidth { get; set; }
     }
 

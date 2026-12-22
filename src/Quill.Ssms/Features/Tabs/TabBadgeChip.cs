@@ -57,7 +57,6 @@ namespace Quill.Ssms.Features.Tabs
         {
             var fill = new SolidColorBrush(color);
             fill.Freeze();
-            double luminance = (0.299 * color.R + 0.587 * color.G + 0.114 * color.B) / 255;
             return new Border
             {
                 Background = fill,
@@ -69,13 +68,17 @@ namespace Quill.Ssms.Features.Tabs
                 Child = new TextBlock
                 {
                     Text = name,
-                    Foreground = luminance > 0.6 ? Brushes.Black : Brushes.White,
+                    Foreground = TextOn(color) == Colors.Black ? Brushes.Black : Brushes.White,
                     FontSize = 9.5,
                     FontWeight = FontWeights.SemiBold,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
             };
         }
+
+        /// <summary>Black or white, whichever reads on <paramref name="fill"/>.</summary>
+        public static Color TextOn(Color fill) =>
+            (0.299 * fill.R + 0.587 * fill.G + 0.114 * fill.B) / 255 > 0.6 ? Colors.Black : Colors.White;
 
         /// <summary>The name to show beside the tags: without its label (SP GetOrders -> GetOrders), unless the user named it.</summary>
         public static string ShownName(TabRecord r)

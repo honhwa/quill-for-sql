@@ -21,6 +21,7 @@ namespace Quill.Ssms.Features.Chrome
         private const int MaxVisuals = 100000;
         private readonly FrameworkElement _tab;
         private TabColorAdorner _adorner;
+        private TabBadgeAdorner _badge;
         private FrameworkElement _text;
         private object _textMaxWidth;
         private Action _doubleClick;
@@ -101,6 +102,32 @@ namespace Quill.Ssms.Features.Chrome
             if (layer == null) return false;
             _adorner = new TabColorAdorner(_tab, layer, color.Value);
             layer.Add(_adorner);
+            _badge?.BringToFront(); // the badge stays above the tint
+            return true;
+        }
+
+        /// <summary>
+        /// A label before the tab's caption (null or empty: none), filled with <paramref name="color"/>, or faintly
+        /// with the caption's own text color without one. False when there is no adorner layer.
+        /// </summary>
+        public bool SetBadge(string text, Color? color)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                _badge?.Detach();
+                _badge = null;
+                return true;
+            }
+            if (_badge != null)
+            {
+                _badge.Set(text, color);
+                return true;
+            }
+            var layer = AdornerLayer.GetAdornerLayer(_tab);
+            if (layer == null) return false;
+            _badge = new TabBadgeAdorner(_tab, layer);
+            layer.Add(_badge);
+            _badge.Set(text, color);
             return true;
         }
 
@@ -187,6 +214,7 @@ namespace Quill.Ssms.Features.Chrome
         /// <summary>Removes everything Quill added to the tab.</summary>
         public void Reset()
         {
+            SetBadge(null, null);
             SetColor(null);
             SetAdjustWidth(false);
             SetDoubleClick(null);
@@ -277,7 +305,7 @@ namespace Quill.Ssms.Features.Chrome
             return _captionText;
         }
 
-        private static TextBlock FirstTextBlock(DependencyObject root)
+        internal static TextBlock FirstTextBlock(DependencyObject root)
         {
             var stack = new Stack<DependencyObject>();
             stack.Push(root);
@@ -367,6 +395,174 @@ namespace Quill.Ssms.Features.Chrome
                 _copyFailed = true;
                 ReleaseCaption();
                 QuillHost.LogOnce("chrome-caption", "Tab color: drawing the caption over the tint failed: " + ex.Message);
+            }
+        }
+
+        private static Brush Frozen(Color c)
+        {
+            var b = new SolidColorBrush(c);
+            b.Freeze();
+            return b;
+        }
+    }
+
+    /// <summary>
+    /// The tab badge (Caption.TabBadge): a small rounded label just before the tab's caption, which moves right to
+    /// make room (its left margin grows by the badge's width, and is put back when the badge goes). Drawn above
+    /// the tint (<see cref="BringToFront"/>), in the caption's font, a little smaller and bolder. Not
+    /// hit-testable, so a click on it is a click on the tab.
+    /// </summary>
+    internal sealed class TabBadgeAdorner : Adorner
+    {
+        private const double Gap = 5;
+        private const double PadX = 4;
+        private const double PadY = 1;
+        private readonly AdornerLayer _layer;
+        private string _text;
+        private Color? _color;
+        private FrameworkElement _caption;
+        private object _captionMargin;
+        private Thickness _baseMargin;
+        private double _room;
+        private bool _failed;
+
+        public TabBadgeAdorner(UIElement tab, AdornerLayer layer) : base(tab)
+        {
+            _layer = layer;
+            IsHitTestVisible = false;
+            tab.IsVisibleChanged += OnTabVisibleChanged;
+        }
+
+        public void Set(string text, Color? color)
+        {
+            _text = text;
+            _color = color;
+            if (_failed) return;
+            try
+            {
+                MakeRoom();
+            }
+            catch (Exception ex)
+            {
+                _failed = true;
+                GiveBackRoom();
+                QuillHost.LogOnce("chrome-badge", "Tab badge: making room beside the caption failed: " + ex.Message);
+            }
+            InvalidateVisual();
+        }
+
+        /// <summary>Above every other adorner of the tab (a tint added after the badge would cover it).</summary>
+        public void BringToFront()
+        {
+            try
+            {
+                _layer.Remove(this);
+                _layer.Add(this);
+            }
+            catch (Exception ex)
+            {
+                QuillHost.LogOnce("chrome-badge-front", "Tab badge: bringing it above the tint failed: " + ex.Message);
+            }
+        }
+
+        public void Detach()
+        {
+            AdornedElement.IsVisibleChanged -= OnTabVisibleChanged;
+            GiveBackRoom();
+            try
+            {
+                _layer.Remove(this);
+            }
+            catch (Exception ex)
+            {
+                QuillHost.LogOnce("chrome-badge-remove", "Tab badge: removing it failed: " + ex.Message);
+            }
+        }
+
+        /// <summary>The caption (found again when the tab rebuilt its template) with room on its left for the badge.</summary>
+        private void MakeRoom()
+        {
+            if (_caption != null && !_caption.IsDescendantOf(AdornedElement))
+            {
+                _caption.SizeChanged -= OnCaptionSizeChanged;
+                _caption = null; // gone with the old template: nothing to put back
+            }
+            if (_caption == null)
+            {
+                _caption = DocumentTab.FindDescendant(AdornedElement, "TabItemTextControl");
+                if (_caption == null) return;
+                _captionMargin = _caption.ReadLocalValue(FrameworkElement.MarginProperty);
+                _baseMargin = _caption.Margin;
+                _room = 0;
+                _caption.SizeChanged += OnCaptionSizeChanged;
+            }
+            var text = Format();
+            double room = text == null ? 0 : Math.Ceiling(text.WidthIncludingTrailingWhitespace + 2 * PadX + Gap);
+            if (Math.Abs(room - _room) < 0.5) return;
+            _room = room;
+            _caption.Margin = new Thickness(_baseMargin.Left + room, _baseMargin.Top, _baseMargin.Right, _baseMargin.Bottom);
+        }
+
+        private void GiveBackRoom()
+        {
+            if (_caption == null) return;
+            _caption.SizeChanged -= OnCaptionSizeChanged;
+            if (_captionMargin == DependencyProperty.UnsetValue) _caption.ClearValue(FrameworkElement.MarginProperty);
+            else if (_captionMargin is BindingExpressionBase binding) _caption.SetBinding(FrameworkElement.MarginProperty, binding.ParentBindingBase);
+            else _caption.SetValue(FrameworkElement.MarginProperty, _captionMargin);
+            _caption = null;
+            _room = 0;
+        }
+
+        private void OnCaptionSizeChanged(object sender, SizeChangedEventArgs e) => InvalidateVisual();
+
+        private void OnTabVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => InvalidateVisual();
+
+        /// <summary>The caption's text color (the badge's, without an environment color).</summary>
+        private Color CaptionColor() =>
+            (_caption == null ? null : TabColorAdorner.FirstTextBlock(_caption))?.Foreground is SolidColorBrush b ? b.Color : Colors.Gray;
+
+        private FormattedText Format(Brush foreground = null)
+        {
+            if (string.IsNullOrEmpty(_text) || _caption == null) return null;
+            var source = TabColorAdorner.FirstTextBlock(_caption);
+            var family = source?.FontFamily ?? new FontFamily("Segoe UI");
+            double size = Math.Max(8, (source?.FontSize ?? 12) * 0.85);
+            var typeface = new Typeface(family, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+            return new FormattedText(_text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, size,
+                foreground ?? Brushes.Black, VisualTreeHelper.GetDpi(AdornedElement).PixelsPerDip);
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            if (_failed || !AdornedElement.IsVisible || _caption == null || !_caption.IsVisible || _room <= 0) return;
+            try
+            {
+                if (!_caption.IsDescendantOf(AdornedElement)) return;
+                Color fill, ink;
+                if (_color != null)
+                {
+                    fill = _color.Value;
+                    ink = Tabs.TabBadgeChip.TextOn(fill);
+                }
+                else
+                {
+                    ink = CaptionColor();
+                    fill = Color.FromArgb(0x40, ink.R, ink.G, ink.B);
+                }
+                var text = Format(Frozen(ink));
+                if (text == null) return;
+                var caption = _caption.TransformToAncestor(AdornedElement).TransformBounds(new Rect(_caption.RenderSize));
+                double width = Math.Ceiling(text.WidthIncludingTrailingWhitespace + 2 * PadX);
+                double height = Math.Ceiling(text.Height + 2 * PadY);
+                var box = new Rect(Math.Round(caption.Left - Gap - width), Math.Round(caption.Top + (caption.Height - height) / 2), width, height);
+                dc.DrawRoundedRectangle(Frozen(fill), null, box, 3, 3);
+                dc.DrawText(text, new Point(box.Left + PadX, box.Top + PadY));
+            }
+            catch (Exception ex)
+            {
+                _failed = true;
+                QuillHost.LogOnce("chrome-badge-draw", "Tab badge: drawing it failed: " + ex.Message);
             }
         }
 

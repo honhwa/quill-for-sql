@@ -160,5 +160,48 @@ namespace Quill.Core.Tests
             settings.Caption.TabTemplate = "[$Server$]";
             Assert.Null(engine.TabCaption(new CaptionValues { File = "a.sql" }));
         }
+
+        // ---------------------------------------------------------------- tab badge
+
+        [Theory]
+        [InlineData("shop-reporting.database.windows.net", "shop-reporting")]
+        [InlineData("tcp:shop-reporting.database.windows.net,1433", "shop-reporting")]
+        [InlineData("PROD-SQL-01", "PROD-SQL-01")]
+        [InlineData("PROD-SQL-01\\SQLEXPRESS", "PROD-SQL-01\\SQLEXPRESS")]
+        [InlineData("db01.corp.example.com\\REPORTS", "db01\\REPORTS")]
+        [InlineData("192.168.1.20", "192.168.1.20")]
+        [InlineData("192.168.1.20,1433", "192.168.1.20")]
+        [InlineData("(localdb)\\MSSQLLocalDB", "(localdb)\\MSSQLLocalDB")]
+        [InlineData(".", ".")]
+        [InlineData("", "")]
+        public void ShortServer(string server, string expected)
+        {
+            Assert.Equal(expected, CaptionValues.ShortServer(server));
+        }
+
+        [Fact]
+        public void Engine_TabBadge()
+        {
+            var settings = new QuillSettings();
+            var engine = new QuillEngine(settings, TestProfiles.LowerCaseLeadingCommas());
+            Assert.Null(engine.TabBadge(Connected()));
+
+            settings.Caption.TabBadge = "$Environment$";
+            Assert.Equal("Production", engine.TabBadge(Connected()));
+            Assert.Null(engine.TabBadge(new CaptionValues { File = "a.sql" }));
+
+            settings.Caption.TabBadge = "$Server$";
+            var azure = Connected();
+            azure.Server = "tcp:shop-reporting.database.windows.net,1433";
+            Assert.Equal("shop-reporting", engine.TabBadge(azure));
+            Assert.Equal("tcp:shop-reporting.database.windows.net,1433", azure.Server);
+
+            settings.Caption.TabBadge = "$Server$.$Database$";
+            var longName = Connected();
+            longName.Database = new string('x', 40);
+            var badge = engine.TabBadge(longName);
+            Assert.Equal(QuillEngine.MaxTabBadgeLength, badge.Length);
+            Assert.EndsWith("\u2026", badge);
+        }
     }
 }

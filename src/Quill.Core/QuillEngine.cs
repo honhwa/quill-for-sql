@@ -170,6 +170,24 @@ namespace Quill.Core
         public string MainWindowCaption(CaptionValues values) =>
             Settings.Caption?.ChangeMainWindowTitle == true ? NullIfEmpty(CaptionTemplate.Render(Settings.Caption.MainWindowTemplate, values)) : null;
 
+        /// <summary>The longest tab badge; a longer one ends in an ellipsis.</summary>
+        public const int MaxTabBadgeLength = 30;
+
+        /// <summary>
+        /// The query tab badge from Caption.TabBadge, or null for none (no template, or it renders empty). $Server$
+        /// is the short name there (<see cref="CaptionValues.ShortServer"/>): a badge has little room.
+        /// </summary>
+        public string TabBadge(CaptionValues values)
+        {
+            var template = Settings.Caption?.TabBadge;
+            if (string.IsNullOrWhiteSpace(template)) return null;
+            var shown = (values ?? new CaptionValues()).Copy();
+            shown.Server = CaptionValues.ShortServer(shown.Server);
+            var text = NullIfEmpty(CaptionTemplate.Render(template, shown));
+            if (text != null && text.Length > MaxTabBadgeLength) text = text.Substring(0, MaxTabBadgeLength - 1).TrimEnd() + "\u2026";
+            return text;
+        }
+
         private static string NullIfEmpty(string s) => string.IsNullOrEmpty(s) ? null : s;
 
         /// <summary>The completion list at the caret. Never throws; an analysis error gives an empty list.</summary>

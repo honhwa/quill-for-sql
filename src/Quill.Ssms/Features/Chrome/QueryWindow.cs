@@ -167,6 +167,7 @@ namespace Quill.Ssms.Features.Chrome
             });
             bool tabColored = false;
             ChromeGuard.Run("tab color", () => tabColored = ApplyTabColor(tabColors.ColorTabs ? color : null, searchTab));
+            ChromeGuard.Run("tab badge", () => ApplyTabBadge(engine.TabBadge(Values(project, mainWindow: false)), color, searchTab));
             ChromeGuard.Run("status bar color", () => ApplyStatusBar(tabColors.ColorStatusBar ? color : null));
             ChromeGuard.Run("environment bar", () => EnvironmentBarState.For(View).Color = BarColor(tabColors.EditorBar, color, tabColored));
         }
@@ -331,6 +332,13 @@ namespace Quill.Ssms.Features.Chrome
             bool ok = _tab.SetColor(color);
             if (!ok) QuillHost.LogOnce("chrome-adorner", "Chrome: the document tab has no adorner layer; the editor bar is used instead");
             return ok && color != null;
+        }
+
+        /// <summary>The badge before the caption (Caption.TabBadge), in the environment's color whether or not tabs are tinted.</summary>
+        private void ApplyTabBadge(string badge, Color? color, bool search)
+        {
+            if (!EnsureTab(badge != null, search)) return;
+            if (!_tab.SetBadge(badge, color)) QuillHost.LogOnce("chrome-badge-layer", "Chrome: the document tab has no adorner layer; no tab badge");
         }
 
         private void ApplyTabWidth(bool adjust, bool search)

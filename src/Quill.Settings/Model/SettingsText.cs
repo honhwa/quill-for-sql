@@ -213,6 +213,7 @@ namespace Quill.Settings.Model
             ["CaptionSettings.MainWindowTemplate"] = "Title",
             ["CaptionSettings.ChangeTabCaption"] = "Change query tab titles",
             ["CaptionSettings.TabTemplate"] = "Tab title",
+            ["CaptionSettings.TabBadge"] = "Tab badge",
             ["CaptionSettings.AdjustTabWidth"] = "Fit the tab to its title",
 
             // Results grid
@@ -348,6 +349,7 @@ namespace Quill.Settings.Model
             ["CaptionSettings.MainWindowTemplate"] = "$File$, $Project$, $Server$, $Database$, $User$ and $Environment$ are filled in. A part in [brackets] is left out when its values are empty: $File$[ - $Server$] is just the file name when the window isn't connected.",
             ["CaptionSettings.ChangeTabCaption"] = "Show the server and database on each query tab.",
             ["CaptionSettings.TabTemplate"] = "The name on each query tab. Same placeholders as the title.",
+            ["CaptionSettings.TabBadge"] = "A small label at the start of each query tab, in the color of its environment, so you can see where a window is connected at a glance. Try $Environment$ or $Server$: the server shows without its domain (myserver, not myserver.database.windows.net). Empty: no badge.",
             ["CaptionSettings.AdjustTabWidth"] = "Widen the tab so the whole title shows.",
 
             ["ResultGridSettings.SummaryPanel"] = "Count, sum, average, smallest and largest of the cells you select.",
@@ -437,7 +439,7 @@ namespace Quill.Settings.Model
             "CompletionSettings.ExcludedDatabases", "CompletionSettings.CommitCharacters", "TabSettings.Folder", "HistorySettings.Folder",
         };
 
-        private static readonly HashSet<string> WideText = new HashSet<string> { "MainWindowTemplate", "TabTemplate", "Folder", "Name" };
+        private static readonly HashSet<string> WideText = new HashSet<string> { "MainWindowTemplate", "TabTemplate", "TabBadge", "Folder", "Name" };
 
         private static readonly Dictionary<string, (int Min, int Max)> Ranges = new Dictionary<string, (int, int)>
         {

@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 
 namespace Quill.Core.Analysis
 {
@@ -42,5 +43,32 @@ namespace Quill.Core.Analysis
         }
 
         private static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+        public CaptionValues Copy() => (CaptionValues)MemberwiseClone();
+
+        /// <summary>
+        /// A server name without what makes it long: a protocol (tcp:), a port (,1433) and the domain
+        /// (myserver for myserver.database.windows.net). An IP address, an instance (HOST\SQLEXPRESS) and
+        /// (localdb) stay as they are.
+        /// </summary>
+        public static string ShortServer(string server)
+        {
+            if (string.IsNullOrWhiteSpace(server)) return "";
+            string s = server.Trim();
+            int colon = s.IndexOf(':');
+            if (colon > 0)
+            {
+                string protocol = s.Substring(0, colon);
+                if (Is(protocol, "tcp") || Is(protocol, "np") || Is(protocol, "lpc") || Is(protocol, "admin")) s = s.Substring(colon + 1);
+            }
+            int comma = s.IndexOf(',');
+            if (comma > 0) s = s.Substring(0, comma);
+            int slash = s.IndexOf('\\');
+            string host = slash >= 0 ? s.Substring(0, slash) : s;
+            string instance = slash >= 0 ? s.Substring(slash) : "";
+            int dot = host.IndexOf('.');
+            if (dot > 0 && !IPAddress.TryParse(host, out _)) host = host.Substring(0, dot);
+            return host + instance;
+        }
     }
 }
