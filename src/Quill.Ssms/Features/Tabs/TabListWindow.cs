@@ -23,13 +23,14 @@ namespace Quill.Ssms.Features.Tabs
     /// Quill's tab list (Tools > Quill > Tabs, Ctrl+K Ctrl+T, the tab well's list button): the open query windows by
     /// when they were last worked in (typed in or run), then the closed ones Quill kept. Typing filters by name,
     /// server, database and the SQL inside; the SQL of the row under the mouse (or selected) shows on the right with
-    /// the filter's words marked. Enter or a click switches to an open window or reopens a closed one; Shift+Delete
-    /// forgets a closed one; Esc or clicking elsewhere closes the list.
+    /// the filter's words marked, and its text can be selected and copied. Enter or a click switches to an open
+    /// window or reopens a closed one; Shift+Delete forgets a closed one; Esc or clicking elsewhere closes the list.
     /// </summary>
     internal sealed class TabListWindow : Window
     {
         private const int MaxClosedRows = 300;
         private const int MaxPreviewChars = 60000;
+        private static readonly Thickness PreviewPadding = new Thickness(14, 8, 14, 14);
         private static TabListWindow _instance;
 
         private readonly TabTheme _t;
@@ -44,9 +45,9 @@ namespace Quill.Ssms.Features.Tabs
         private readonly Button _reopen;
         /// <summary>Closed-window groups opened or closed by a click (Today, Yesterday, Monday, Week of ..., November ...), for this run of SSMS.</summary>
         private static readonly Dictionary<string, bool> GroupOpen = new Dictionary<string, bool>();
-        private readonly TextBlock _preview;
+        /// <summary>Read-only, so a piece of the SQL can be selected and copied without opening the window.</summary>
+        private readonly RichTextBox _preview;
         private readonly SqlColors _sql;
-        private readonly ScrollViewer _previewScroll;
         private readonly SqlPreview _sqlPreview;
         private readonly Border _previewHead;
         private readonly Border _banner;
@@ -203,24 +204,34 @@ namespace Quill.Ssms.Features.Tabs
             previewHead.Children.Add(_previewInfo);
             previewHead.Children.Add(_previewTags);
             _sql = SqlColors.For((_t.Editor as SolidColorBrush)?.Color ?? Colors.Black);
-            _preview = new TextBlock { FontFamily = _t.Mono, FontSize = _t.MonoSize, Foreground = _sql.Text ?? _t.Text, Margin = new Thickness(14, 8, 14, 14) };
-            _previewScroll = new ScrollViewer
+            _preview = new RichTextBox
             {
-                Content = _preview,
+                IsReadOnly = true,
+                IsReadOnlyCaretVisible = true,
+                FontFamily = _t.Mono,
+                FontSize = _t.MonoSize,
+                Background = _t.Editor,
+                Foreground = _sql.Text ?? _t.Text,
+                CaretBrush = _t.Text,
+                SelectionBrush = _t.Accent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Focusable = false,
+                Document = new FlowDocument { PagePadding = PreviewPadding },
             };
-            _sqlPreview = new SqlPreview(_previewScroll, _preview.FontSize * _preview.FontFamily.LineSpacing, span =>
+            _preview.PreviewKeyDown += OnPreviewBoxKey;
+            _preview.PreviewTextInput += OnPreviewBoxTyped;
+            _sqlPreview = new SqlPreview(_preview, _preview.FontSize * _preview.FontFamily.LineSpacing, span =>
             {
-                _preview.Inlines.Clear();
-                _preview.Inlines.Add(span);
-            });
+                _preview.Document.Blocks.Clear();
+                _preview.Document.Blocks.Add(new Paragraph(span) { Margin = new Thickness(0) });
+            }, () => _preview.Selection.IsEmpty);
             var previewPane = new DockPanel { Background = _t.Editor };
             _previewHead = new Border { Child = previewHead, BorderBrush = _t.Border, BorderThickness = new Thickness(0, 0, 0, 1), Background = _t.Header };
             DockPanel.SetDock(_previewHead, Dock.Top);
             previewPane.Children.Add(_previewHead);
-            previewPane.Children.Add(_previewScroll);
+            previewPane.Children.Add(_preview);
 
             // The list and the preview, with a draggable 1px line between them (it grabs 2px either side).
             var body = new Grid();
@@ -968,7 +979,7 @@ namespace Quill.Ssms.Features.Tabs
             if (row != null && ReferenceEquals(row, _shown) && row.Text != null) return;
             _shown = row;
             _sqlPreview.Clear();
-            _preview.Inlines.Clear();
+            _preview.Document = new FlowDocument { PagePadding = PreviewPadding };
             _previewHead.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
             if (row == null)
             {
@@ -986,7 +997,7 @@ namespace Quill.Ssms.Features.Tabs
             if (row.Other != null)
             {
                 _previewInfo.Text = ShownFile(r);
-                _preview.Inlines.Add(new Run("Not a query window: Quill keeps no preview of it.") { Foreground = _t.Faint });
+                PreviewMessage("Not a query window: Quill keeps no preview of it.");
                 return;
             }
             string text = row.Text ?? (_closedTexts.TryGetValue(r.Id, out var t) ? t : null);
@@ -997,7 +1008,7 @@ namespace Quill.Ssms.Features.Tabs
             }
             if (string.IsNullOrEmpty(text))
             {
-                _preview.Inlines.Add(new Run(text == null ? "Not kept." : "Empty.") { Foreground = _t.Faint });
+                PreviewMessage(text == null ? "Not kept." : "Empty.");
                 return;
             }
             text = text.Replace("\r\n", "\n");
@@ -1024,13 +1035,41 @@ namespace Quill.Ssms.Features.Tabs
             }
             // Scroll so the first match shows, a few lines down.
             int line = first < 0 ? 0 : text.Take(first).Count(c => c == '\n');
-            _sqlPreview.Show(_sql, text, Math.Max(0, line - 3), marks, _t.Match, _t.Strong);
+            // No wrapping: the page is as wide as the longest line.
+            _preview.Document.PageWidth = SqlPreview.PageWidth(text, _preview, PreviewPadding.Left + PreviewPadding.Right);
+            _sqlPreview.Show(_sql, text, Math.Max(0, line - 3), marks, _t.Match, _t.Strong, lineBreaks: true);
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, (Action)(() =>
             {
                 double lineHeight = _preview.FontSize * _preview.FontFamily.LineSpacing;
-                _previewScroll.ScrollToVerticalOffset(Math.Max(0, (line - 3) * lineHeight));
-                _previewScroll.ScrollToHorizontalOffset(0);
+                _preview.ScrollToVerticalOffset(Math.Max(0, (line - 3) * lineHeight));
+                _preview.ScrollToHorizontalOffset(0);
             }));
+        }
+
+        private void PreviewMessage(string message)
+        {
+            _preview.Document.Blocks.Add(new Paragraph(new Run(message) { Foreground = _t.Faint }) { Margin = new Thickness(0) });
+        }
+
+        /// <summary>
+        /// The preview has the keyboard once text is selected in it: the arrows and Shift move the selection there,
+        /// Ctrl+C copies it, and Enter still switches to the row (or reopens it).
+        /// </summary>
+        private void OnPreviewBoxKey(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None) return;
+            e.Handled = true;
+            if (_selected >= 0 && _selected < _rows.Count) Choose(_rows[_selected]);
+        }
+
+        /// <summary>Typing while the preview has the keyboard goes on with the filter.</summary>
+        private void OnPreviewBoxTyped(object sender, TextCompositionEventArgs e)
+        {
+            if (_switcher || string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0])) return;
+            e.Handled = true;
+            _filter.Focus();
+            _filter.Text += e.Text;
+            _filter.CaretIndex = _filter.Text.Length;
         }
 
         // ---------------------------------------------------------------- keys and choosing

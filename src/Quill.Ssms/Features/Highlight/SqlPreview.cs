@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -102,6 +103,25 @@ namespace Quill.Ssms.Features.Highlight
                     if (_canRecolor()) Fill();
                 }));
             }, TaskScheduler.Default);
+        }
+
+        /// <summary>
+        /// How wide a FlowDocument page in <paramref name="box"/> has to be for no line of <paramref name="text"/> to
+        /// wrap (the preview scrolls sideways instead), <paramref name="padding"/> (the page's left and right) included.
+        /// </summary>
+        public static double PageWidth(string text, Control box, double padding)
+        {
+            int columns = 0, column = 0;
+            foreach (char c in text ?? "")
+            {
+                if (c == '\n') column = 0;
+                else if (c == '\t') column += 4 - column % 4;
+                else if (c != '\r') column++;
+                if (column > columns) columns = column;
+            }
+            var typeface = new Typeface(box.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+            var sample = new FormattedText("MMMMMMMMMM", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, box.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(box).PixelsPerDip);
+            return Math.Max(200, columns * sample.WidthIncludingTrailingWhitespace / 10 + padding + 40);
         }
 
         /// <summary>The preview shows something else now (a message): nothing more is placed in it.</summary>
