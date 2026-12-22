@@ -188,6 +188,13 @@ namespace Quill.Core
             return text;
         }
 
+        /// <summary>The text of the bar above the editor from TabColors.EditorBarText, or null for a bar without text.</summary>
+        public string EditorBarText(CaptionValues values)
+        {
+            var template = Settings.TabColors?.EditorBarText;
+            return string.IsNullOrWhiteSpace(template) ? null : NullIfEmpty(CaptionTemplate.Render(template, values));
+        }
+
         private static string NullIfEmpty(string s) => string.IsNullOrEmpty(s) ? null : s;
 
         /// <summary>The completion list at the caret. Never throws; an analysis error gives an empty list.</summary>

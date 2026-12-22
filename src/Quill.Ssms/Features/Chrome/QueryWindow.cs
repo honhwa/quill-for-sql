@@ -169,7 +169,11 @@ namespace Quill.Ssms.Features.Chrome
             ChromeGuard.Run("tab color", () => tabColored = ApplyTabColor(tabColors.ColorTabs ? color : null, searchTab));
             ChromeGuard.Run("tab badge", () => ApplyTabBadge(engine.TabBadge(Values(project, mainWindow: false)), color, searchTab));
             ChromeGuard.Run("status bar color", () => ApplyStatusBar(tabColors.ColorStatusBar ? color : null));
-            ChromeGuard.Run("environment bar", () => EnvironmentBarState.For(View).Color = BarColor(tabColors.EditorBar, color, tabColored));
+            ChromeGuard.Run("environment bar", () =>
+            {
+                var barColor = BarColor(tabColors.EditorBar, color, tabColored);
+                EnvironmentBarState.For(View).Set(barColor, barColor == null ? null : engine.EditorBarText(Values(project, mainWindow: false)));
+            });
         }
 
         public CaptionValues Values(string project, bool mainWindow)

@@ -9,49 +9,63 @@ using Microsoft.VisualStudio.Utilities;
 namespace Quill.Ssms.Features.Chrome
 {
     /// <summary>
-    /// The color of the environment bar of one text view, set by <see cref="ChromeFeature"/> and shown by
+    /// The color and text of the environment bar of one text view, set by <see cref="ChromeFeature"/> and shown by
     /// <see cref="EnvironmentBarMargin"/> (whichever is created first creates it, in the view's property bag).
     /// </summary>
     internal sealed class EnvironmentBarState
     {
-        private Color? _color;
-
         public static EnvironmentBarState For(ITextView view) =>
             view.Properties.GetOrCreateSingletonProperty(typeof(EnvironmentBarState), () => new EnvironmentBarState());
 
         /// <summary>The bar color, or null to hide the bar.</summary>
-        public Color? Color
+        public Color? Color { get; private set; }
+
+        /// <summary>What the bar says (TabColors.EditorBarText), or null for a thin bar.</summary>
+        public string Text { get; private set; }
+
+        public void Set(Color? color, string text)
         {
-            get => _color;
-            set
-            {
-                if (Nullable.Equals(_color, value)) return;
-                _color = value;
-                Changed?.Invoke(this, EventArgs.Empty);
-            }
+            if (color == null) text = null;
+            if (Nullable.Equals(Color, color) && string.Equals(Text, text, StringComparison.Ordinal)) return;
+            Color = color;
+            Text = text;
+            Changed?.Invoke(this, EventArgs.Empty);
         }
 
         public event EventHandler Changed;
     }
 
     /// <summary>
-    /// A thin bar above the text in the environment's color: the fallback when the document tab cannot be colored
-    /// (Tab colors > EditorBar). Created for every editable view but collapsed unless Quill gives it a color, which
-    /// it only does for query windows.
+    /// A bar above the text in the environment's color (Tab colors > EditorBar), with the connection written in it
+    /// (EditorBarText; without text, a thin line). Created for every editable view but collapsed unless Quill gives
+    /// it a color, which it only does for query windows.
     /// </summary>
     internal sealed class EnvironmentBarMargin : Border, IWpfTextViewMargin
     {
         public const string MarginName = "QuillEnvironmentBar";
-        private const double BarHeight = 4;
+        private const double ThinHeight = 4;
         private readonly EnvironmentBarState _state;
+        private readonly TextBlock _text;
         private bool _disposed;
 
         public EnvironmentBarMargin(IWpfTextView view)
         {
-            Height = BarHeight;
+            Height = ThinHeight;
             IsHitTestVisible = false;
             Focusable = false;
             Visibility = Visibility.Collapsed;
+            _text = new TextBlock
+            {
+                FontFamily = new FontFamily("Segoe UI"),
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(8, 2, 8, 3),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Visibility = Visibility.Collapsed,
+            };
+            TextOptions.SetTextFormattingMode(_text, TextFormattingMode.Display);
+            Child = _text;
             _state = EnvironmentBarState.For(view);
             _state.Changed += OnChanged;
             Update();
@@ -75,12 +89,25 @@ namespace Quill.Ssms.Features.Chrome
             var brush = new SolidColorBrush(color.Value);
             brush.Freeze();
             Background = brush;
+            var text = _state.Text;
+            if (string.IsNullOrEmpty(text))
+            {
+                _text.Visibility = Visibility.Collapsed;
+                Height = ThinHeight;
+            }
+            else
+            {
+                _text.Text = text;
+                _text.Foreground = Tabs.TabBadgeChip.TextOn(color.Value) == Colors.Black ? Brushes.Black : Brushes.White;
+                _text.Visibility = Visibility.Visible;
+                Height = double.NaN; // as tall as the text
+            }
             Visibility = Visibility.Visible;
         }
 
         public FrameworkElement VisualElement => this;
 
-        public double MarginSize => Visibility == Visibility.Visible ? BarHeight : 0;
+        public double MarginSize => Visibility == Visibility.Visible ? ActualHeight : 0;
 
         public bool Enabled => true;
 

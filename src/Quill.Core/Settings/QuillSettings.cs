@@ -384,6 +384,11 @@ namespace Quill.Core.Settings
         /// <summary>Color the query window's own status bar (server, login, database).</summary>
         public bool ColorStatusBar { get; set; } = true;
         public EnvironmentBarMode EditorBar { get; set; } = EnvironmentBarMode.WhenTabNotColored;
+        /// <summary>
+        /// What the bar above the editor says, from the caption placeholders ($Environment$, $Server$ ...); empty:
+        /// a thin bar with no text.
+        /// </summary>
+        public string EditorBarText { get; set; } = "$Environment$[ - $Server$[.$Database$]]";
     }
 
     public enum SummaryPanelVisibility { Never, Always, WhenMultipleCellsSelected }

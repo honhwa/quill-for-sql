@@ -170,6 +170,7 @@ namespace Quill.Settings.Model
             ["TabColorSettings.ColorTabs"] = "Color the query tab",
             ["TabColorSettings.ColorStatusBar"] = "Color the query window's status bar",
             ["TabColorSettings.EditorBar"] = "Colored bar above the editor",
+            ["TabColorSettings.EditorBarText"] = "Text on the bar",
 
             // Execution warnings
             ["ExecutionWarningSettings.Enabled"] = "Execution warnings",
@@ -349,6 +350,8 @@ namespace Quill.Settings.Model
             ["CaptionSettings.MainWindowTemplate"] = "$File$, $Project$, $Server$, $Database$, $User$ and $Environment$ are filled in. A part in [brackets] is left out when its values are empty: $File$[ - $Server$] is just the file name when the window isn't connected.",
             ["CaptionSettings.ChangeTabCaption"] = "Show the server and database on each query tab.",
             ["CaptionSettings.TabTemplate"] = "The name on each query tab. Same placeholders as the title.",
+            ["TabColorSettings.EditorBar"] = "A bar in the environment's color right above the SQL you are about to run. Always shows it on every query window with an environment; the other choice only where the tab can't be colored (a floating window).",
+            ["TabColorSettings.EditorBarText"] = "What the bar says: $Environment$, $Server$, $Database$ and $User$ are filled in, and a part in [brackets] is left out when its values are empty. Empty: a thin bar with no text.",
             ["CaptionSettings.TabBadge"] = "A small label at the start of each query tab, in the color of its environment, so you can see where a window is connected at a glance. Try $Environment$ or $Server$: the server shows without its domain (myserver, not myserver.database.windows.net). Empty: no badge.",
             ["CaptionSettings.AdjustTabWidth"] = "Widen the tab so the whole title shows.",
 
@@ -439,7 +442,7 @@ namespace Quill.Settings.Model
             "CompletionSettings.ExcludedDatabases", "CompletionSettings.CommitCharacters", "TabSettings.Folder", "HistorySettings.Folder",
         };
 
-        private static readonly HashSet<string> WideText = new HashSet<string> { "MainWindowTemplate", "TabTemplate", "TabBadge", "Folder", "Name" };
+        private static readonly HashSet<string> WideText = new HashSet<string> { "MainWindowTemplate", "TabTemplate", "TabBadge", "EditorBarText", "Folder", "Name" };
 
         private static readonly Dictionary<string, (int Min, int Max)> Ranges = new Dictionary<string, (int, int)>
         {

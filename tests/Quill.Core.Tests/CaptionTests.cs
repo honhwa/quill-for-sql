@@ -161,6 +161,22 @@ namespace Quill.Core.Tests
             Assert.Null(engine.TabCaption(new CaptionValues { File = "a.sql" }));
         }
 
+        // ---------------------------------------------------------------- editor bar
+
+        [Fact]
+        public void Engine_EditorBarText()
+        {
+            var settings = new QuillSettings();
+            var engine = new QuillEngine(settings, TestProfiles.LowerCaseLeadingCommas());
+            Assert.Equal("Production - PROD-SQL-01.Shop", engine.EditorBarText(Connected()));
+            var noDatabase = Connected();
+            noDatabase.Database = "";
+            Assert.Equal("Production - PROD-SQL-01", engine.EditorBarText(noDatabase));
+            Assert.Null(engine.EditorBarText(new CaptionValues { File = "a.sql" }));
+            settings.TabColors.EditorBarText = "";
+            Assert.Null(engine.EditorBarText(Connected()));
+        }
+
         // ---------------------------------------------------------------- tab badge
 
         [Theory]
