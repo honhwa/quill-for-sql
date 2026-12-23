@@ -128,7 +128,9 @@ namespace Quill.Ssms.Features.Tabs
             Delegate handler = null;
             try
             {
-                var type = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "SQLEditors")?.GetType(EditorControlType);
+                // The assembly is SqlEditors (its file SQLEditors.dll); compared without case all the same.
+                var type = AppDomain.CurrentDomain.GetAssemblies()
+                    .FirstOrDefault(a => string.Equals(a.GetName().Name, "SqlEditors", StringComparison.OrdinalIgnoreCase))?.GetType(EditorControlType);
                 ev = type?.GetEvent("NewScriptEditor", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
                 if (ev != null)
                 {
