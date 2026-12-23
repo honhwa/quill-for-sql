@@ -51,6 +51,11 @@ namespace Quill.Ssms.Features.Tabs
         public bool TakeBackChecked { get; set; }
         /// <summary>The window had its text when Quill first saw it (SSMS recovered or opened it), rather than starting empty.</summary>
         public bool OpenedWithText { get; set; }
+        /// <summary>
+        /// SSMS's UIConnectionInfo of the window, as last seen connected, so reopening it after it closes puts it back
+        /// on that server (<see cref="ClosedConnections"/>). In memory only.
+        /// </summary>
+        public object Connection { get; set; }
 
         /// <summary>The window's text now (UI thread).</summary>
         public string Text()
@@ -328,6 +333,7 @@ namespace Quill.Ssms.Features.Tabs
             var store = _store;
             if (store == null) return;
             bool keep = Settings.KeepText && text.Trim().Length > 0;
+            if (keep && !state.KeepAtExit) ClosedConnections.Keep(record.Id, state.Connection);
             Write(() =>
             {
                 if (keep) store.Save(record, Limit(text));
@@ -498,6 +504,8 @@ namespace Quill.Ssms.Features.Tabs
                 r.Server = c.Server ?? "";
                 r.Database = c.Database ?? "";
                 r.User = c.User ?? "";
+                var connection = ClosedConnections.Of(w.DocView);
+                if (connection != null) state.Connection = connection;
             }
             r.Environment = w.Environment == null || w.Environment.Name == EnvironmentDefinition.NotSpecified ? "" : w.Environment.Name ?? "";
         }
@@ -671,15 +679,31 @@ namespace Quill.Ssms.Features.Tabs
             }
         }
 
-        /// <summary>Opens a closed window again: its file, or a new query window with its SQL and connection.</summary>
+        /// <summary>
+        /// Opens a closed window again: its file, or a new query window with its SQL, on the server it was closed on
+        /// (never the active window's instead: not connected when nothing is connected to that server now).
+        /// </summary>
         public static void Reopen(TabRecord record)
         {
             if (record == null || _store == null) return;
             var r = record.Clone();
+            var connection = ClosedConnections.For(r, OpenStates());
             if (!string.IsNullOrEmpty(r.File) && Path.IsPathRooted(r.File) && File.Exists(r.File) && !IsTempQueryFile(r.File))
             {
                 Adopt(r);
-                if (OpenFile(r.File)) return;
+                if (ClosedConnections.OpenWith(connection, () => OpenFile(r.File), out bool? newWindow))
+                {
+                    if (newWindow == false)
+                    {
+                        lock (Gate) _adopt = null;
+                        QuillHost.SetStatus("Quill: " + Path.GetFileName(r.File) + " is already open.");
+                    }
+                    else
+                    {
+                        QuillHost.SetStatus(ReopenedOn(r, connection));
+                    }
+                    return;
+                }
             }
             string text = _store.ReadText(r.Id);
             if (text == null)
@@ -688,9 +712,36 @@ namespace Quill.Ssms.Features.Tabs
                 return;
             }
             Adopt(r);
-            QuillHost.SetStatus(History.QueryWindowOpener.Open(text, r.Server, r.Database));
+            if (connection != null)
+            {
+                QuillHost.SetStatus(History.QueryWindowOpener.OpenOn(text, connection, r.Server, r.Database));
+            }
+            else
+            {
+                // Not on the active window's server either: the new window is left not connected.
+                string status = null;
+                ClosedConnections.OpenWith(null, () =>
+                {
+                    status = History.QueryWindowOpener.Open(text, r.Server, r.Database);
+                    return true;
+                }, out _);
+                QuillHost.SetStatus(status);
+            }
             Recovered.RemoveAll(x => x.Id == r.Id);
             RaiseChanged();
+        }
+
+        /// <summary>Where a reopened file's window is: checked, since SSMS chose it when the connection could not be handed over.</summary>
+        private static string ReopenedOn(TabRecord r, object connection)
+        {
+            string where = r.Server + (string.IsNullOrEmpty(r.Database) ? "" : "." + r.Database);
+            var now = ClosedConnections.ServerOf(ClosedConnections.Of(SqlQueryWindow.ActiveDocView()));
+            if (now.Length > 0 && r.Server.Length > 0 && !string.Equals(now, r.Server, StringComparison.OrdinalIgnoreCase))
+                return "Quill: reopened on " + now + ", not " + r.Server + " where it was. Change the connection before running it.";
+            if (connection != null) return "Quill: reopened on " + where;
+            return r.Server.Length == 0
+                ? "Quill: reopened (not connected)"
+                : "Quill: reopened not connected: nothing is connected to " + r.Server + " now.";
         }
 
         /// <summary>The most recently closed window (Ctrl+Shift+T), not counting windows of an SSMS that ended.</summary>
@@ -711,6 +762,7 @@ namespace Quill.Ssms.Features.Tabs
             var store = _store;
             if (store == null || record == null) return;
             Write(() => store.Delete(record.Id));
+            ClosedConnections.Forget(record.Id);
             Recovered.RemoveAll(x => x.Id == record.Id);
         }
 
