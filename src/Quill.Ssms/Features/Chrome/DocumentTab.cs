@@ -250,9 +250,9 @@ namespace Quill.Ssms.Features.Chrome
     }
 
     /// <summary>
-    /// A translucent fill over a document tab: stronger, with a solid stripe along the top, on the tab showing in its
-    /// group (TabItem.IsSelected), and faint without the stripe on the others, so the color covering the theme's
-    /// own selected look still shows which one that is. Not hit-testable. An adorner
+    /// A translucent fill over a document tab: strong, with a solid stripe along the top, on the tab showing in its
+    /// group (TabItem.IsSelected); on the others only a trace of the color, with the caption dimmed, so the color
+    /// covering the theme's own selected look still leaves no doubt which one that is. Not hit-testable. An adorner
     /// draws above the tab, so the fill would tint the caption too and wash it out; the caption's text is drawn
     /// again on top of the fill (a live VisualBrush of its TextBlock), keeping the theme's own text color. The
     /// caption itself is made transparent meanwhile: drawn twice, the text's edges added up and it looked bold
@@ -261,8 +261,10 @@ namespace Quill.Ssms.Features.Chrome
     /// </summary>
     internal sealed class TabColorAdorner : Adorner
     {
-        private const byte SelectedAlpha = 0x77;
-        private const byte FillAlpha = 0x2A;
+        private const byte SelectedAlpha = 0x88;
+        private const byte FillAlpha = 0x16;
+        /// <summary>A tab not showing in its group: its caption (and badge) drawn this faint.</summary>
+        internal const double InactiveOpacity = 0.55;
         private const double StripeHeight = 3;
         private readonly AdornerLayer _layer;
         private Brush _selectedFill;
@@ -285,7 +287,7 @@ namespace Quill.Ssms.Features.Chrome
         }
 
         /// <summary>Showing in its group; anything but a TabItem counts as shown.</summary>
-        private bool IsSelected => !(AdornedElement is TabItem tab) || tab.IsSelected;
+        internal static bool IsSelected(UIElement tab) => !(tab is TabItem item) || item.IsSelected;
 
         private void OnSelectionChanged(object sender, RoutedEventArgs e) => InvalidateVisual();
 
@@ -382,9 +384,11 @@ namespace Quill.Ssms.Features.Chrome
         {
             var size = AdornedElement.RenderSize;
             if (!AdornedElement.IsVisible || size.Width <= 0 || size.Height <= 0) return;
-            bool selected = IsSelected;
+            bool selected = IsSelected(AdornedElement);
             dc.DrawRectangle(selected ? _selectedFill : _fill, null, new Rect(size));
+            if (!selected) dc.PushOpacity(InactiveOpacity);
             DrawCaption(dc);
+            if (!selected) dc.Pop();
             if (selected) dc.DrawRectangle(_stripe, null, new Rect(0, 0, size.Width, Math.Min(StripeHeight, size.Height)));
         }
 
@@ -424,8 +428,8 @@ namespace Quill.Ssms.Features.Chrome
     /// <summary>
     /// The tab badge (Caption.TabBadge): a small rounded label just before the tab's caption, which moves right to
     /// make room (its left margin grows by the badge's width, and is put back when the badge goes). Drawn above
-    /// the tint (<see cref="BringToFront"/>), in the caption's font, a little smaller and bolder. Not
-    /// hit-testable, so a click on it is a click on the tab.
+    /// the tint (<see cref="BringToFront"/>), in the caption's font, a little smaller and bolder, and faded with the
+    /// caption on a tab not showing in its group. Not hit-testable, so a click on it is a click on the tab.
     /// </summary>
     internal sealed class TabBadgeAdorner : Adorner
     {
@@ -446,7 +450,11 @@ namespace Quill.Ssms.Features.Chrome
             _layer = layer;
             IsHitTestVisible = false;
             tab.IsVisibleChanged += OnTabVisibleChanged;
+            tab.AddHandler(Selector.SelectedEvent, (RoutedEventHandler)OnSelectionChanged, true);
+            tab.AddHandler(Selector.UnselectedEvent, (RoutedEventHandler)OnSelectionChanged, true);
         }
+
+        private void OnSelectionChanged(object sender, RoutedEventArgs e) => InvalidateVisual();
 
         public void Set(string text, Color? color)
         {
@@ -483,6 +491,8 @@ namespace Quill.Ssms.Features.Chrome
         public void Detach()
         {
             AdornedElement.IsVisibleChanged -= OnTabVisibleChanged;
+            AdornedElement.RemoveHandler(Selector.SelectedEvent, (RoutedEventHandler)OnSelectionChanged);
+            AdornedElement.RemoveHandler(Selector.UnselectedEvent, (RoutedEventHandler)OnSelectionChanged);
             GiveBackRoom();
             try
             {
@@ -571,8 +581,11 @@ namespace Quill.Ssms.Features.Chrome
                 double width = Math.Ceiling(text.WidthIncludingTrailingWhitespace + 2 * PadX);
                 double height = Math.Ceiling(text.Height + 2 * PadY);
                 var box = new Rect(Math.Round(caption.Left - Gap - width), Math.Round(caption.Top + (caption.Height - height) / 2), width, height);
+                bool selected = TabColorAdorner.IsSelected(AdornedElement);
+                if (!selected) dc.PushOpacity(TabColorAdorner.InactiveOpacity);
                 dc.DrawRoundedRectangle(Frozen(fill), null, box, 3, 3);
                 dc.DrawText(text, new Point(box.Left + PadX, box.Top + PadY));
+                if (!selected) dc.Pop();
             }
             catch (Exception ex)
             {
