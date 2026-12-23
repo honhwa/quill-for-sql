@@ -250,7 +250,9 @@ namespace Quill.Ssms.Features.Chrome
     }
 
     /// <summary>
-    /// A translucent fill plus a solid stripe along the top of a document tab. Not hit-testable. An adorner
+    /// A translucent fill over a document tab: stronger, with a solid stripe along the top, on the tab showing in its
+    /// group (TabItem.IsSelected), and faint without the stripe on the others, so the color covering the theme's
+    /// own selected look still shows which one that is. Not hit-testable. An adorner
     /// draws above the tab, so the fill would tint the caption too and wash it out; the caption's text is drawn
     /// again on top of the fill (a live VisualBrush of its TextBlock), keeping the theme's own text color. The
     /// caption itself is made transparent meanwhile: drawn twice, the text's edges added up and it looked bold
@@ -259,9 +261,11 @@ namespace Quill.Ssms.Features.Chrome
     /// </summary>
     internal sealed class TabColorAdorner : Adorner
     {
-        private const byte FillAlpha = 0x55;
+        private const byte SelectedAlpha = 0x77;
+        private const byte FillAlpha = 0x2A;
         private const double StripeHeight = 3;
         private readonly AdornerLayer _layer;
+        private Brush _selectedFill;
         private Brush _fill;
         private Brush _stripe;
         private FrameworkElement _caption;
@@ -276,7 +280,14 @@ namespace Quill.Ssms.Features.Chrome
             IsHitTestVisible = false;
             SetColor(color);
             tab.IsVisibleChanged += OnTabVisibleChanged;
+            tab.AddHandler(Selector.SelectedEvent, (RoutedEventHandler)OnSelectionChanged, true);
+            tab.AddHandler(Selector.UnselectedEvent, (RoutedEventHandler)OnSelectionChanged, true);
         }
+
+        /// <summary>Showing in its group; anything but a TabItem counts as shown.</summary>
+        private bool IsSelected => !(AdornedElement is TabItem tab) || tab.IsSelected;
+
+        private void OnSelectionChanged(object sender, RoutedEventArgs e) => InvalidateVisual();
 
         /// <summary>
         /// What the copy is drawn from: the TextBlock in the tab's caption (TabItemTextControl: a Border in SSMS 21
@@ -343,6 +354,7 @@ namespace Quill.Ssms.Features.Chrome
 
         public void SetColor(Color color)
         {
+            _selectedFill = Frozen(Color.FromArgb(SelectedAlpha, color.R, color.G, color.B));
             _fill = Frozen(Color.FromArgb(FillAlpha, color.R, color.G, color.B));
             _stripe = Frozen(Color.FromRgb(color.R, color.G, color.B));
             InvalidateVisual();
@@ -351,6 +363,8 @@ namespace Quill.Ssms.Features.Chrome
         public void Detach()
         {
             AdornedElement.IsVisibleChanged -= OnTabVisibleChanged;
+            AdornedElement.RemoveHandler(Selector.SelectedEvent, (RoutedEventHandler)OnSelectionChanged);
+            AdornedElement.RemoveHandler(Selector.UnselectedEvent, (RoutedEventHandler)OnSelectionChanged);
             ReleaseCaption();
             try
             {
@@ -368,9 +382,10 @@ namespace Quill.Ssms.Features.Chrome
         {
             var size = AdornedElement.RenderSize;
             if (!AdornedElement.IsVisible || size.Width <= 0 || size.Height <= 0) return;
-            dc.DrawRectangle(_fill, null, new Rect(size));
+            bool selected = IsSelected;
+            dc.DrawRectangle(selected ? _selectedFill : _fill, null, new Rect(size));
             DrawCaption(dc);
-            dc.DrawRectangle(_stripe, null, new Rect(0, 0, size.Width, Math.Min(StripeHeight, size.Height)));
+            if (selected) dc.DrawRectangle(_stripe, null, new Rect(0, 0, size.Width, Math.Min(StripeHeight, size.Height)));
         }
 
         private void DrawCaption(DrawingContext dc)
