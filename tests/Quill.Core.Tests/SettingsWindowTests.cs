@@ -64,9 +64,10 @@ namespace Quill.Core.Tests
         {
             var env = Settings.Find("environments");
             Assert.Equal(OptionKind.Table, env.Kind);
-            Assert.Equal(new[] { "name", "color", "warnOnDelete", "warnOnDrop", "warnOnTruncate", "warnOnUpdate" }, env.Columns.Select(c => c.Key));
+            Assert.Equal(new[] { "name", "color", "badge", "warnOnDelete", "warnOnDrop", "warnOnTruncate", "warnOnUpdate" }, env.Columns.Select(c => c.Key));
             Assert.Equal(OptionKind.Color, env.Columns[1].Kind);
-            Assert.Equal(OptionKind.Bool, env.Columns[2].Kind);
+            Assert.Equal(OptionKind.Text, env.Columns[2].Kind);
+            Assert.Equal(OptionKind.Bool, env.Columns[3].Kind);
             Assert.Same(Settings.FindSection("environments"), env.Group);
 
             var servers = Settings.Find("servers");

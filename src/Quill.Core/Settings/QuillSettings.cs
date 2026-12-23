@@ -229,6 +229,11 @@ namespace Quill.Core.Settings
         public string Name { get; set; } = "";
         /// <summary>CSS color name or #rrggbb.</summary>
         public string Color { get; set; } = "";
+        /// <summary>
+        /// A short label for this environment's query tabs (PROD, DEV ...), drawn in its color; empty: the tab badge
+        /// template (Caption.TabBadge) decides.
+        /// </summary>
+        public string Badge { get; set; } = "";
         // Every warning is on until turned off, also for an environment the user adds.
         public bool WarnOnDelete { get; set; } = true;
         public bool WarnOnDrop { get; set; } = true;

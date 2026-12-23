@@ -1833,8 +1833,9 @@ namespace Quill.Settings.Ui
             }
         }
 
+        // (Not specified) keeps its name, and has no badge: a tab without an environment shows the Tab badge setting's.
         bool ITablePolicy.CanEdit(OptionDef table, object row, ColumnDef column) =>
-            !(IsNotSpecified(row) && column.Property.Name == nameof(EnvironmentDefinition.Name));
+            !(IsNotSpecified(row) && (column.Property.Name == nameof(EnvironmentDefinition.Name) || column.Property.Name == nameof(EnvironmentDefinition.Badge)));
 
         bool ITablePolicy.CanRemove(OptionDef table, object row) => !IsNotSpecified(row);
 

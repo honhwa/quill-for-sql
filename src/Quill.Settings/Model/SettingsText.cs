@@ -160,6 +160,7 @@ namespace Quill.Settings.Model
             ["QuillSettings.EnvironmentRules"] = "More rules",
             ["EnvironmentDefinition.Name"] = "Name",
             ["EnvironmentDefinition.Color"] = "Color",
+            ["EnvironmentDefinition.Badge"] = "Badge",
             ["EnvironmentDefinition.WarnOnDelete"] = "Warn: DELETE",
             ["EnvironmentDefinition.WarnOnDrop"] = "DROP",
             ["EnvironmentDefinition.WarnOnTruncate"] = "TRUNCATE",
@@ -299,7 +300,7 @@ namespace Quill.Settings.Model
                 "- Give its name (Order_Notes) or a schema and name (Sales.Order); * and ? are wildcards (tbl_*).\n" +
                 "- An exact name wins over a wildcard. Among wildcards, the highest row wins.",
 
-            ["QuillSettings.Environments"] = "Each environment's color, and which statements ask before they run there. (Not specified) is for servers with no environment set.",
+            ["QuillSettings.Environments"] = "Each environment's color, the badge on its query tabs, and which statements ask before they run there. (Not specified) is for servers with no environment set.",
             ["QuillSettings.EnvironmentRules"] = "Set a whole server's environment in My Servers. Rules here cover the rest:\n" +
                 "- A wildcard (*-prod), or a blank server for every server.\n" +
                 "- A single database that is not in its server's environment.\n" +
@@ -352,7 +353,7 @@ namespace Quill.Settings.Model
             ["CaptionSettings.TabTemplate"] = "The name on each query tab. Same placeholders as the title.",
             ["TabColorSettings.EditorBar"] = "A bar in the environment's color right above the SQL you are about to run. Always shows it on every query window with an environment; the other choice only where the tab can't be colored (a floating window).",
             ["TabColorSettings.EditorBarText"] = "What the bar says: $Environment$, $Server$, $Database$ and $User$ are filled in, and a part in [brackets] is left out when its values are empty. Empty: a thin bar with no text.",
-            ["CaptionSettings.TabBadge"] = "A small label at the start of each query tab, in the color of its environment, so you can see where a window is connected at a glance. Try $Environment$ or $Server$: the server shows without its domain (myserver, not myserver.database.windows.net). Empty: no badge.",
+            ["CaptionSettings.TabBadge"] = "A small label at the start of each query tab, in the color of its environment, so you can see where a window is connected at a glance. Try $Environment$ or $Server$: the server shows without its domain (myserver, not myserver.database.windows.net). An environment with a badge of its own (Environments) shows that instead. Empty: no badge, apart from those.",
             ["CaptionSettings.AdjustTabWidth"] = "Widen the tab so the whole title shows.",
 
             ["ResultGridSettings.SummaryPanel"] = "Count, sum, average, smallest and largest of the cells you select.",
@@ -372,6 +373,7 @@ namespace Quill.Settings.Model
             ["VimSettings.ChangeList"] = "g; goes back to where you last changed the text, again for the change before that; g, goes forward. A count goes further (3g;). " +
                 "Each query window keeps its own list, as in Vim.",
             ["QuillSettings.Servers"] = "Click a server to change it.",
+            ["EnvironmentDefinition.Badge"] = "A short label, like PROD or DEV, at the start of this environment's query tabs, in its color. Blank: the Tab badge setting (Tab titles) decides.",
             ["ServerEntry.Server"] = "A server registered in SSMS (View > Registered Servers) connects with the sign-in saved there; any other name with your Windows sign-in. * and ? match several servers.",
             ["ServerEntry.Database"] = "Where New query opens and what Select in tree selects. Blank: the login's default database.",
             ["ServerEntry.Name"] = "What the My Servers menu shows, such as Cloud Prod. Blank: the server and database.",

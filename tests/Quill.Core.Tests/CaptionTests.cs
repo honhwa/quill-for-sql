@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Quill.Core.Analysis;
 using Quill.Core.Settings;
 using Xunit;
@@ -218,6 +219,17 @@ namespace Quill.Core.Tests
             var badge = engine.TabBadge(longName);
             Assert.Equal(QuillEngine.MaxTabBadgeLength, badge.Length);
             Assert.EndsWith("\u2026", badge);
+
+            // An environment's own badge wins over the template; one without falls back to it.
+            settings.Caption.TabBadge = "$Server$";
+            settings.Environments.First(e => e.Name == "Production").Badge = " PROD ";
+            Assert.Equal("PROD", engine.TabBadge(Connected()));
+            var sandbox = Connected();
+            sandbox.Environment = "Sandbox";
+            Assert.Equal(CaptionValues.ShortServer(sandbox.Server), engine.TabBadge(sandbox));
+            settings.Caption.TabBadge = "";
+            Assert.Equal("PROD", engine.TabBadge(Connected()));
+            Assert.Null(engine.TabBadge(sandbox));
         }
     }
 }
