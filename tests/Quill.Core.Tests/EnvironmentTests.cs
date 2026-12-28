@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Quill.Core.Analysis;
 using Quill.Core.Settings;
 using Xunit;
@@ -268,6 +269,50 @@ namespace Quill.Core.Tests
             // Once a row has an environment, nothing moves again.
             s.EnvironmentRules.Add(new EnvironmentRule { Server = "new-01", Database = "*", Environment = "Test" });
             Assert.Equal(0, EnvironmentResolver.MoveServerRules(s, null, Machine));
+        }
+
+        [Fact]
+        public void EveryRuleMovesIntoMyServers()
+        {
+            var s = Settings(("PROD-SQL-01", "*", "Production"), ("PROD-SQL-01", "Scratch", "Sandbox"), ("*-prod", "", "Production"),
+                ("", "", "Test"), ("nursery-prod", "Archive", EnvironmentDefinition.NotSpecified), ("odd-01", "*", ""));
+            s.Servers.Add(Row("dev-box", ""));
+            s.Servers.Add(Row("nursery-*", "Development")); // ties with the *-prod rule, which won and still has to
+            var cases = new[]
+            {
+                ("PROD-SQL-01", "Shop"), ("PROD-SQL-01", "Scratch"), ("nursery-prod", "Orders"), ("nursery-prod", "Archive"),
+                ("nursery-dev", "x"), ("other", "x"), ("odd-01", "x"), ("dev-box", "x"),
+            };
+            var expected = cases.Select(c => Resolve(s, c.Item1, c.Item2)).ToList();
+            Assert.Equal("Production", expected[2]);
+
+            Assert.Equal(6, EnvironmentResolver.MoveRules(s, null, Machine));
+
+            Assert.Empty(s.EnvironmentRules);
+            for (int i = 0; i < cases.Length; i++) Assert.Equal(expected[i], Resolve(s, cases[i].Item1, cases[i].Item2));
+            Assert.Equal(8, s.Servers.Count);
+            Assert.Equal("dev-box", s.Servers[0].Server);
+            Assert.Equal("nursery-*", s.Servers[7].Server);
+            var moved = s.Servers.Skip(1).Take(6).ToList();
+            Assert.All(moved, r => Assert.False(r.Menu || r.OpenQuery || r.SelectDatabase || r.ConnectAtStartup));
+            var any = moved.Single(r => r.Server == "*");
+            Assert.Equal(("Test", ""), (any.Environment, any.EnvironmentDatabases));
+            Assert.Equal(EnvironmentDefinition.NotSpecified, moved.Single(r => r.EnvironmentDatabases == "Archive").Environment);
+            Assert.Equal(EnvironmentDefinition.NotSpecified, moved.Single(r => r.Server == "odd-01").Environment);
+            Assert.Equal(0, EnvironmentResolver.MoveRules(s, null, Machine));
+        }
+
+        [Fact]
+        public void MovedRulesFillTheServersOwnRowFirst()
+        {
+            var s = Settings(("PROD-SQL-01", "*", "Production"), ("PROD-SQL-01", "Scratch", "Sandbox"));
+            s.Servers.Add(Row("prod-sql-01", "", database: "Shop"));
+            Assert.Equal(2, EnvironmentResolver.MoveRules(s, null, Machine));
+            Assert.Equal(2, s.Servers.Count);
+            Assert.Equal("Production", s.Servers[0].Environment);
+            Assert.Equal(("PROD-SQL-01", "Scratch", "Sandbox"), (s.Servers[1].Server, s.Servers[1].EnvironmentDatabases, s.Servers[1].Environment));
+            Assert.Equal("Production", Resolve(s, "PROD-SQL-01", "Shop"));
+            Assert.Equal("Sandbox", Resolve(s, "PROD-SQL-01", "Scratch"));
         }
 
         [Fact]

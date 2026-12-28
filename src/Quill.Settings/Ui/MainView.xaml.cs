@@ -158,7 +158,7 @@ namespace Quill.Settings.Ui
 
             LoadProfileList(opts.Profile ?? _files.ActiveName());
             GoTo(opts.Page);
-            int movedRules = MoveServerRules();
+            int movedRules = MoveRules();
             if (!NavState.Known(_formatterNav.Label) && _page != FormatterPage && NavItemFor(_page)?.Parent != _formatterNav)
             {
                 // Formatting's long list starts unfolded only on its own pages, until it is folded or unfolded by hand.
@@ -175,7 +175,7 @@ namespace Quill.Settings.Ui
             WatchFiles();
             Status(opts.Host != null ? "Opened from " + opts.Host + "." : "Pick an option to see what it changes.");
             if (movedRules > 0)
-                Status((movedRules == 1 ? "Moved 1 environment rule" : $"Moved {movedRules} environment rules") + " for a whole server into My Servers' Environment column. Save to keep the change.");
+                Status((movedRules == 1 ? "Moved 1 environment rule" : $"Moved {movedRules} environment rules") + " into My Servers. Save to keep the change.");
             if (_store.LastError != null) Status(_store.LastError, error: true);
 
             PreviewKeyDown += OnKeys;
@@ -1549,7 +1549,8 @@ namespace Quill.Settings.Ui
             foreach (var r in _optionRows)
             {
                 bool onPage = _searching || r.Page == _page;
-                r.IsVisible = onPage && terms.All(t => r.SearchText.Contains(t)) && (!changedOnly || r.IsCustomized);
+                // Environment rules are kept only to read older files: MoveRules puts them in My Servers as the window opens.
+                r.IsVisible = onPage && r.Def.Path != "environmentRules" && terms.All(t => r.SearchText.Contains(t)) && (!changedOnly || r.IsCustomized);
                 if (r.IsVisible) shown++;
             }
             Arrange(terms);
@@ -1754,10 +1755,12 @@ namespace Quill.Settings.Ui
         {
             if (column.Property.DeclaringType == typeof(EnvironmentRule) && column.Property.Name == nameof(EnvironmentRule.Environment))
                 return _settings.Settings.Environments.Select(x => x.Name).Where(n => !string.IsNullOrWhiteSpace(n));
-            // A My Servers row: none (blank, the rules decide) or an environment for the whole server.
+            // A My Servers row: none (blank, another row decides), an environment, or (Not specified) last, for
+            // databases a wider row would otherwise give one.
             if (column.Property.DeclaringType == typeof(ServerEntry) && column.Property.Name == nameof(ServerEntry.Environment))
                 return new[] { "" }.Concat(_settings.Settings.Environments.Select(x => x.Name)
-                    .Where(n => !string.IsNullOrWhiteSpace(n) && n != EnvironmentDefinition.NotSpecified));
+                    .Where(n => !string.IsNullOrWhiteSpace(n) && n != EnvironmentDefinition.NotSpecified))
+                    .Concat(new[] { EnvironmentDefinition.NotSpecified });
             return null;
         }
 
@@ -1781,10 +1784,14 @@ namespace Quill.Settings.Ui
             if (s.OpenQuery) does.Add("New query");
             if (s.SelectDatabase) does.Add("Select in tree");
             if (!s.Menu) does.Add("Not in menu");
+            // A row that only gives an environment (a wildcard, or one database of a server): which databases.
+            bool environmentOnly = does.Count == 1 && !s.Menu && environment.Length > 0;
+            if (environmentOnly) does[0] = "Sets the environment only";
+            string where = environmentOnly && database.Length == 0 ? only : database;
             return new CardFace
             {
-                Title = name.Length > 0 ? name : server.Length > 0 ? server : "New server",
-                Detail = name.Length > 0 ? string.Join(" \u00B7 ", new[] { server, database }.Where(x => x.Length > 0)) : database,
+                Title = name.Length > 0 ? name : server == "*" ? "Any server" : server.Length > 0 ? server : "New server",
+                Detail = name.Length > 0 ? string.Join(" \u00B7 ", new[] { server, where }.Where(x => x.Length > 0)) : where,
                 Color = environment.Length == 0 ? null : _settings.Settings.Environments.FirstOrDefault(x => x.Name == environment)?.Color,
                 ColorTip = environment.Length == 0 ? "No environment" : environment + (only.Length > 0 ? " (" + only + ")" : ""),
                 Summary = string.Join(" \u00B7 ", does),
@@ -1887,14 +1894,14 @@ namespace Quill.Settings.Ui
         }
 
         /// <summary>
-        /// Once, as the window opens: environment rules for one whole server move into My Servers' Environment
-        /// column (EnvironmentResolver.MoveServerRules), as unsaved changes to both tables, so Save writes both
-        /// together and Revert keeps the file as it is.
+        /// Once, as the window opens: the environment rules of an older settings file move into My Servers
+        /// (EnvironmentResolver.MoveRules), as unsaved changes to both tables, so Save writes both together and
+        /// Revert keeps the file as it is.
         /// </summary>
-        private int MoveServerRules()
+        private int MoveRules()
         {
             if (_brokenSettings) return 0;
-            int moved = EnvironmentResolver.MoveServerRules(_settings.Settings, KnownServers.RegisteredServerOf);
+            int moved = EnvironmentResolver.MoveRules(_settings.Settings, KnownServers.RegisteredServerOf);
             if (moved == 0) return 0;
             foreach (string path in new[] { "environmentRules", "servers" })
             {

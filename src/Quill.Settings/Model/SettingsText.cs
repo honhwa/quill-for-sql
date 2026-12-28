@@ -40,7 +40,7 @@ namespace Quill.Settings.Model
             new Page("whenToFormat", "When to format", "When Quill formats, and how it reads your SQL. The layout itself comes from the formatting profile.", "Formatting"),
             new Page("completion", "Code completion", "The completion list and parameter info.", "Completion"),
             new Page("aliases", "Aliases", "The alias Quill adds after a table or view you pick from the list, and fixed aliases for the tables you name.", "Completion.Aliases"),
-            new Page("environments", "Environments", "Name your servers' environments and color their query windows, so production never looks like a sandbox.", "Environments", "EnvironmentRules", "TabColors"),
+            new Page("environments", "Environments", "Color each environment's query windows, so production never looks like a sandbox. Servers get their environment in My Servers.", "Environments", "TabColors"),
             new Page("executionWarnings", "Execution warnings", "Ask before running a DELETE or UPDATE without WHERE, a DROP or a TRUNCATE, on the environments set to warn.", "ExecutionWarnings"),
             new Page("tabs", "Tabs", "Quill's tab list, and getting closed windows back.", "Tabs"),
             new Page("caption", "Window and tab titles", "What SSMS's title bar and query tabs show, and names for untitled query windows.",
@@ -49,7 +49,7 @@ namespace Quill.Settings.Model
             new Page("notifications", "Notifications", "Tell you when a long query finishes, and remind you of open transactions.", "Notifications"),
             new Page("resultGrid", "Results grid", "The summary of selected cells, and row shading.", "ResultGrid"),
             new Page("csvExport", "CSV export", "Copy and save results as CSV.", "CsvExport"),
-            new Page("servers", "My Servers", "The servers you use most: connect from My Servers on the toolbar or at startup, and get a query window on your database when you connect.", "Servers"),
+            new Page("servers", "My Servers", "The servers you use and their environments: connect from My Servers on the toolbar or at startup, and get a query window on your database when you connect.", "Servers", "EnvironmentRules"),
             new Page("objectExplorer", "Object Explorer", "The server tree.", "ObjectExplorer"),
             new Page("crud", "CRUD procedures", "Script select, insert, update and delete procedures for a table.", "Crud"),
             new Page("vim", "Vim", "Extras for VsVim in SSMS 21 and later.", "Vim"),
@@ -156,7 +156,7 @@ namespace Quill.Settings.Model
             ["AliasRule.Alias"] = "Alias",
 
             // Environments
-            ["QuillSettings.Environments"] = "Names, colors and warnings",
+            ["QuillSettings.Environments"] = "Names, colors, badges and warnings",
             ["QuillSettings.EnvironmentRules"] = "More rules",
             ["EnvironmentDefinition.Name"] = "Name",
             ["EnvironmentDefinition.Color"] = "Color",
@@ -300,11 +300,8 @@ namespace Quill.Settings.Model
                 "- Give its name (Order_Notes) or a schema and name (Sales.Order); * and ? are wildcards (tbl_*).\n" +
                 "- An exact name wins over a wildcard. Among wildcards, the highest row wins.",
 
-            ["QuillSettings.Environments"] = "Each environment's color, the badge on its query tabs, and which statements ask before they run there. (Not specified) is for servers with no environment set.",
-            ["QuillSettings.EnvironmentRules"] = "Set a whole server's environment in My Servers. Rules here cover the rest:\n" +
-                "- A wildcard (*-prod), or a blank server for every server.\n" +
-                "- A single database that is not in its server's environment.\n" +
-                "The closest match wins: a server's name beats a wildcard, then a named database beats any database. A blank server or database matches any.",
+            ["QuillSettings.Environments"] = "Each environment's color, the badge on its query tabs, and which statements ask before they run there. (Not specified) is for servers with none.",
+            ["QuillSettings.EnvironmentRules"] = "Environment rules of older settings files, moved into My Servers when Quill Settings opens.",
 
             ["ExecutionWarningSettings.Enabled"] = "Ask before running a risky statement on an environment that warns about it.",
             ["ExecutionWarningSettings.MaxScriptSizeKb"] = "Bigger scripts run without being checked.",
@@ -372,13 +369,16 @@ namespace Quill.Settings.Model
                 "The . command does not repeat them.",
             ["VimSettings.ChangeList"] = "g; goes back to where you last changed the text, again for the change before that; g, goes forward. A count goes further (3g;). " +
                 "Each query window keeps its own list, as in Vim.",
-            ["QuillSettings.Servers"] = "Click a server to change it.",
+            ["QuillSettings.Servers"] = "Click a server to change it. A row can also be there only for its environment (turn off In menu, New query and Select in tree):\n" +
+                "- A wildcard server (*-prod, or * for every server).\n" +
+                "- One database whose environment is not its server's (Environment for).\n" +
+                "The closest match wins: a server's name beats a wildcard, then a named database beats any database. Among equals, the higher row wins.",
             ["EnvironmentDefinition.Badge"] = "A short label, like PROD or DEV, at the start of this environment's query tabs, in its color. Blank: the Tab badge setting (Tab titles) decides.",
             ["ServerEntry.Server"] = "A server registered in SSMS (View > Registered Servers) connects with the sign-in saved there; any other name with your Windows sign-in. * and ? match several servers.",
             ["ServerEntry.Database"] = "Where New query opens and what Select in tree selects. Blank: the login's default database.",
             ["ServerEntry.Name"] = "What the My Servers menu shows, such as Cloud Prod. Blank: the server and database.",
-            ["ServerEntry.Environment"] = "Colors and warnings for the server's databases.",
-            ["ServerEntry.EnvironmentDatabases"] = "The databases it is for, separated by commas, with * and ? wildcards (Orders, Billing*). Blank: every database. A rule on Environments can still give one database its own.",
+            ["ServerEntry.Environment"] = "The color, badge and warnings of the server's databases. None: another row decides. (Not specified): none, even where another row gives one.",
+            ["ServerEntry.EnvironmentDatabases"] = "The databases it is for, separated by commas, with * and ? wildcards (Orders, Billing*). Blank: every database. Another row for the same server can give one database its own.",
             ["ServerEntry.Menu"] = "Listed under My Servers on the toolbar.",
             ["ServerEntry.ConnectAtStartup"] = "Connected when SSMS starts, instead of SSMS's own Connect dialog.",
             ["ServerEntry.OpenQuery"] = "Whenever Object Explorer connects to the server, open a query window on the database.",

@@ -18,8 +18,10 @@ namespace Quill.Core.Analysis
         /// with a * database, which beats a * server; an exact name beats a pattern with * or ? wildcards
         /// (see <see cref="EnvironmentMatch"/>), and among equals the first rule wins. ".", "(local)" and
         /// "localhost" match a rule naming this machine. Unmatched connections get "(Not specified)".
-        /// A My Servers row with an environment counts as a rule for its server with any database, after the
-        /// rules (<see cref="QuillSettings.EnvironmentRules"/>), so a rule wins among equals.
+        /// A My Servers row with an environment counts as a rule for its server and its Environment for databases,
+        /// after the rules of older settings files (<see cref="QuillSettings.EnvironmentRules"/>, which the
+        /// settings window moves into My Servers: <see cref="MoveRules(QuillSettings, Func{string, string})"/>),
+        /// so among equals a rule wins, then the higher row.
         /// </summary>
         public static EnvironmentDefinition Resolve(QuillSettings settings, string server, string database) =>
             Resolve(settings, server, database, MachineName());
@@ -92,16 +94,45 @@ namespace Quill.Core.Analysis
         }
 
         /// <summary>
-        /// Moves the environment rules that name one server (no wildcard) with any database into My Servers: the
-        /// rows naming that server get its environment, or a row is added for it (not in the menu, nothing on
-        /// connect). Only while no row has an environment yet, and only rules no other such rule overlaps, so every
-        /// connection keeps its environment. (Not specified) rules stay. Returns how many rules moved.
-        /// <paramref name="registeredServerName"/>: a registered name's server, so a row naming the registration
-        /// takes the rule for its server.
+        /// Moves every environment rule into My Servers, so My Servers is the one place a server gets its
+        /// environment. A rule for one whole server fills in the rows naming that server where it safely can
+        /// (<see cref="MoveServerRules"/>); every other rule becomes a row of its own, not in the menu and doing
+        /// nothing on connect: its server (* for any), its database as Environment for, and its environment
+        /// ((Not specified) for none). Those rows go before the first row that already has an environment, as the
+        /// rules were looked at before the rows, so every connection keeps its environment. Returns how many rules
+        /// moved. <paramref name="registeredServerName"/>: a registered name's server, so a row naming the
+        /// registration takes the rule for its server.
         /// </summary>
-        public static int MoveServerRules(QuillSettings settings, Func<string, string> registeredServerName = null) =>
-            MoveServerRules(settings, registeredServerName, MachineName());
+        public static int MoveRules(QuillSettings settings, Func<string, string> registeredServerName = null) =>
+            MoveRules(settings, registeredServerName, MachineName());
 
+        internal static int MoveRules(QuillSettings settings, Func<string, string> registeredServerName, string machineName)
+        {
+            if (settings?.EnvironmentRules == null || settings.EnvironmentRules.Count == 0) return 0;
+            if (settings.Servers == null) settings.Servers = new List<ServerEntry>();
+            int at = settings.Servers.FindIndex(r => r != null && !string.IsNullOrWhiteSpace(r.Environment) && !string.IsNullOrWhiteSpace(r.Server));
+            int moved = MoveServerRules(settings, registeredServerName, machineName);
+            var rows = settings.EnvironmentRules.Where(r => r != null).Select(rule => new ServerEntry
+            {
+                Server = EnvironmentMatch.IsWildcard(rule.Server) ? "*" : rule.Server.Trim(),
+                EnvironmentDatabases = EnvironmentMatch.IsWildcard(rule.Database) ? "" : rule.Database.Trim(),
+                Environment = string.IsNullOrWhiteSpace(rule.Environment) ? EnvironmentDefinition.NotSpecified : rule.Environment.Trim(),
+                Menu = false,
+                OpenQuery = false,
+                SelectDatabase = false,
+            }).ToList();
+            if (at < 0) settings.Servers.AddRange(rows);
+            else settings.Servers.InsertRange(at, rows);
+            settings.EnvironmentRules.Clear();
+            return moved + rows.Count;
+        }
+
+        /// <summary>
+        /// Moves the environment rules that name one server (no wildcard) with any database into My Servers: the
+        /// rows naming that server (for all its databases) get its environment, or a row is added for it. Only while
+        /// no row has an environment yet, and only rules no other such rule overlaps, so no other rule or row could
+        /// tie with it and every connection keeps its environment. (Not specified) rules stay. Returns how many moved.
+        /// </summary>
         internal static int MoveServerRules(QuillSettings settings, Func<string, string> registeredServerName, string machineName)
         {
             if (settings?.EnvironmentRules == null) return 0;
@@ -122,7 +153,7 @@ namespace Quill.Core.Analysis
                 && !whole.Any(o => !ReferenceEquals(o, r) && Overlap(o.Server, r.Server))).ToList();
             foreach (var rule in moving)
             {
-                var rows = settings.Servers.Where(row => row != null && !row.IsPattern
+                var rows = settings.Servers.Where(row => row != null && !row.IsPattern && EnvironmentMatch.IsWildcard(row.EnvironmentDatabases)
                     && (Same(row.Server, rule.Server) || Same(Registered(registeredServerName, row.Server), rule.Server))).ToList();
                 if (rows.Count == 0)
                 {

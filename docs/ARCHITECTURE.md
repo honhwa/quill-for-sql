@@ -158,12 +158,15 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   overrides). Both pass the editor's selection, or the whole query, as a temp file (`--sample`, deleted once
   read), plus `--page`, `--theme dark|light`, `--font`, `--font-size` and `--settings-dir`. One window at a
   time: a second start hands its page, SQL and connections to the open one (WM_COPYDATA) and exits.
-- Server and Database cells of the rule tables (environments, open query on connect) offer values as you type
+- My Servers is the one place a server gets its environment: the settings window moves the `environmentRules`
+  of older files into it as it opens (`EnvironmentResolver.MoveRules`, as unsaved changes; the rows go before
+  the first row with an environment, so every connection keeps its own), and never shows that table.
+- Server and Database cells of the tables (My Servers) offer values as you type
   (`Ui/SuggestBox.cs`, `Model/KnownServers.cs`), each labeled with where it came from: what SSMS is connected
   to now (open query windows and Object Explorer's servers, passed as `--connections`, a temp file of
   "server TAB database" lines deleted once read), the servers in SSMS's Connect dialog history (each
   version's `UserSettings.xml` under %APPDATA%\Microsoft\SQL Server Management Studio; only its Instance and
-  Database elements are read, never the user name or password), and the servers and databases other rules
+  Database elements are read, never the user name or password), and the servers and databases other rows
   name. Databases follow the row's server ("." / "(local)" / "localhost" / this machine count as one).
 - Pages come from Quill.Core's models by reflection (`Model/OptionCatalog.cs`): every `FormatProfile` option
   and every `QuillSettings` section, so a new setting shows up without UI work. Labels and descriptions:

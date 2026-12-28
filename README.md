@@ -69,7 +69,7 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
   login, environment and file, one to a line, and the first lines of its SQL.
 - Quill tells you when a long query finishes, and reminds you about open transactions.
 
-![Quill Settings: environments, their colors and warnings, and rules for the servers in each](docs/media/settings-environments.png)
+![Quill Settings: environments, their colors, badges and warnings](docs/media/settings-environments.png)
 
 ### Only in SSMS
 
@@ -116,7 +116,8 @@ https://github.com/user-attachments/assets/3700c7dc-ecf5-4ac7-9fdf-00578b0c2e09
 - **My Servers:** the servers you use most, one click away on the toolbar, under names you choose
   (such as Cloud Prod). Each can connect when SSMS starts, open a query window on your database
   (and select it in Object Explorer) whenever you connect, and give its databases (all of them, or
-  the ones you list) an environment. A server registered in SSMS keeps its own sign-in and connection options.
+  the ones you list) an environment. A wildcard such as `*-prod` gives every server it matches an environment.
+  A server registered in SSMS keeps its own sign-in and connection options.
 - **Results:** sum, average, min, max and count of the selected cells, Copy Results as CSV, and the
   mouse's horizontal wheel scrolls the grid sideways.
 - **Paste as INSERT:** copy rows from a results grid (with headers, for the column names), a
