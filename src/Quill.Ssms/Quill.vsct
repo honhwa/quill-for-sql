@@ -66,7 +66,7 @@
       <Group guid="guidQuillCmdSet" id="grpQuillTools" priority="0x0150">
         <Parent guid="guidQuillCmdSet" id="menuQuill" />
       </Group>
-      <!-- Settings first, then Format, the tools and About. -->
+      <!-- Settings first, then Format, the tools, and Check for Updates with About. -->
       <Group guid="guidQuillCmdSet" id="grpQuillSettings" priority="0x0050">
         <Parent guid="guidQuillCmdSet" id="menuQuill" />
       </Group>
@@ -326,8 +326,8 @@
           <LocCanonicalName>.Quill.About</LocCanonicalName>
         </Strings>
       </Button>
-      <Button guid="guidQuillCmdSet" id="cmdidCheckForUpdates" priority="0x0500" type="Button">
-        <Parent guid="guidQuillCmdSet" id="grpQuillSettings" />
+      <Button guid="guidQuillCmdSet" id="cmdidCheckForUpdates" priority="0x0080" type="Button">
+        <Parent guid="guidQuillCmdSet" id="grpQuillAbout" />
         <Icon guid="ImageCatalogGuid" id="Download" />
         <CommandFlag>IconIsMoniker</CommandFlag>
         <Strings>
