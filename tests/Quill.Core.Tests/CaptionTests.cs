@@ -203,33 +203,80 @@ namespace Quill.Core.Tests
             var engine = new QuillEngine(settings, TestProfiles.LowerCaseLeadingCommas());
             Assert.Null(engine.TabBadge(Connected()));
 
-            settings.Caption.TabBadge = "$Environment$";
+            // The environment's badge, with the caption placeholders filled in; none for a window not connected.
+            var production = settings.Environments.First(e => e.Name == "Production");
+            production.Badge = "$Environment$";
             Assert.Equal("Production", engine.TabBadge(Connected()));
-            Assert.Null(engine.TabBadge(new CaptionValues { File = "a.sql" }));
+            Assert.Null(engine.TabBadge(new CaptionValues { File = "a.sql", Environment = "Production" }));
 
-            settings.Caption.TabBadge = "$Server$";
+            production.Badge = "$Server$";
             var azure = Connected();
             azure.Server = "tcp:shop-reporting.database.windows.net,1433";
             Assert.Equal("shop-reporting", engine.TabBadge(azure));
             Assert.Equal("tcp:shop-reporting.database.windows.net,1433", azure.Server);
 
-            settings.Caption.TabBadge = "$Server$.$Database$";
+            production.Badge = "$Server$.$Database$";
             var longName = Connected();
             longName.Database = new string('x', 40);
             var badge = engine.TabBadge(longName);
             Assert.Equal(QuillEngine.MaxTabBadgeLength, badge.Length);
             Assert.EndsWith("\u2026", badge);
 
-            // An environment's own badge wins over the template; one without falls back to it.
-            settings.Caption.TabBadge = "$Server$";
-            settings.Environments.First(e => e.Name == "Production").Badge = " PROD ";
+            production.Badge = " PROD ";
             Assert.Equal("PROD", engine.TabBadge(Connected()));
+
+            // A server without an environment shows (Not specified)'s badge.
+            var none = Connected();
+            none.Environment = "";
+            Assert.Null(engine.TabBadge(none));
+            settings.Environments.First(e => e.Name == EnvironmentDefinition.NotSpecified).Badge = "$Server$";
+            Assert.Equal("PROD-SQL-01", engine.TabBadge(none));
+
+            // An older file's tab badge shows where the environment has none, until Quill Settings moves it.
             var sandbox = Connected();
             sandbox.Environment = "Sandbox";
-            Assert.Equal(CaptionValues.ShortServer(sandbox.Server), engine.TabBadge(sandbox));
-            settings.Caption.TabBadge = "";
-            Assert.Equal("PROD", engine.TabBadge(Connected()));
             Assert.Null(engine.TabBadge(sandbox));
+            settings.Caption.TabBadge = "$Database$";
+            Assert.Equal("Shop", engine.TabBadge(sandbox));
+            Assert.Equal("PROD", engine.TabBadge(Connected()));
+        }
+
+        [Fact]
+        public void MoveTabBadge_EveryTabKeepsItsBadge()
+        {
+            var settings = new QuillSettings();
+            settings.Caption.TabBadge = " $Server$ ";
+            settings.Environments.First(e => e.Name == "Production").Badge = "PROD";
+            settings.Environments.RemoveAll(e => e.Name == EnvironmentDefinition.NotSpecified);
+            var engine = new QuillEngine(settings, TestProfiles.LowerCaseLeadingCommas());
+            var sandbox = Connected();
+            sandbox.Environment = "Sandbox";
+            var none = Connected();
+            none.Environment = "";
+            var windows = new[] { Connected(), sandbox, none, new CaptionValues { File = "a.sql" } };
+            var before = windows.Select(engine.TabBadge).ToList();
+            Assert.Equal(new[] { "PROD", "PROD-SQL-01", "PROD-SQL-01", null }, before);
+
+            Assert.True(EnvironmentResolver.MoveTabBadge(settings));
+            Assert.Equal("", settings.Caption.TabBadge);
+            Assert.Equal("PROD", settings.Environments.First(e => e.Name == "Production").Badge);
+            Assert.Equal("$Server$", settings.Environments.First(e => e.Name == "Sandbox").Badge);
+            Assert.Equal("$Server$", settings.Environments.Single(e => e.Name == EnvironmentDefinition.NotSpecified).Badge);
+            Assert.Equal(before, windows.Select(engine.TabBadge).ToList());
+
+            Assert.False(EnvironmentResolver.MoveTabBadge(settings));
+        }
+
+        [Theory]
+        [InlineData("{}", false)]
+        [InlineData("{ \"tabColors\": { \"editorBar\": true } }", true)]
+        [InlineData("{ \"tabColors\": { \"editorBar\": false } }", false)]
+        [InlineData("{ \"tabColors\": { \"editorBar\": \"Always\" } }", true)]
+        [InlineData("{ \"tabColors\": { \"editorBar\": \"WhenTabNotColored\" } }", false)]
+        [InlineData("{ \"tabColors\": { \"editorBar\": \"Never\" } }", false)]
+        public void EditorBar_OnOrOff_OlderChoicesRead(string json, bool on)
+        {
+            Assert.Equal(on, QuillSettings.FromJson(json).TabColors.EditorBar);
         }
     }
 }

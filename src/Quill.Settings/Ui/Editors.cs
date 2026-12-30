@@ -221,6 +221,8 @@ namespace Quill.Settings.Ui
         // Cards (ITablePolicy.Card): the one open, the lines to update as its fields change, its first text box.
         private readonly StackPanel _cards = new StackPanel();
         private object _open;
+        /// <summary>Screenshot mode (--open-card table:n): the card to show open, once, as "environments:0".</summary>
+        internal static string OpenAtStart;
         private readonly List<Action> _faces = new List<Action>();
         private TextBox _openFirst;
 
@@ -351,6 +353,13 @@ namespace Quill.Settings.Ui
                 return;
             }
             if (_open != null && !_list.Contains(_open)) _open = null;
+            int colon = OpenAtStart?.LastIndexOf(':') ?? -1;
+            if (colon > 0 && string.Equals(OpenAtStart.Substring(0, colon), Def.Path, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(OpenAtStart.Substring(colon + 1), out int at) && at >= 0 && at < _list.Count)
+            {
+                _open = _list[at];
+                OpenAtStart = null;
+            }
             for (int r = 0; r < _list.Count; r++)
             {
                 if (r > 0)

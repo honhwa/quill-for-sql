@@ -35,12 +35,15 @@ namespace Quill.Core.Settings
         /// settings.json read into settings, carrying older settings over. A file without "servers" gets one row
         /// per open-query rule (objectExplorer.openQueryRules, with the two switches that went with them), so the
         /// rules keep working; once "servers" is saved, the old rules are left alone, even when the list is empty.
+        /// tabColors.editorBar was a choice of three: "Always" is on, the others off.
         /// </summary>
         public static QuillSettings FromJson(string json)
         {
             var node = JsonNode.Parse(json);
             var settings = (QuillSettings)JsonBinder.Bind(node, typeof(QuillSettings), new QuillSettings());
             if (!(node is JsonObject obj) || obj["Servers"] == null) settings.Servers = ServerEntry.FromOpenQueryRules(settings.ObjectExplorer);
+            if ((node as JsonObject)?["TabColors"] is JsonObject colors && colors["EditorBar"] is JsonString mode && settings.TabColors != null)
+                settings.TabColors.EditorBar = string.Equals(mode.Value, "Always", StringComparison.OrdinalIgnoreCase);
             return settings;
         }
     }
@@ -230,8 +233,8 @@ namespace Quill.Core.Settings
         /// <summary>CSS color name or #rrggbb.</summary>
         public string Color { get; set; } = "";
         /// <summary>
-        /// A short label for this environment's query tabs (PROD, DEV ...), drawn in its color; empty: the tab badge
-        /// template (Caption.TabBadge) decides.
+        /// A short label at the start of this environment's query tabs (PROD, DEV ...), drawn in its color. The
+        /// caption placeholders are filled in ($Server$ is the short name); empty: no badge.
         /// </summary>
         public string Badge { get; set; } = "";
         // Every warning is on until turned off, also for an environment the user adds.
@@ -365,22 +368,14 @@ namespace Quill.Core.Settings
         public bool ChangeTabCaption { get; set; } = true;
         public string TabTemplate { get; set; } = "$File$[ - $Server$.$Database$ ($User$)]";
         /// <summary>
-        /// A small label at the start of each query tab, in the environment's color, from the same placeholders
-        /// ($Environment$, $Server$ ...); empty for none.
+        /// Older files: the badge of every query tab whose environment has none of its own. Quill Settings moves it
+        /// into those environments (EnvironmentResolver.MoveTabBadge); until then the hosts still show it.
         /// </summary>
         public string TabBadge { get; set; } = "";
         public bool AdjustTabWidth { get; set; }
     }
 
     /// <summary>When the editor shows a thin environment-colored bar above the text.</summary>
-    public enum EnvironmentBarMode
-    {
-        Never,
-        /// <summary>Only when the document tab could not be colored (for example a floating window).</summary>
-        WhenTabNotColored,
-        Always,
-    }
-
     /// <summary>Where an environment's color (Environments / EnvironmentRules) is shown in SSMS.</summary>
     public sealed class TabColorSettings
     {
@@ -388,7 +383,8 @@ namespace Quill.Core.Settings
         public bool ColorTabs { get; set; } = true;
         /// <summary>Color the query window's own status bar (server, login, database).</summary>
         public bool ColorStatusBar { get; set; } = true;
-        public EnvironmentBarMode EditorBar { get; set; } = EnvironmentBarMode.WhenTabNotColored;
+        /// <summary>A bar in the environment's color above the editor of every query window with one.</summary>
+        public bool EditorBar { get; set; }
         /// <summary>
         /// What the bar above the editor says, from the caption placeholders ($Environment$, $Server$ ...); empty:
         /// a thin bar with no text.

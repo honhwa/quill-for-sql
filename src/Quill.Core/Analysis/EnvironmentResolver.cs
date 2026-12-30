@@ -128,6 +128,24 @@ namespace Quill.Core.Analysis
         }
 
         /// <summary>
+        /// Moves the tab badge of an older file (Caption.TabBadge, shown on the tabs of every environment without a
+        /// badge of its own) into each of those environments, (Not specified) included (added when missing), so a
+        /// badge only ever comes from its environment. Every tab keeps the badge it had. Returns whether there was
+        /// one to move.
+        /// </summary>
+        public static bool MoveTabBadge(QuillSettings settings)
+        {
+            string template = settings?.Caption?.TabBadge;
+            if (string.IsNullOrWhiteSpace(template)) return false;
+            if (settings.Environments == null) settings.Environments = new List<EnvironmentDefinition>();
+            if (!settings.Environments.Any(e => e != null && e.Name == EnvironmentDefinition.NotSpecified))
+                settings.Environments.Add(new EnvironmentDefinition { Name = EnvironmentDefinition.NotSpecified });
+            foreach (var e in settings.Environments.Where(e => e != null && string.IsNullOrWhiteSpace(e.Badge))) e.Badge = template.Trim();
+            settings.Caption.TabBadge = "";
+            return true;
+        }
+
+        /// <summary>
         /// Moves the environment rules that name one server (no wildcard) with any database into My Servers: the
         /// rows naming that server (for all its databases) get its environment, or a row is added for it. Only while
         /// no row has an environment yet, and only rules no other such rule overlaps, so no other rule or row could

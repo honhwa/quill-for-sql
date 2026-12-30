@@ -174,31 +174,30 @@ namespace Quill.Core
         public const int MaxTabBadgeLength = 30;
 
         /// <summary>
-        /// The query tab badge: the connection's environment's own (EnvironmentDefinition.Badge), else one from
-        /// Caption.TabBadge; null for none (neither, or the template renders empty). $Server$ is the short name there
+        /// The query tab badge: the connection's environment's (EnvironmentDefinition.Badge; (Not specified)'s for a
+        /// server without one), with the caption placeholders filled in, else the Caption.TabBadge of an older file;
+        /// null for none, and for a window that is not connected. $Server$ is the short name there
         /// (<see cref="CaptionValues.ShortServer"/>): a badge has little room.
         /// </summary>
         public string TabBadge(CaptionValues values)
         {
-            var text = EnvironmentBadge(values?.Environment);
-            if (text == null)
-            {
-                var template = Settings.Caption?.TabBadge;
-                if (string.IsNullOrWhiteSpace(template)) return null;
-                var shown = (values ?? new CaptionValues()).Copy();
-                shown.Server = CaptionValues.ShortServer(shown.Server);
-                text = NullIfEmpty(CaptionTemplate.Render(template, shown));
-            }
+            if (string.IsNullOrEmpty(values?.Server)) return null;
+            var template = EnvironmentBadge(values.Environment) ?? Settings.Caption?.TabBadge;
+            if (string.IsNullOrWhiteSpace(template)) return null;
+            var shown = values.Copy();
+            shown.Server = CaptionValues.ShortServer(shown.Server);
+            var text = NullIfEmpty(CaptionTemplate.Render(template.Trim(), shown)?.Trim());
             if (text != null && text.Length > MaxTabBadgeLength) text = text.Substring(0, MaxTabBadgeLength - 1).TrimEnd() + "\u2026";
             return text;
         }
 
-        /// <summary>The badge set on an environment, by its name; null for none.</summary>
+        /// <summary>The badge set on an environment, by its name ("" is (Not specified)); null for none.</summary>
         private string EnvironmentBadge(string environment)
         {
-            if (string.IsNullOrEmpty(environment) || Settings.Environments == null) return null;
-            var badge = Settings.Environments.FirstOrDefault(e => string.Equals(e?.Name, environment, StringComparison.OrdinalIgnoreCase))?.Badge;
-            return string.IsNullOrWhiteSpace(badge) ? null : badge.Trim();
+            if (Settings.Environments == null) return null;
+            string name = string.IsNullOrEmpty(environment) ? EnvironmentDefinition.NotSpecified : environment;
+            var badge = Settings.Environments.FirstOrDefault(e => string.Equals(e?.Name, name, StringComparison.OrdinalIgnoreCase))?.Badge;
+            return string.IsNullOrWhiteSpace(badge) ? null : badge;
         }
 
         /// <summary>The text of the bar above the editor from TabColors.EditorBarText, or null for a bar without text.</summary>

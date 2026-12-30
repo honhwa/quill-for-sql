@@ -426,7 +426,7 @@ namespace Quill.Ssms.Features.Chrome
     }
 
     /// <summary>
-    /// The tab badge (Caption.TabBadge): a small rounded label just before the tab's caption, which moves right to
+    /// The tab badge (the environment's Badge): a small rounded label just before the tab's caption, which moves right to
     /// make room (its left margin grows by the badge's width, and is put back when the badge goes). Drawn above
     /// the tint (<see cref="BringToFront"/>), in the caption's font, a little smaller and bolder, and faded with the
     /// caption on a tab not showing in its group. Not hit-testable, so a click on it is a click on the tab.

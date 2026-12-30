@@ -22,8 +22,9 @@ namespace Quill.Settings
     ///   --settings-dir DIR   another Quill settings directory (as QUILL_HOME)
     ///   --screenshot PNG     render the window to a PNG without showing it, then exit; with --width, --height,
     ///                        --select OPTION.PATH, --search TEXT, --sample-id ID, --changed (simulate an edit of --select),
-    ///                        --edit-settings (simulate edits on the environments page), --match SQLFILE (paste it into
-    ///                        Match my style and find the settings), --match-view layout (show it formatted with them)
+    ///                        --edit-settings (simulate edits: two servers and the editor bar), --open-card TABLE:N
+    ///                        (show that row's card open, as environments:0), --match SQLFILE (paste it into Match my
+    ///                        style and find the settings), --match-view layout (show it formatted with them)
     /// </summary>
     internal sealed class AppOptions
     {
@@ -45,6 +46,7 @@ namespace Quill.Settings
         public string SampleId;
         public bool SimulateChange;
         public bool SimulateSettingsEdits;
+        public string OpenCard;
         public string MatchPath;
         public string MatchView;
 
@@ -77,6 +79,7 @@ namespace Quill.Settings
                     case "--sample-id": o.SampleId = Next(); break;
                     case "--changed": o.SimulateChange = true; break;
                     case "--edit-settings": o.SimulateSettingsEdits = true; break;
+                    case "--open-card": o.OpenCard = Next(); break;
                     case "--match": o.MatchPath = Next(); break;
                     case "--match-view": o.MatchView = (Next() ?? "").ToLowerInvariant(); break;
                 }

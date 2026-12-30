@@ -36,7 +36,7 @@ namespace Quill.Ssms.Features.Chrome
     }
 
     /// <summary>
-    /// A bar above the text in the environment's color (Tab colors > EditorBar), with the connection written in it
+    /// A bar above the text in the environment's color (TabColors.EditorBar), with the connection written in it
     /// (EditorBarText; without text, a thin line). Created for every editable view but collapsed unless Quill gives
     /// it a color, which it only does for query windows.
     /// </summary>

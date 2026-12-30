@@ -158,10 +158,12 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   overrides). Both pass the editor's selection, or the whole query, as a temp file (`--sample`, deleted once
   read), plus `--page`, `--theme dark|light`, `--font`, `--font-size` and `--settings-dir`. One window at a
   time: a second start hands its page, SQL and connections to the open one (WM_COPYDATA) and exits.
-- My Servers is the one place a server gets its environment: the settings window moves the `environmentRules`
-  of older files into it as it opens and saves the move after a backup (`EnvironmentResolver.MoveRules`; the
-  rows go before the first row with an environment, so every connection keeps its own), and never shows that
-  table. Until then the hosts read the old rules as they were.
+- My Servers says which environment each server is in, and Environments what that looks like (color, badge,
+  warnings): a badge only comes from its environment. The settings window moves what older files keep
+  elsewhere and saves the move after a backup (`MoveOlderSettings`): `environmentRules` into My Servers
+  (`EnvironmentResolver.MoveRules`; the rows go before the first row with an environment, so every
+  connection keeps its own) and `caption.tabBadge` into each environment without a badge (`MoveTabBadge`).
+  It never shows those two. Until then the hosts read them where they were.
 - Server and Database cells of the tables (My Servers) offer values as you type
   (`Ui/SuggestBox.cs`, `Model/KnownServers.cs`), each labeled with where it came from: what SSMS is connected
   to now (open query windows and Object Explorer's servers, passed as `--connections`, a temp file of
@@ -266,8 +268,9 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
     command-filter fallback warns when DTE cannot be hooked. Warning dialog and toast are WPF.
   - `History`: records `ExecutionEvents.Completed`; the history window imports SQL Complete's LiteDB
     file (the extension ships `LiteDB.dll` and `System.Buffers.dll`).
-  - `Chrome`: tab and main window captions, environment tab tint and stripe, query status bar color,
-    the editor bar margin as fallback; `ChromeFeature.DatabaseOf(view)` reads the live database.
+  - `Chrome`: tab and main window captions, environment tab tint, stripe and badge, query status bar
+    color, the editor bar margin (on or off for every query window); `ChromeFeature.DatabaseOf(view)`
+    reads the live database.
   - `ResultGrid`: reflection over SSMS's GridControl for the summary bar and Copy as CSV, and row
     stripes (`RowStripes`: a CustomizeCellGDIObjects handler that swaps the background brush of odd
     rows; it runs after SSMS's NULL-cell handler, and the selection highlight still wins).

@@ -40,7 +40,7 @@ namespace Quill.Settings.Model
             new Page("whenToFormat", "When to format", "When Quill formats, and how it reads your SQL. The layout itself comes from the formatting profile.", "Formatting"),
             new Page("completion", "Code completion", "The completion list and parameter info.", "Completion"),
             new Page("aliases", "Aliases", "The alias Quill adds after a table or view you pick from the list, and fixed aliases for the tables you name.", "Completion.Aliases"),
-            new Page("environments", "Environments", "Color each environment's query windows, so production never looks like a sandbox. Servers get their environment in My Servers.", "Environments", "TabColors"),
+            new Page("environments", "Environments", "What each environment's query windows look like, so production never looks like a sandbox, and what asks before it runs there. Each server's environment is picked in My Servers.", "Environments", "TabColors"),
             new Page("executionWarnings", "Execution warnings", "Ask before running a DELETE or UPDATE without WHERE, a DROP or a TRUNCATE, on the environments set to warn.", "ExecutionWarnings"),
             new Page("tabs", "Tabs", "Quill's tab list, and getting closed windows back.", "Tabs"),
             new Page("caption", "Window and tab titles", "What SSMS's title bar and query tabs show, and names for untitled query windows.",
@@ -156,21 +156,21 @@ namespace Quill.Settings.Model
             ["AliasRule.Alias"] = "Alias",
 
             // Environments
-            ["QuillSettings.Environments"] = "Names, colors, badges and warnings",
+            ["QuillSettings.Environments"] = "Environments",
             ["QuillSettings.EnvironmentRules"] = "More rules",
             ["EnvironmentDefinition.Name"] = "Name",
             ["EnvironmentDefinition.Color"] = "Color",
             ["EnvironmentDefinition.Badge"] = "Badge",
-            ["EnvironmentDefinition.WarnOnDelete"] = "Warn: DELETE",
-            ["EnvironmentDefinition.WarnOnDrop"] = "DROP",
-            ["EnvironmentDefinition.WarnOnTruncate"] = "TRUNCATE",
-            ["EnvironmentDefinition.WarnOnUpdate"] = "UPDATE",
+            ["EnvironmentDefinition.WarnOnDelete"] = "Warn on DELETE",
+            ["EnvironmentDefinition.WarnOnDrop"] = "Warn on DROP",
+            ["EnvironmentDefinition.WarnOnTruncate"] = "Warn on TRUNCATE",
+            ["EnvironmentDefinition.WarnOnUpdate"] = "Warn on UPDATE",
             ["EnvironmentRule.Server"] = "Server",
             ["EnvironmentRule.Database"] = "Database",
             ["EnvironmentRule.Environment"] = "Environment",
             ["TabColorSettings.ColorTabs"] = "Color the query tab",
             ["TabColorSettings.ColorStatusBar"] = "Color the query window's status bar",
-            ["TabColorSettings.EditorBar"] = "Colored bar above the editor",
+            ["TabColorSettings.EditorBar"] = "Bar above the editor",
             ["TabColorSettings.EditorBarText"] = "Text on the bar",
 
             // Execution warnings
@@ -300,7 +300,7 @@ namespace Quill.Settings.Model
                 "- Give its name (Order_Notes) or a schema and name (Sales.Order); * and ? are wildcards (tbl_*).\n" +
                 "- An exact name wins over a wildcard. Among wildcards, the highest row wins.",
 
-            ["QuillSettings.Environments"] = "Each environment's color, the badge on its query tabs, and which statements ask before they run there. (Not specified) is for servers with none.",
+            ["QuillSettings.Environments"] = "Click an environment to change it. Its color tints its query tabs, its badge starts them, and its warnings ask before a risky statement runs. The servers in each one are listed beside it. (Not specified) is for servers with none.",
             ["QuillSettings.EnvironmentRules"] = "Environment rules of older settings files, moved into My Servers when Quill Settings opens.",
 
             ["ExecutionWarningSettings.Enabled"] = "Ask before running a risky statement on an environment that warns about it.",
@@ -348,9 +348,9 @@ namespace Quill.Settings.Model
             ["CaptionSettings.MainWindowTemplate"] = "$File$, $Project$, $Server$, $Database$, $User$ and $Environment$ are filled in. A part in [brackets] is left out when its values are empty: $File$[ - $Server$] is just the file name when the window isn't connected.",
             ["CaptionSettings.ChangeTabCaption"] = "Show the server and database on each query tab.",
             ["CaptionSettings.TabTemplate"] = "The name on each query tab. Same placeholders as the title.",
-            ["TabColorSettings.EditorBar"] = "A bar in the environment's color right above the SQL you are about to run. Always shows it on every query window with an environment; the other choice only where the tab can't be colored (a floating window).",
+            ["TabColorSettings.EditorBar"] = "A bar in the environment's color right above the SQL you are about to run, on every query window with an environment, with the connection written in it.",
             ["TabColorSettings.EditorBarText"] = "What the bar says: $Environment$, $Server$, $Database$ and $User$ are filled in, and a part in [brackets] is left out when its values are empty. Empty: a thin bar with no text.",
-            ["CaptionSettings.TabBadge"] = "A small label at the start of each query tab, in the color of its environment, so you can see where a window is connected at a glance. Try $Environment$ or $Server$: the server shows without its domain (myserver, not myserver.database.windows.net). An environment with a badge of its own (Environments) shows that instead. Empty: no badge, apart from those.",
+            ["CaptionSettings.TabBadge"] = "The tab badge of older settings files, moved into each environment's Badge when Quill Settings opens.",
             ["CaptionSettings.AdjustTabWidth"] = "Widen the tab so the whole title shows.",
 
             ["ResultGridSettings.SummaryPanel"] = "Count, sum, average, smallest and largest of the cells you select.",
@@ -373,7 +373,13 @@ namespace Quill.Settings.Model
                 "- A wildcard server (*-prod, or * for every server).\n" +
                 "- One database whose environment is not its server's (Environment for).\n" +
                 "The closest match wins: a server's name beats a wildcard, then a named database beats any database. Among equals, the higher row wins.",
-            ["EnvironmentDefinition.Badge"] = "A short label, like PROD or DEV, at the start of this environment's query tabs, in its color. Blank: the Tab badge setting (Tab titles) decides.",
+            ["EnvironmentDefinition.Name"] = "What My Servers calls it. Renaming it renames it there too.",
+            ["EnvironmentDefinition.Color"] = "The color of its query tabs, their status bar and the bar above the editor. Blank: no color.",
+            ["EnvironmentDefinition.Badge"] = "A short label at the start of its query tabs, in its color, like PROD or DEV. $Server$, $Database$ and $User$ are filled in ($Server$ without its domain: myserver, not myserver.database.windows.net). Blank: no badge.",
+            ["EnvironmentDefinition.WarnOnDelete"] = "Ask before a DELETE without WHERE runs here.",
+            ["EnvironmentDefinition.WarnOnUpdate"] = "Ask before an UPDATE without WHERE runs here.",
+            ["EnvironmentDefinition.WarnOnDrop"] = "Ask before a DROP runs here.",
+            ["EnvironmentDefinition.WarnOnTruncate"] = "Ask before a TRUNCATE runs here.",
             ["ServerEntry.Server"] = "A server registered in SSMS (View > Registered Servers) connects with the sign-in saved there; any other name with your Windows sign-in. * and ? match several servers.",
             ["ServerEntry.Database"] = "Where New query opens and what Select in tree selects. Blank: the login's default database.",
             ["ServerEntry.Name"] = "What the My Servers menu shows, such as Cloud Prod. Blank: the server and database.",
@@ -427,7 +433,6 @@ namespace Quill.Settings.Model
             [typeof(SyntaxErrorBehavior)] = new Dictionary<string, string> { ["SkipBatch"] = "Skip that batch", ["Abort"] = "Format nothing" },
             [typeof(RangeFormatMode)] = new Dictionary<string, string> { ["Statement"] = "Just what's selected", ["WholeStatements"] = "Whole statements", ["Reindent"] = "Re-indent only (not implemented)" },
             [typeof(IdentifierBracketing)] = new Dictionary<string, string> { ["Always"] = "Always", ["IfKeyword"] = "Keywords and odd names", ["IfRequired"] = "Only when required" },
-            [typeof(EnvironmentBarMode)] = new Dictionary<string, string> { ["Never"] = "Never", ["WhenTabNotColored"] = "If the tab can't be colored", ["Always"] = "Always" },
             [typeof(SummaryPanelVisibility)] = new Dictionary<string, string> { ["Never"] = "Never", ["Always"] = "Always", ["WhenMultipleCellsSelected"] = "When several cells are selected" },
             [typeof(CrudColumnOrder)] = new Dictionary<string, string> { ["OrdinalNumber"] = "Table order", ["Alphabetical"] = "Alphabetical" },
             [typeof(UpdateFrequency)] = new Dictionary<string, string> { ["Daily"] = "Once a day", ["Weekly"] = "Once a week" },
@@ -444,7 +449,7 @@ namespace Quill.Settings.Model
             "CompletionSettings.ExcludedDatabases", "CompletionSettings.CommitCharacters", "TabSettings.Folder", "HistorySettings.Folder",
         };
 
-        private static readonly HashSet<string> WideText = new HashSet<string> { "MainWindowTemplate", "TabTemplate", "TabBadge", "EditorBarText", "Folder", "Name" };
+        private static readonly HashSet<string> WideText = new HashSet<string> { "MainWindowTemplate", "TabTemplate", "EditorBarText", "Folder", "Name" };
 
         private static readonly Dictionary<string, (int Min, int Max)> Ranges = new Dictionary<string, (int, int)>
         {

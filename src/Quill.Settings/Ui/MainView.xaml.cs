@@ -158,7 +158,7 @@ namespace Quill.Settings.Ui
 
             LoadProfileList(opts.Profile ?? _files.ActiveName());
             GoTo(opts.Page);
-            string movedRules = MoveRules();
+            string movedRules = MoveOlderSettings();
             if (!NavState.Known(_formatterNav.Label) && _page != FormatterPage && NavItemFor(_page)?.Parent != _formatterNav)
             {
                 // Formatting's long list starts unfolded only on its own pages, until it is folded or unfolded by hand.
@@ -884,9 +884,10 @@ namespace Quill.Settings.Ui
                 string backup = SettingsBundle.Backup(_store, DateTime.Now);
                 var result = bundle.ImportInto(_store, choice);
                 ReloadAll(choice.Settings);
+                string moved = choice.Settings || choice.Servers ? MoveOlderSettings() : null;
                 string kept = result.ActiveProfileKept == null ? ""
                     : " " + result.ActiveProfileKept + " was not imported, so you still format with " + _files.ActiveName() + ".";
-                Status("Imported " + Describe(tags) + "." + kept + (backup == null ? "" : " What you had is in " + backup + "."));
+                Status("Imported " + Describe(tags) + "." + kept + (backup == null ? "" : " What you had is in " + backup + ".") + (moved == null ? "" : " " + moved));
             }
             catch (Exception ex)
             {
@@ -1561,8 +1562,8 @@ namespace Quill.Settings.Ui
             foreach (var r in _optionRows)
             {
                 bool onPage = _searching || r.Page == _page;
-                // Environment rules are kept only to read older files: MoveRules puts them in My Servers as the window opens.
-                r.IsVisible = onPage && r.Def.Path != "environmentRules" && terms.All(t => r.SearchText.Contains(t)) && (!changedOnly || r.IsCustomized);
+                // Older settings are kept only to be read: MoveOlderSettings puts them where they belong as the window opens.
+                r.IsVisible = onPage && !Retired.Contains(r.Def.Path) && terms.All(t => r.SearchText.Contains(t)) && (!changedOnly || r.IsCustomized);
                 if (r.IsVisible) shown++;
             }
             Arrange(terms);
@@ -1787,6 +1788,7 @@ namespace Quill.Settings.Ui
         /// <summary>My Servers as cards: the friendly name (or the server), where, the environment's color, what it does.</summary>
         CardFace ITablePolicy.Card(OptionDef table, object row)
         {
+            if (table.ElementType == typeof(EnvironmentDefinition)) return EnvironmentCard(row as EnvironmentDefinition);
             if (table.ElementType != typeof(ServerEntry)) return null;
             if (!(row is ServerEntry s)) return new CardFace { Title = "Add a server" };
             string server = (s.Server ?? "").Trim(), database = (s.Database ?? "").Trim(), name = (s.Name ?? "").Trim();
@@ -1800,13 +1802,72 @@ namespace Quill.Settings.Ui
             bool environmentOnly = does.Count == 1 && !s.Menu && environment.Length > 0;
             if (environmentOnly) does[0] = "Sets the environment only";
             string where = environmentOnly && database.Length == 0 ? only : database;
+            // The environment first: what the server's windows look like comes from it (Environments).
+            if (environment.Length > 0) does.Insert(0, environment + (only.Length > 0 && !environmentOnly ? " (" + only + ")" : ""));
             return new CardFace
             {
-                Title = name.Length > 0 ? name : server == "*" ? "Any server" : server.Length > 0 ? server : "New server",
+                Title = ServerTitle(s),
                 Detail = name.Length > 0 ? string.Join(" \u00B7 ", new[] { server, where }.Where(x => x.Length > 0)) : where,
                 Color = environment.Length == 0 ? null : _settings.Settings.Environments.FirstOrDefault(x => x.Name == environment)?.Color,
                 ColorTip = environment.Length == 0 ? "No environment" : environment + (only.Length > 0 ? " (" + only + ")" : ""),
                 Summary = string.Join(" \u00B7 ", does),
+            };
+        }
+
+        /// <summary>
+        /// The environment a My Servers row is in: the one it gives, else (a server without a wildcard) the one its
+        /// connections get from the other rows, as SSMS works it out.
+        /// </summary>
+        private string EnvironmentOf(ServerEntry s)
+        {
+            string own = (s.Environment ?? "").Trim();
+            if (own.Length > 0) return own;
+            string server = (s.Server ?? "").Trim();
+            if (server.IndexOfAny(new[] { '*', '?' }) >= 0) return EnvironmentDefinition.NotSpecified;
+            try
+            {
+                return EnvironmentResolver.Resolve(_settings.Settings, KnownServers.RegisteredServerOf(server) ?? server, (s.Database ?? "").Trim())?.Name
+                    ?? EnvironmentDefinition.NotSpecified;
+            }
+            catch
+            {
+                return EnvironmentDefinition.NotSpecified;
+            }
+        }
+
+        private static string ServerTitle(ServerEntry s)
+        {
+            string server = (s.Server ?? "").Trim(), name = (s.Name ?? "").Trim();
+            return name.Length > 0 ? name : server == "*" ? "Any server" : server.Length > 0 ? server : "New server";
+        }
+
+        /// <summary>
+        /// An environment's card: its color and name, the My Servers rows in it (so both pages show how they meet),
+        /// then its badge and warnings.
+        /// </summary>
+        private CardFace EnvironmentCard(EnvironmentDefinition env)
+        {
+            if (env == null) return new CardFace { Title = "Add an environment" };
+            string name = (env.Name ?? "").Trim();
+            bool none = name == EnvironmentDefinition.NotSpecified;
+            var servers = (_settings.Settings.Servers ?? new List<ServerEntry>())
+                .Where(s => s != null && !string.IsNullOrWhiteSpace(s.Server) && string.Equals(EnvironmentOf(s), name, StringComparison.OrdinalIgnoreCase))
+                .Select(s => ServerTitle(s) + (string.IsNullOrWhiteSpace(s.EnvironmentDatabases) ? "" : " (" + s.EnvironmentDatabases.Trim() + ")"))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            string detail = servers.Count > 0 ? string.Join(", ", servers)
+                : none ? "Servers without an environment" : "No servers yet: pick it in My Servers";
+            int warnings = new[] { env.WarnOnDelete, env.WarnOnUpdate, env.WarnOnDrop, env.WarnOnTruncate }.Count(w => w);
+            var summary = new List<string>();
+            if (!string.IsNullOrWhiteSpace(env.Badge)) summary.Add("Badge " + env.Badge.Trim());
+            summary.Add(warnings == 4 ? "Warns" : warnings == 0 ? "No warnings" : warnings + " warnings");
+            return new CardFace
+            {
+                Title = name.Length > 0 ? name : "New environment",
+                Detail = detail,
+                Color = string.IsNullOrWhiteSpace(env.Color) ? null : env.Color,
+                ColorTip = string.IsNullOrWhiteSpace(env.Color) ? "No color" : env.Color,
+                Summary = string.Join(" \u00B7 ", summary),
             };
         }
 
@@ -1854,7 +1915,7 @@ namespace Quill.Settings.Ui
 
         // (Not specified) keeps its name, and has no badge: a tab without an environment shows the Tab badge setting's.
         bool ITablePolicy.CanEdit(OptionDef table, object row, ColumnDef column) =>
-            !(IsNotSpecified(row) && (column.Property.Name == nameof(EnvironmentDefinition.Name) || column.Property.Name == nameof(EnvironmentDefinition.Badge)));
+            !(IsNotSpecified(row) && column.Property.Name == nameof(EnvironmentDefinition.Name));
 
         bool ITablePolicy.CanRemove(OptionDef table, object row) => !IsNotSpecified(row);
 
@@ -1894,11 +1955,17 @@ namespace Quill.Settings.Ui
             }
         }
 
-        /// <summary>Tables that show values from another one (the environment lists of the rules and My Servers) rebuild when it changes.</summary>
+        /// <summary>
+        /// Tables that show values from another one rebuild when it changes: My Servers shows each environment's
+        /// color and name, and Environments the servers in each one.
+        /// </summary>
         private void RefreshTables(OptionDef changed)
         {
-            if (changed != null && changed.Path != "environments") return;
-            foreach (string path in new[] { "environmentRules", "servers" })
+            string[] others = changed == null ? new[] { "environmentRules", "servers", "environments" }
+                : changed.Path == "environments" ? new[] { "environmentRules", "servers" }
+                : changed.Path == "servers" ? new[] { "environments" }
+                : new string[0];
+            foreach (string path in others)
             {
                 var table = _settingsCatalog.Find(path);
                 if (table != null && _byDef.TryGetValue(table, out var row)) row.RefreshTable();
@@ -1906,38 +1973,60 @@ namespace Quill.Settings.Ui
         }
 
         /// <summary>
-        /// Once, as the window opens: the environment rules of an older settings file move into My Servers
-        /// (EnvironmentResolver.MoveRules) and are saved right away, after a backup: the move is Quill's, not a
-        /// change to save or revert, and every connection keeps its environment. Until then SSMS and VS Code read
-        /// the rules where they were. Returns what to say about it, or null when there was nothing to move.
+        /// Settings of older files that are kept only to be read, never shown (<see cref="MoveOlderSettings"/>
+        /// moves them where they belong now).
         /// </summary>
-        private string MoveRules()
+        private static readonly HashSet<string> Retired = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "environmentRules", "caption.tabBadge" };
+
+        /// <summary>
+        /// As the window opens (and after an import): what an older settings file has where it no longer belongs
+        /// moves there, and is saved right away, after a backup. The environment rules become rows of My Servers
+        /// (EnvironmentResolver.MoveRules), and the tab badge each environment's badge (MoveTabBadge). The move is
+        /// Quill's, not a change to save or revert, and every query window looks as it did; until then SSMS and VS
+        /// Code read those settings where they were. Returns what to say about it, or null when nothing moved.
+        /// </summary>
+        private string MoveOlderSettings()
         {
             if (_brokenSettings) return null;
-            int moved = EnvironmentResolver.MoveRules(_settings.Settings, KnownServers.RegisteredServerOf);
-            if (moved == 0) return null;
-            foreach (string path in new[] { "environmentRules", "servers" })
+            var paths = new List<string>();
+            var what = new List<string>();
+            int rules = EnvironmentResolver.MoveRules(_settings.Settings, KnownServers.RegisteredServerOf);
+            if (rules > 0)
             {
-                var table = _settingsCatalog.Find(path);
-                if (table == null) continue;
-                _settings.Touch(table);
-                if (_byDef.TryGetValue(table, out var row)) row.RefreshTable();
+                paths.AddRange(new[] { "environmentRules", "servers" });
+                what.Add(rules == 1 ? "your environment rule into My Servers" : $"your {rules} environment rules into My Servers");
             }
-            string rules = moved == 1 ? "Your environment rule is" : $"Your {moved} environment rules are";
+            if (EnvironmentResolver.MoveTabBadge(_settings.Settings))
+            {
+                paths.AddRange(new[] { "caption.tabBadge", "environments" });
+                what.Add("the tab badge into each environment's Badge");
+            }
+            if (paths.Count == 0) return null;
+            foreach (string path in paths)
+            {
+                var def = _settingsCatalog.Find(path);
+                if (def == null) continue;
+                _settings.Touch(def);
+                if (_byDef.TryGetValue(def, out var row))
+                {
+                    if (def.Kind == OptionKind.Table) row.RefreshTable();
+                    else row.Refresh();
+                }
+            }
+            string moved = string.Join(" and ", what);
             string backup;
             try
             {
-                backup = SettingsBundle.Backup(_store, DateTime.Now, "Before moving environment rules");
+                backup = SettingsBundle.Backup(_store, DateTime.Now, "Before moving older settings");
             }
             catch (Exception ex)
             {
-                return rules + " in My Servers now, but not saved: no backup could be made (" + ex.Message + "). Save keeps the move.";
+                return "Moved " + moved + ", not saved yet: no backup could be made (" + ex.Message + "). Save keeps the move.";
             }
             if (!SaveSettings(out _))
-                return rules + " in My Servers now, but settings.json could not be saved. Save keeps the move.";
+                return "Moved " + moved + ", but settings.json could not be saved. Save keeps the move.";
             UpdateChrome();
-            return rules + " now rows in My Servers, saved. Every server keeps its environment"
-                + (backup == null ? "." : ", and the old file is in the backups folder.");
+            return "Moved and saved: " + moved + ". Nothing changes in SSMS" + (backup == null ? "." : ", and the old file is in backups.");
         }
 
         // ---------------------------------------------------------------- preview
@@ -2162,19 +2251,20 @@ namespace Quill.Settings.Ui
             if (alt != null) _selected.Session.Set(_selected.Def, alt);
         }
 
-        /// <summary>Screenshot mode: some unsaved edits on a settings page (an environment rule and a changed option).</summary>
+        /// <summary>Screenshot mode: some unsaved edits on a settings page (two servers and a changed option).</summary>
         internal void SimulateSettingsEdits()
         {
-            var rules = _settingsCatalog.Find("environmentRules");
-            if (rules != null && _settings.Get(rules) is List<EnvironmentRule> list)
+            var servers = _settingsCatalog.Find("servers");
+            if (servers != null && _settings.Get(servers) is List<ServerEntry> list)
             {
-                list.Add(new EnvironmentRule { Server = "nursery-sql-01", Database = "*", Environment = "Production" });
-                list.Add(new EnvironmentRule { Server = "nursery-dev*", Database = "*", Environment = "Development" });
-                _settings.Touch(rules);
-                if (_byDef.TryGetValue(rules, out var row)) row.Refresh();
+                list.Add(new ServerEntry { Server = "nursery-sql-01", Environment = "Production" });
+                list.Add(new ServerEntry { Server = "nursery-dev*", Environment = "Development", Menu = false, OpenQuery = false, SelectDatabase = false });
+                _settings.Touch(servers);
+                if (_byDef.TryGetValue(servers, out var row)) row.RefreshTable();
+                RefreshTables(servers);
             }
             var bar = _settingsCatalog.Find("tabColors.editorBar");
-            if (bar != null) _settings.Set(bar, EnvironmentBarMode.Always);
+            if (bar != null) _settings.Set(bar, true);
         }
     }
 }

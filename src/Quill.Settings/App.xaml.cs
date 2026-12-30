@@ -141,6 +141,7 @@ namespace Quill.Settings
         {
             try
             {
+                TableEditor.OpenAtStart = opts.OpenCard;
                 var view = new MainView(opts) { Width = opts.Width, Height = opts.Height };
                 var size = new Size(opts.Width, opts.Height);
                 view.Measure(size);

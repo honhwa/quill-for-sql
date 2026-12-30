@@ -165,13 +165,12 @@ namespace Quill.Ssms.Features.Chrome
                     TabListButton.Hook(_tab.Element);
                 }
             });
-            bool tabColored = false;
-            ChromeGuard.Run("tab color", () => tabColored = ApplyTabColor(tabColors.ColorTabs ? color : null, searchTab));
+            ChromeGuard.Run("tab color", () => ApplyTabColor(tabColors.ColorTabs ? color : null, searchTab));
             ChromeGuard.Run("tab badge", () => ApplyTabBadge(engine.TabBadge(Values(project, mainWindow: false)), color, searchTab));
             ChromeGuard.Run("status bar color", () => ApplyStatusBar(tabColors.ColorStatusBar ? color : null));
             ChromeGuard.Run("environment bar", () =>
             {
-                var barColor = BarColor(tabColors.EditorBar, color, tabColored);
+                var barColor = tabColors.EditorBar ? color : null;
                 EnvironmentBarState.For(View).Set(barColor, barColor == null ? null : engine.EditorBarText(Values(project, mainWindow: false)));
             });
         }
@@ -191,16 +190,6 @@ namespace Quill.Ssms.Features.Chrome
                 IsModified = mainWindow && FrameProps.IsDirty(Frame),
                 Environment = Environment == null || Environment.Name == EnvironmentDefinition.NotSpecified ? "" : Environment.Name,
             };
-        }
-
-        private static Color? BarColor(EnvironmentBarMode mode, Color? color, bool tabColored)
-        {
-            switch (mode)
-            {
-                case EnvironmentBarMode.Always: return color;
-                case EnvironmentBarMode.WhenTabNotColored: return tabColored ? null : color;
-                default: return null;
-            }
         }
 
         // ---------------------------------------------------------------- tab caption
@@ -326,7 +315,7 @@ namespace Quill.Ssms.Features.Chrome
             _tab = DocumentTab.Find(frameView);
             QuillHost.LogOnce("chrome-tab:" + (_tab != null), _tab != null
                 ? "Chrome: document tab found (DocumentTabItem)"
-                : "Chrome: no document tab found for a query window (floating, or the shell's tab type changed); the editor bar is used instead");
+                : "Chrome: no document tab found for a query window (floating, or the shell's tab type changed)");
             return _tab != null;
         }
 
@@ -334,11 +323,11 @@ namespace Quill.Ssms.Features.Chrome
         {
             if (!EnsureTab(color != null, search)) return false;
             bool ok = _tab.SetColor(color);
-            if (!ok) QuillHost.LogOnce("chrome-adorner", "Chrome: the document tab has no adorner layer; the editor bar is used instead");
+            if (!ok) QuillHost.LogOnce("chrome-adorner", "Chrome: the document tab has no adorner layer; no tab color");
             return ok && color != null;
         }
 
-        /// <summary>The badge before the caption (Caption.TabBadge), in the environment's color whether or not tabs are tinted.</summary>
+        /// <summary>The badge before the caption (the environment's Badge), in the environment's color whether or not tabs are tinted.</summary>
         private void ApplyTabBadge(string badge, Color? color, bool search)
         {
             if (!EnsureTab(badge != null, search)) return;
