@@ -345,11 +345,11 @@ namespace Quill.Settings.Model
             ["HistorySettings.DefaultFilter"] = "The time range the history window shows first.",
 
             ["CaptionSettings.ChangeMainWindowTitle"] = "Show the file, server and database in SSMS's title bar.",
-            ["CaptionSettings.MainWindowTemplate"] = "$File$, $Project$, $Server$, $Database$, $User$ and $Environment$ are filled in. A part in [brackets] is left out when its values are empty: $File$[ - $Server$] is just the file name when the window isn't connected.",
+            ["CaptionSettings.MainWindowTemplate"] = "$File$, $Path$ (a saved file's folder and name), $Project$, $Server$, $Database$, $User$ and $Environment$ are filled in. A part in [brackets] is left out when its values are empty: $File$[ - $Server$] is just the file name when the window isn't connected.",
             ["CaptionSettings.ChangeTabCaption"] = "Show the server and database on each query tab.",
             ["CaptionSettings.TabTemplate"] = "The name on each query tab. Same placeholders as the title.",
             ["TabColorSettings.EditorBar"] = "A bar in the environment's color right above the SQL you are about to run, on every query window with an environment, with the connection written in it.",
-            ["TabColorSettings.EditorBarText"] = "What the bar says: $Environment$, $Server$, $Database$ and $User$ are filled in, and a part in [brackets] is left out when its values are empty. Empty: a thin bar with no text.",
+            ["TabColorSettings.EditorBarText"] = "What the bar says: $Environment$, $Server$, $Database$, $User$, $File$ and $Path$ (a saved file's folder and name) are filled in, and a part in [brackets] is left out when its values are empty. What follows a | goes on the right: $Environment$ | $File$. Empty: a thin bar with no text.",
             ["CaptionSettings.TabBadge"] = "The tab badge of older settings files, moved into each environment's Badge when Quill Settings opens.",
             ["CaptionSettings.AdjustTabWidth"] = "Widen the tab so the whole title shows.",
 

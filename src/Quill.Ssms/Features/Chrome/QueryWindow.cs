@@ -171,7 +171,9 @@ namespace Quill.Ssms.Features.Chrome
             ChromeGuard.Run("environment bar", () =>
             {
                 var barColor = tabColors.EditorBar ? color : null;
-                EnvironmentBarState.For(View).Set(barColor, barColor == null ? null : engine.EditorBarText(Values(project, mainWindow: false)));
+                string right = null;
+                string left = barColor == null ? null : engine.EditorBarText(Values(project, mainWindow: false), out right);
+                EnvironmentBarState.For(View).Set(barColor, left, right);
             });
         }
 
@@ -180,9 +182,11 @@ namespace Quill.Ssms.Features.Chrome
             string file = FrameProps.FileName(Frame);
             if (string.IsNullOrEmpty(file)) file = FrameProps.SafeFileName(File ?? "");
             file = Tab?.DisplayName ?? file;
+            var moniker = FrameProps.GetString(Frame, FrameProps.MkDocument);
             return new CaptionValues
             {
                 File = file,
+                Path = string.IsNullOrEmpty(moniker) || TabsFeature.IsTempQueryFile(moniker) ? "" : moniker,
                 Server = Connection.Server,
                 Database = Connection.Database,
                 User = Connection.User,

@@ -169,13 +169,13 @@ namespace Quill.Core.Tests
         {
             var settings = new QuillSettings();
             var engine = new QuillEngine(settings, TestProfiles.LowerCaseLeadingCommas());
-            Assert.Equal("Production - PROD-SQL-01.Shop", engine.EditorBarText(Connected()));
+            Assert.Equal("Production - PROD-SQL-01.Shop", engine.EditorBarText(Connected(), out _));
             var noDatabase = Connected();
             noDatabase.Database = "";
-            Assert.Equal("Production - PROD-SQL-01", engine.EditorBarText(noDatabase));
-            Assert.Null(engine.EditorBarText(new CaptionValues { File = "a.sql" }));
+            Assert.Equal("Production - PROD-SQL-01", engine.EditorBarText(noDatabase, out _));
+            Assert.Null(engine.EditorBarText(new CaptionValues { File = "a.sql" }, out _));
             settings.TabColors.EditorBarText = "";
-            Assert.Null(engine.EditorBarText(Connected()));
+            Assert.Null(engine.EditorBarText(Connected(), out _));
         }
 
         // ---------------------------------------------------------------- tab badge
@@ -265,6 +265,37 @@ namespace Quill.Core.Tests
             Assert.Equal(before, windows.Select(engine.TabBadge).ToList());
 
             Assert.False(EnvironmentResolver.MoveTabBadge(settings));
+        }
+
+        [Fact]
+        public void Engine_EditorBarText_PipeRightAligns()
+        {
+            var settings = new QuillSettings();
+            var engine = new QuillEngine(settings, TestProfiles.LowerCaseLeadingCommas());
+            var saved = Connected();
+            saved.Path = @"C:\Scripts\Orders.sql";
+
+            Assert.Equal("Production - PROD-SQL-01.Shop", engine.EditorBarText(saved, out var right));
+            Assert.Null(right);
+
+            settings.TabColors.EditorBarText = "$Environment$ | $File$[ ($Path$)]";
+            Assert.Equal("Production", engine.EditorBarText(saved, out right));
+            Assert.Equal(@"SQLQuery1.sql (C:\Scripts\Orders.sql)", right);
+            Assert.Equal("Production", engine.EditorBarText(Connected(), out right));
+            Assert.Equal("SQLQuery1.sql", right);
+
+            // Split before the values are filled in; \| is a | in the text; only the right side, or nothing.
+            var piped = Connected();
+            piped.Database = "a|b";
+            settings.TabColors.EditorBarText = "$Database$ \\| x | y | z";
+            Assert.Equal("a|b | x", engine.EditorBarText(piped, out right));
+            Assert.Equal("y | z", right);
+            settings.TabColors.EditorBarText = "| $File$";
+            Assert.Null(engine.EditorBarText(saved, out right));
+            Assert.Equal("SQLQuery1.sql", right);
+            settings.TabColors.EditorBarText = "";
+            Assert.Null(engine.EditorBarText(saved, out right));
+            Assert.Null(right);
         }
 
         [Theory]

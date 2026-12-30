@@ -269,8 +269,8 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   - `History`: records `ExecutionEvents.Completed`; the history window imports SQL Complete's LiteDB
     file (the extension ships `LiteDB.dll` and `System.Buffers.dll`).
   - `Chrome`: tab and main window captions, environment tab tint, stripe and badge, query status bar
-    color, the editor bar margin (on or off for every query window); `ChromeFeature.DatabaseOf(view)`
-    reads the live database.
+    color, the editor bar margin (on or off for every query window; its text template is split at the
+    first `|` into left and right-aligned parts); `ChromeFeature.DatabaseOf(view)` reads the live database.
   - `ResultGrid`: reflection over SSMS's GridControl for the summary bar and Copy as CSV, and row
     stripes (`RowStripes`: a CustomizeCellGDIObjects handler that swaps the background brush of odd
     rows; it runs after SSMS's NULL-cell handler, and the selection highlight still wins).

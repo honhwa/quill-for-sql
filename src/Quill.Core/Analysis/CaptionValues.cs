@@ -5,13 +5,15 @@ namespace Quill.Core.Analysis
 {
     /// <summary>
     /// The values a caption template (<see cref="CaptionTemplate"/>) can use, as SQL Complete names them:
-    /// $File$, $Server$, $Database$, $User$, $Project$, $IsModified$, plus Quill's $Environment$.
+    /// $File$, $Server$, $Database$, $User$, $Project$, $IsModified$, plus Quill's $Environment$ and $Path$.
     /// Null and empty both mean "no value" (an optional [group] around it can drop out).
     /// </summary>
     public sealed class CaptionValues
     {
         /// <summary>File name of the document, such as SQLQuery1.sql (no folder).</summary>
         public string File { get; set; }
+        /// <summary>Full path of a saved file; empty for a window not saved to one.</summary>
+        public string Path { get; set; }
         /// <summary>Connected server; empty when the window is not connected.</summary>
         public string Server { get; set; }
         /// <summary>Current database (follows USE and the database box).</summary>
@@ -26,13 +28,14 @@ namespace Quill.Core.Analysis
         public string Environment { get; set; }
 
         /// <summary>The variable names a template can use, without the $ delimiters.</summary>
-        public static readonly string[] VariableNames = { "File", "Server", "Database", "User", "Project", "IsModified", "Environment" };
+        public static readonly string[] VariableNames = { "File", "Path", "Server", "Database", "User", "Project", "IsModified", "Environment" };
 
         /// <summary>The value of a variable (case-insensitive name), "" when it has none, or null when the name is unknown.</summary>
         public string Get(string name)
         {
             if (name == null) return null;
             if (Is(name, "File")) return File ?? "";
+            if (Is(name, "Path")) return Path ?? "";
             if (Is(name, "Server")) return Server ?? "";
             if (Is(name, "Database")) return Database ?? "";
             if (Is(name, "User")) return User ?? "";

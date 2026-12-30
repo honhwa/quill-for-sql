@@ -20,15 +20,19 @@ namespace Quill.Ssms.Features.Chrome
         /// <summary>The bar color, or null to hide the bar.</summary>
         public Color? Color { get; private set; }
 
-        /// <summary>What the bar says (TabColors.EditorBarText), or null for a thin bar.</summary>
+        /// <summary>What the bar says on the left (TabColors.EditorBarText), or null.</summary>
         public string Text { get; private set; }
 
-        public void Set(Color? color, string text)
+        /// <summary>What it says on the right (what follows the template's |), or null. Neither: a thin bar.</summary>
+        public string RightText { get; private set; }
+
+        public void Set(Color? color, string text, string right = null)
         {
-            if (color == null) text = null;
-            if (Nullable.Equals(Color, color) && string.Equals(Text, text, StringComparison.Ordinal)) return;
+            if (color == null) text = right = null;
+            if (Nullable.Equals(Color, color) && string.Equals(Text, text, StringComparison.Ordinal) && string.Equals(RightText, right, StringComparison.Ordinal)) return;
             Color = color;
             Text = text;
+            RightText = right;
             Changed?.Invoke(this, EventArgs.Empty);
         }
 
@@ -37,8 +41,8 @@ namespace Quill.Ssms.Features.Chrome
 
     /// <summary>
     /// A bar above the text in the environment's color (TabColors.EditorBar), with the connection written in it
-    /// (EditorBarText; without text, a thin line). Created for every editable view but collapsed unless Quill gives
-    /// it a color, which it only does for query windows.
+    /// (EditorBarText, on the left and, after its |, on the right; without text, a thin line). Created for every
+    /// editable view but collapsed unless Quill gives it a color, which it only does for query windows.
     /// </summary>
     internal sealed class EnvironmentBarMargin : Border, IWpfTextViewMargin
     {
@@ -46,6 +50,7 @@ namespace Quill.Ssms.Features.Chrome
         private const double ThinHeight = 4;
         private readonly EnvironmentBarState _state;
         private readonly TextBlock _text;
+        private readonly TextBlock _right;
         private bool _disposed;
 
         public EnvironmentBarMargin(IWpfTextView view)
@@ -54,7 +59,26 @@ namespace Quill.Ssms.Features.Chrome
             IsHitTestVisible = false;
             Focusable = false;
             Visibility = Visibility.Collapsed;
-            _text = new TextBlock
+            _text = BarText();
+            _right = BarText();
+            _right.HorizontalAlignment = HorizontalAlignment.Right;
+            // Left and right share the bar; the right side (a file name or path) takes at most 60% of it.
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(_right, 1);
+            grid.Children.Add(_text);
+            grid.Children.Add(_right);
+            grid.SizeChanged += (s, e) => _right.MaxWidth = Math.Max(0, e.NewSize.Width * 0.6);
+            Child = grid;
+            _state = EnvironmentBarState.For(view);
+            _state.Changed += OnChanged;
+            Update();
+        }
+
+        private static TextBlock BarText()
+        {
+            var text = new TextBlock
             {
                 FontFamily = new FontFamily("Segoe UI"),
                 FontSize = 11.5,
@@ -64,11 +88,8 @@ namespace Quill.Ssms.Features.Chrome
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Visibility = Visibility.Collapsed,
             };
-            TextOptions.SetTextFormattingMode(_text, TextFormattingMode.Display);
-            Child = _text;
-            _state = EnvironmentBarState.For(view);
-            _state.Changed += OnChanged;
-            Update();
+            TextOptions.SetTextFormattingMode(text, TextFormattingMode.Display);
+            return text;
         }
 
         private void OnChanged(object sender, EventArgs e)
@@ -89,19 +110,16 @@ namespace Quill.Ssms.Features.Chrome
             var brush = new SolidColorBrush(color.Value);
             brush.Freeze();
             Background = brush;
-            var text = _state.Text;
-            if (string.IsNullOrEmpty(text))
+            var ink = Tabs.TabBadgeChip.TextOn(color.Value) == Colors.Black ? Brushes.Black : Brushes.White;
+            bool Show(TextBlock block, string text)
             {
-                _text.Visibility = Visibility.Collapsed;
-                Height = ThinHeight;
+                block.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+                block.Text = text ?? "";
+                block.Foreground = ink;
+                return !string.IsNullOrEmpty(text);
             }
-            else
-            {
-                _text.Text = text;
-                _text.Foreground = Tabs.TabBadgeChip.TextOn(color.Value) == Colors.Black ? Brushes.Black : Brushes.White;
-                _text.Visibility = Visibility.Visible;
-                Height = double.NaN; // as tall as the text
-            }
+            bool left = Show(_text, _state.Text), right = Show(_right, _state.RightText);
+            Height = left || right ? double.NaN : ThinHeight; // as tall as the text, or a thin line
             Visibility = Visibility.Visible;
         }
 

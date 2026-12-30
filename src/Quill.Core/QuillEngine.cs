@@ -200,11 +200,26 @@ namespace Quill.Core
             return string.IsNullOrWhiteSpace(badge) ? null : badge;
         }
 
-        /// <summary>The text of the bar above the editor from TabColors.EditorBarText, or null for a bar without text.</summary>
-        public string EditorBarText(CaptionValues values)
+        /// <summary>
+        /// The text of the bar above the editor from TabColors.EditorBarText: what comes before its first | on the
+        /// left, and what follows it in <paramref name="right"/>, right-aligned (\| is a | in the text). The template
+        /// is split before its values are filled in, so a | in a name does not split it. Null for none.
+        /// </summary>
+        public string EditorBarText(CaptionValues values, out string right)
         {
+            right = null;
             var template = Settings.TabColors?.EditorBarText;
-            return string.IsNullOrWhiteSpace(template) ? null : NullIfEmpty(CaptionTemplate.Render(template, values));
+            if (string.IsNullOrWhiteSpace(template)) return null;
+            int split = -1;
+            for (int i = 0; i < template.Length; i++)
+            {
+                if (template[i] == '\\') i++;
+                else if (template[i] == '|') { split = i; break; }
+            }
+            string Part(string t) => NullIfEmpty(CaptionTemplate.Render(t.Replace("\\|", "|"), values));
+            if (split < 0) return Part(template);
+            right = Part(template.Substring(split + 1));
+            return Part(template.Substring(0, split));
         }
 
         private static string NullIfEmpty(string s) => string.IsNullOrEmpty(s) ? null : s;
