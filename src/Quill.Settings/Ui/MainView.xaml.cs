@@ -158,7 +158,7 @@ namespace Quill.Settings.Ui
 
             LoadProfileList(opts.Profile ?? _files.ActiveName());
             GoTo(opts.Page);
-            int movedRules = MoveRules();
+            string movedRules = MoveRules();
             if (!NavState.Known(_formatterNav.Label) && _page != FormatterPage && NavItemFor(_page)?.Parent != _formatterNav)
             {
                 // Formatting's long list starts unfolded only on its own pages, until it is folded or unfolded by hand.
@@ -174,8 +174,7 @@ namespace Quill.Settings.Ui
             }
             WatchFiles();
             Status(opts.Host != null ? "Opened from " + opts.Host + "." : "Pick an option to see what it changes.");
-            if (movedRules > 0)
-                Status((movedRules == 1 ? "Moved 1 environment rule" : $"Moved {movedRules} environment rules") + " into My Servers. Save to keep the change.");
+            if (movedRules != null) Status(movedRules);
             if (_store.LastError != null) Status(_store.LastError, error: true);
 
             PreviewKeyDown += OnKeys;
@@ -194,6 +193,18 @@ namespace Quill.Settings.Ui
             (_settings?.DirtyOptions().Count ?? 0) + (_session?.DirtyOptions().Count ?? 0) + (_snippets != null && _snippets.IsDirty ? 1 : 0);
 
         public bool HasUnsavedChanges => DirtyCount > 0;
+
+        /// <summary>What the unsaved changes are, one to a line: the page, then the option.</summary>
+        private IEnumerable<string> DirtyLabels()
+        {
+            var dirty = (_settings?.DirtyOptions() ?? new List<OptionDef>()).Concat(_session?.DirtyOptions() ?? new List<OptionDef>());
+            foreach (var def in dirty)
+            {
+                string page = _byDef.TryGetValue(def, out var row) ? NavItemFor(row.Page)?.Label : null;
+                yield return string.IsNullOrEmpty(page) || page == def.Label ? def.Label : page + ": " + def.Label;
+            }
+            if (_snippets != null && _snippets.IsDirty) yield return "Snippets";
+        }
 
         // ---------------------------------------------------------------- setup
 
@@ -557,6 +568,7 @@ namespace Quill.Settings.Ui
             UseButton.Content = (_profileName ?? "").Length <= 24 ? "Use " + _profileName : "Use this profile";
             int dirty = DirtyCount;
             DirtyText.Text = dirty == 0 ? "" : dirty == 1 ? "1 unsaved change" : dirty + " unsaved changes";
+            DirtyText.ToolTip = dirty == 0 ? null : string.Join("\n", DirtyLabels());
             SaveButton.IsEnabled = dirty > 0;
             RevertButton.IsEnabled = dirty > 0;
             string path = UnderFormatting(_page) ? _files.PathOf(_profileName ?? "Default")
@@ -1895,14 +1907,15 @@ namespace Quill.Settings.Ui
 
         /// <summary>
         /// Once, as the window opens: the environment rules of an older settings file move into My Servers
-        /// (EnvironmentResolver.MoveRules), as unsaved changes to both tables, so Save writes both together and
-        /// Revert keeps the file as it is.
+        /// (EnvironmentResolver.MoveRules) and are saved right away, after a backup: the move is Quill's, not a
+        /// change to save or revert, and every connection keeps its environment. Until then SSMS and VS Code read
+        /// the rules where they were. Returns what to say about it, or null when there was nothing to move.
         /// </summary>
-        private int MoveRules()
+        private string MoveRules()
         {
-            if (_brokenSettings) return 0;
+            if (_brokenSettings) return null;
             int moved = EnvironmentResolver.MoveRules(_settings.Settings, KnownServers.RegisteredServerOf);
-            if (moved == 0) return 0;
+            if (moved == 0) return null;
             foreach (string path in new[] { "environmentRules", "servers" })
             {
                 var table = _settingsCatalog.Find(path);
@@ -1910,7 +1923,21 @@ namespace Quill.Settings.Ui
                 _settings.Touch(table);
                 if (_byDef.TryGetValue(table, out var row)) row.RefreshTable();
             }
-            return moved;
+            string rules = moved == 1 ? "Your environment rule is" : $"Your {moved} environment rules are";
+            string backup;
+            try
+            {
+                backup = SettingsBundle.Backup(_store, DateTime.Now, "Before moving environment rules");
+            }
+            catch (Exception ex)
+            {
+                return rules + " in My Servers now, but not saved: no backup could be made (" + ex.Message + "). Save keeps the move.";
+            }
+            if (!SaveSettings(out _))
+                return rules + " in My Servers now, but settings.json could not be saved. Save keeps the move.";
+            UpdateChrome();
+            return rules + " now rows in My Servers, saved. Every server keeps its environment"
+                + (backup == null ? "." : ", and the old file is in the backups folder.");
         }
 
         // ---------------------------------------------------------------- preview

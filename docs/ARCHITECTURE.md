@@ -159,8 +159,9 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   read), plus `--page`, `--theme dark|light`, `--font`, `--font-size` and `--settings-dir`. One window at a
   time: a second start hands its page, SQL and connections to the open one (WM_COPYDATA) and exits.
 - My Servers is the one place a server gets its environment: the settings window moves the `environmentRules`
-  of older files into it as it opens (`EnvironmentResolver.MoveRules`, as unsaved changes; the rows go before
-  the first row with an environment, so every connection keeps its own), and never shows that table.
+  of older files into it as it opens and saves the move after a backup (`EnvironmentResolver.MoveRules`; the
+  rows go before the first row with an environment, so every connection keeps its own), and never shows that
+  table. Until then the hosts read the old rules as they were.
 - Server and Database cells of the tables (My Servers) offer values as you type
   (`Ui/SuggestBox.cs`, `Model/KnownServers.cs`), each labeled with where it came from: what SSMS is connected
   to now (open query windows and Object Explorer's servers, passed as `--connections`, a temp file of

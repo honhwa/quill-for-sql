@@ -294,17 +294,18 @@ namespace Quill.Core.Settings
         }
 
         /// <summary>
-        /// Copies settings.json, snippets.json and the profiles as they are into a new folder under backups, so an
-        /// import can be undone by copying them back. Returns the folder, or null when there was nothing to copy.
+        /// Copies settings.json, snippets.json and the profiles as they are into a new folder under backups ("Before
+        /// import" and the time, or <paramref name="why"/>), so an import or another change Quill makes can be undone
+        /// by copying them back. Returns the folder, or null when there was nothing to copy.
         /// </summary>
-        public static string Backup(SettingsStore store, DateTime now)
+        public static string Backup(SettingsStore store, DateTime now, string why = "Before import")
         {
             var files = new List<string>();
             if (File.Exists(store.SettingsPath)) files.Add(store.SettingsPath);
             if (File.Exists(store.SnippetsPath)) files.Add(store.SnippetsPath);
             files.AddRange(ProfileFiles(store));
             if (files.Count == 0) return null;
-            string folder = Path.Combine(store.Directory, "backups", "Before import " + now.ToString("yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture));
+            string folder = Path.Combine(store.Directory, "backups", why + " " + now.ToString("yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture));
             foreach (var f in files)
             {
                 string relative = f.Substring(store.Directory.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
