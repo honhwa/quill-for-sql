@@ -815,13 +815,16 @@ namespace Quill.Setup
         private void UpdateButtons()
         {
             var open = Checked.Where(r => r.Ssms != null && r.Ssms.IsRunning(_running)).Select(r => "SSMS " + r.Ssms.Major).ToList();
-            if (_updateMode)
+            // Update mode waits for SSMS (and Quill Settings) to close until the update has run, once: an SSMS
+            // opened after that is not waited for again, and Quill Settings is not asked to close.
+            bool waiting = _updateMode && !_updateStarted;
+            if (waiting)
                 foreach (var r in Checked.Where(r => r.Ssms != null && r.Ssms.IsRunning(_running))) _seenRunning.Add(r.Ssms.Ide);
             var settingsOpen = open.Count == 0 ? BlockingSettings() : new List<(int Id, string Path)>();
             _warning.LinkArea = new LinkArea(0, 0);
             if (open.Count > 0)
             {
-                _warning.Text = _updateMode
+                _warning.Text = waiting
                     ? $"Waiting for {Join(open)} to close. Quill updates as soon as {(open.Count == 1 ? "it has" : "they have")}: "
                       + "SSMS only loads extensions when it starts, and it locks Quill's files while it runs."
                     : $"{Join(open)} {(open.Count == 1 ? "is" : "are")} open. Close {(open.Count == 1 ? "it" : "them")} to continue; "
@@ -831,7 +834,7 @@ namespace Quill.Setup
             }
             else if (settingsOpen.Count > 0)
             {
-                if (_updateMode)
+                if (waiting)
                 {
                     // Quill's Update was chosen in SSMS: close Quill Settings too, once (it still asks about unsaved changes).
                     var ask = settingsOpen.Select(x => x.Id).Where(id => _askedToClose.Add(id)).ToList();
