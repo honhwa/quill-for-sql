@@ -20,6 +20,7 @@ namespace Quill.Ssms.Features
             if (_started) return;
             _started = true;
             Run("execution monitor", Execution.ExecutionFeature.Start);
+            Run("IntelliSense refresh link", CodeCompletion.LocalCacheLink.TryHook);
             Run("execution history", History.HistoryFeature.Start);
             Run("window captions and tab colors", Chrome.ChromeFeature.Start);
             Run("result grid", ResultGrid.ResultGridFeature.Start);
@@ -40,6 +41,7 @@ namespace Quill.Ssms.Features
             Run("parameter info", () => SignatureHelp.SignatureHelpFeature.Attach(view, filter));
             Run("keyword case while typing", () => TypingCase.TypingCaseFeature.Attach(view, filter));
             Run("execution monitor (view)", () => Execution.ExecutionFeature.AttachView(view, adapter, file, filter));
+            if (!CodeCompletion.LocalCacheLink.Active) Run("IntelliSense refresh link (view)", CodeCompletion.LocalCacheLink.TryHook);
             Run("window captions and tab colors (view)", () => Chrome.ChromeFeature.AttachView(view, adapter, file));
             Run("vim surround (VsVim)", () => Vim.VsVimSurround.Attach(view));
             Run("vim change list (VsVim)", () => Vim.VsVimChangeList.Attach(view));

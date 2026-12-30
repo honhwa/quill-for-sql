@@ -145,8 +145,11 @@ namespace Quill.Ssms
                         break;
                     case QuillCmd.RefreshSuggestions:
                         CodeCompletion.MetadataService.Clear();
-                        QuillHost.SetStatus("Quill: suggestions will reload from the database on next use");
-                        Log.Write("Completion: metadata cache cleared (Refresh Suggestions)");
+                        // SSMS's own IntelliSense too (its red squiggles), as Refresh Local Cache does.
+                        bool ssms = CodeCompletion.LocalCacheLink.RefreshSsms();
+                        QuillHost.SetStatus(ssms ? "Quill: suggestions and SSMS's IntelliSense will reload from the database"
+                            : "Quill: suggestions will reload from the database on next use");
+                        Log.Write("Completion: metadata cache cleared (Refresh Suggestions" + (ssms ? ", and SSMS's Refresh Local Cache)" : ")"));
                         break;
                     case QuillCmd.ExecutionHistory:
                         Features.History.HistoryCommands.ShowHistory();

@@ -223,6 +223,8 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   commands in SQL editors. This is what makes ViEmu work: ViEmu's `=` operator selects the lines and
   executes `Edit.FormatSelection`, which SSMS normally leaves unhandled.
 - Custom commands (Format Current Statement, settings, Refresh Suggestions) come from a .vsct menu.
+  Refresh Suggestions and SSMS's Refresh Local Cache (Ctrl+Shift+R) run each other (`LocalCacheLink`, through
+  DTE), so Quill's suggestions and SSMS's IntelliSense reload together.
 - Completion uses the editor's legacy `ICompletionBroker` (present in every SSMS shell) with Quill's own
   `CompletionSet`; the command filter drives it (typing, Tab, Enter, Esc, arrows, Ctrl+Space, Ctrl+J).
   The window's connection is read by reflection from SSMS's `ServiceCache.ScriptFactory`, the current
