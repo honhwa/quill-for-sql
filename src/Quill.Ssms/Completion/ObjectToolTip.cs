@@ -255,9 +255,10 @@ namespace Quill.Ssms.CodeCompletion
         private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
 
         /// <summary>
-        /// A WPF ToolTip that stays open gives its window WS_EX_TRANSPARENT, so the mouse goes through it: the copy
-        /// button in the list's tooltip could not be clicked. Once the panel is in its window the flag comes off
-        /// (only that tooltip's window; Quick Info's is clickable already).
+        /// The list's tooltip is a WPF ToolTip, which lets the mouse through twice over: its window has
+        /// WS_EX_TRANSPARENT, and the tooltip (or what holds it) is not hit-test visible, so nothing inside sees a
+        /// click. Once the panel is in that window both come off, from the top down (a child's IsHitTestVisible is
+        /// coerced to false under a parent that is not). Quick Info's popup is clickable already.
         /// </summary>
         private static void LetClicksIn(FrameworkElement root)
         {
@@ -268,6 +269,19 @@ namespace Quill.Ssms.CodeCompletion
                     if (!(PresentationSource.FromVisual(root) is HwndSource source) || source.Handle == IntPtr.Zero) return;
                     int style = GetWindowLong(source.Handle, GWL_EXSTYLE);
                     if ((style & WS_EX_TRANSPARENT) != 0) SetWindowLong(source.Handle, GWL_EXSTYLE, style & ~WS_EX_TRANSPARENT);
+
+                    var chain = new List<UIElement>();
+                    for (DependencyObject node = root; node != null; node = node is Visual ? VisualTreeHelper.GetParent(node) : null)
+                        if (node is UIElement element) chain.Add(element);
+                    var changed = new List<string>();
+                    for (int i = chain.Count - 1; i >= 0; i--)
+                    {
+                        if (chain[i].IsHitTestVisible) continue;
+                        chain[i].IsHitTestVisible = true;
+                        changed.Add(chain[i].GetType().Name);
+                    }
+                    if (changed.Count > 0)
+                        QuillHost.LogOnce("object-tooltip-hit-test", "Object tooltip: clicks let in through " + string.Join(", ", changed));
                 }
                 catch (Exception ex)
                 {

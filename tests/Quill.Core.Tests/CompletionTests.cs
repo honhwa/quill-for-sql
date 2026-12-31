@@ -161,7 +161,7 @@ namespace Quill.Core.Tests
             // "c" is the half-typed table name, not an alias in use.
             Assert.Contains("Sales.Customer as c", Inserts(At("select * from [Order] as o\r\n\r\nselect * from c|")));
             Assert.Contains("Sales.Customer as c", Inserts(At("select * from cust|")));
-            Assert.Contains("Sales.Customer as c", Inserts(At("select * from Sales.Customer as x join c|")));
+            Assert.Contains("Sales.Customer as c ", Inserts(At("select * from Sales.Customer as x join c|"))); // then the ON conditions
         }
 
         [Theory]
@@ -202,7 +202,7 @@ namespace Quill.Core.Tests
         public void From_AliasAvoidsOnesAlreadyUsed()
         {
             var list = At("select * from Sales.Customer as c join |");
-            Assert.Contains("Sales.Customer as c1", Inserts(list));
+            Assert.Contains("Sales.Customer as c1 ", Inserts(list)); // after JOIN a space follows, for the ON conditions
             var list2 = At("select * from dbo.Order_Number as x, Sales.Customer as c, |");
             Assert.Contains("tblCustomerNote as cn", Inserts(list2));
         }
@@ -269,13 +269,25 @@ namespace Quill.Core.Tests
         // ---------------------------------------------------------------- joins
 
         [Fact]
-        public void Join_SuggestsForeignKeyTables_JoinedColumnFirst()
+        public void Join_RelatedTablesFirst_ThenTheirOnConditions()
         {
             var list = At("select * from Sales.SalesOrderHeader as soh join |");
-            var inserts = Inserts(list);
-            Assert.Contains("Sales.Customer as c on c.CustomerID = soh.CustomerID", inserts);
-            Assert.Contains("Sales.SalesOrderDetail as sod on sod.SalesOrderID = soh.SalesOrderID", inserts);
-            Assert.Equal(CompletionKind.Join, list.Items[0].Kind);
+            Assert.Equal(CompletionKind.Table, list.Items[0].Kind);
+            var related = list.Items.Where(i => i.Group == 0).Select(i => i.InsertText).ToList();
+            Assert.Contains("Sales.Customer as c ", related);
+            Assert.Contains("Sales.SalesOrderDetail as sod ", related);
+            Assert.DoesNotContain(list.Items, i => i.Kind == CompletionKind.Join);
+            // Picked, a table ends with a space and the list comes back with its ON conditions.
+            Assert.All(list.Items.Where(i => i.Kind == CompletionKind.Table), i => Assert.True(i.ThenList));
+            Assert.Equal("on c.CustomerID = soh.CustomerID", At("select * from Sales.SalesOrderHeader as soh join Sales.Customer as c |").Items[0].InsertText);
+        }
+
+        [Fact]
+        public void Join_NoOnConditionToFollow_AfterFromApplyOrCrossJoin()
+        {
+            Assert.DoesNotContain(At("select * from |").Items, i => i.ThenList);
+            Assert.DoesNotContain(At("select * from Sales.SalesOrderHeader as soh cross join |").Items, i => i.ThenList);
+            Assert.DoesNotContain(At("select * from Sales.SalesOrderHeader as soh cross apply |").Items, i => i.ThenList);
         }
 
         [Fact]

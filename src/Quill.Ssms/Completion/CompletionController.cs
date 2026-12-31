@@ -24,7 +24,8 @@ namespace Quill.Ssms.CodeCompletion
     /// </summary>
     internal sealed class CompletionController
     {
-        private enum Trigger { None, Word, Dot, Keyword }
+        /// <summary>AfterName: a space after a name, which opens the list only for a joined table's ON conditions.</summary>
+        private enum Trigger { None, Word, Dot, Keyword, AfterName }
 
         private static readonly string[] ListAfterKeywords =
         {
@@ -205,8 +206,11 @@ namespace Quill.Ssms.CodeCompletion
                 if (startsWord) Schedule(Trigger.Word, caret - 1);
                 return;
             }
-            if (ch == ' ' && KeywordBefore(snapshot, caret - 1))
-                Schedule(Trigger.Keyword, caret);
+            if (ch == ' ')
+            {
+                if (KeywordBefore(snapshot, caret - 1)) Schedule(Trigger.Keyword, caret);
+                else if (caret >= 2 && (IsWordChar(snapshot[caret - 2]) || snapshot[caret - 2] == ']')) Schedule(Trigger.AfterName, caret);
+            }
         }
 
         private void AfterEdit()
@@ -315,7 +319,7 @@ namespace Quill.Ssms.CodeCompletion
                 if (trigger == Trigger.Word && caret == _pendingStart) return;
                 // "from 3pl" names a table, "where x = 3" does not: only the engine can tell.
                 bool digit = trigger == Trigger.Word && char.IsDigit(snapshot[_pendingStart]);
-                Show(explicitRequest: false, afterKeyword: trigger == Trigger.Keyword, nameFrom: digit ? _pendingStart : -1);
+                Show(explicitRequest: false, afterKeyword: trigger == Trigger.Keyword, afterName: trigger == Trigger.AfterName, nameFrom: digit ? _pendingStart : -1);
             }
             catch (Exception ex)
             {
@@ -338,7 +342,8 @@ namespace Quill.Ssms.CodeCompletion
         private static readonly string[] KeywordTriggerClauses = { "TableName", "JoinCondition", "ExecTarget", "AlterTarget", "Database", "ObjectName", "SchemaName", "Principal" };
 
         /// <param name="nameFrom">A digit that starts the word, or -1: no list unless a name starts there.</param>
-        private void Show(bool explicitRequest, bool afterKeyword = false, int nameFrom = -1)
+        /// <param name="afterName">A space after a name: a list only when it offers a joined table's ON conditions.</param>
+        private void Show(bool explicitRequest, bool afterKeyword = false, int nameFrom = -1, bool afterName = false)
         {
             _hint.Hide();
             _waitingWord = null;
@@ -350,6 +355,7 @@ namespace Quill.Ssms.CodeCompletion
             var list = engine.Complete(text, caret, md);
             bool loading = list.MetadataPending && md != null;
             if (nameFrom >= 0 && list.ReplaceStart != nameFrom) return;
+            if (afterName && (list.Clause != "AfterSource" || !list.Items.Any(i => i.Kind == CompletionKind.Join))) return;
             if (list.IsEmpty)
             {
                 if (loading && Settings.AutoListMembers) WaitToResume(Math.Max(0, Math.Min(list.ReplaceStart, caret)), forTables: true);
@@ -483,9 +489,12 @@ namespace Quill.Ssms.CodeCompletion
                     return true;
                 }
             }
-            Replace(span.Start.Position, end - span.Start.Position, item.InsertText, span.Start.Position + (item.CaretOffset ?? item.InsertText.Length), "Quill completion");
             newLine = viaEnter && Settings.NewLineOnEnterAfterFullWord &&
                 (string.Equals(typed, item.InsertText, StringComparison.OrdinalIgnoreCase) || string.Equals(typed, item.Label, StringComparison.OrdinalIgnoreCase));
+            // A table picked after JOIN ends with a space for its ON conditions, unless Enter starts a new line instead.
+            string insert = newLine && item.ThenList ? item.InsertText.TrimEnd(' ') : item.InsertText;
+            Replace(span.Start.Position, end - span.Start.Position, insert, span.Start.Position + Math.Min(item.CaretOffset ?? insert.Length, insert.Length), "Quill completion");
+            if (item.ThenList && !newLine && Settings.AutoListMembers) Schedule(Trigger.AfterName, Caret);
             // An ALTER target commits just its name; the hint then offers Tab for the definition.
             return true;
         }

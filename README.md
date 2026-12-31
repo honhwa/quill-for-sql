@@ -36,7 +36,8 @@ recording ([how](tools/demo)).</sub>
 
 - Tables, views, procedures, functions and columns, including through aliases, CTEs, derived tables,
   temp tables and table variables.
-- JOIN conditions from foreign keys, or from column names where there are none.
+- After JOIN, tables related to the ones you already have come first. Pick one and its ON conditions
+  follow, from foreign keys or from column names where there are none.
 - An alias for each table you pick, following your rules.
 - Tab after `*` or `c.*` replaces it with the column list.
 - Tab after `ALTER PROCEDURE name` (or a function, view or trigger) brings in its current definition.

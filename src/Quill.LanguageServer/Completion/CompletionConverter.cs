@@ -100,6 +100,8 @@ namespace Quill.LanguageServer.Completion
                     Data = docs[index] != null ? new[] { listId, index } : null,
                 };
                 string insert = item.InsertText ?? "";
+                // A table picked after JOIN: the list comes back with its ON conditions.
+                if (item.ThenList) lsp.Command = new LspCommand { Title = "Suggest", Command = "editor.action.triggerSuggest" };
                 if (item.CaretOffset.HasValue && item.CaretOffset.Value >= 0 && item.CaretOffset.Value < insert.Length)
                 {
                     lsp.InsertTextFormat = InsertTextFormat.Snippet;

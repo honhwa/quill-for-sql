@@ -60,6 +60,11 @@ namespace Quill.Core.Completion
         public Snippet Snippet { get; set; }
         /// <summary>The database object a table, view, procedure or function item stands for (for rich tooltips).</summary>
         public DbObject Object { get; set; }
+        /// <summary>
+        /// Open the list again once this is inserted: a table picked after JOIN (InsertText ends with a space), whose
+        /// ON conditions come next.
+        /// </summary>
+        public bool ThenList { get; set; }
 
         public string Match => FilterText ?? Label;
         public override string ToString() => $"{Kind} {Label}";
@@ -476,7 +481,8 @@ namespace Quill.Core.Completion
             /// Tables, views, procedures... for the filter, qualified as the settings say. Inside a string literal the
             /// names keep their quotes doubled; with QuoteNames each one goes in as a string ("exec sp_help |").
             /// </summary>
-            private void AddObjects(ObjectFilter filter, int group, bool alias, bool expandsDefinition = false, bool includeSchemas = true, bool includeDatabases = true)
+            /// <param name="related">Objects to put first (group 0), each at its rank (<see cref="RelatedTables"/>).</param>
+            private void AddObjects(ObjectFilter filter, int group, bool alias, bool expandsDefinition = false, bool includeSchemas = true, bool includeDatabases = true, Dictionary<DbObject, int> related = null)
             {
                 if (!ResolveObjectQualifier(out var db, out var schema, out bool databaseOnly)) return;
                 if (databaseOnly)
@@ -514,7 +520,8 @@ namespace Quill.Core.Completion
                         InsertText = insert,
                         CaretOffset = caretAt,
                         Kind = KindOf(o.Kind),
-                        Group = group + (o.Kind == DbObjectKind.Table || o.Kind == DbObjectKind.View || o.Kind == DbObjectKind.Procedure ? 0 : 1),
+                        Group = related != null && related.ContainsKey(o) ? 0 : group + (o.Kind == DbObjectKind.Table || o.Kind == DbObjectKind.View || o.Kind == DbObjectKind.Procedure ? 0 : 1),
+                        Order = related != null && related.TryGetValue(o, out int rank) ? rank : 0,
                         Description = Describe(o),
                         Object = o,
                         ExpandsDefinition = expandsDefinition,
@@ -597,9 +604,9 @@ namespace Quill.Core.Completion
             private void AddTableNames()
             {
                 bool afterJoin = IsAfterJoinKeyword();
+                int first = _items.Count;
                 if (!_c.HasQualifier)
                 {
-                    if (afterJoin) AddJoinSuggestions(0);
                     foreach (var cte in _c.Ctes)
                     {
                         string insert = _e.Id(cte.Name) + (_c.AliasOnCommit && S.Aliases.GenerateOnCommit ? AliasSuffix(cte.Name, TakenAliases()) : "");
@@ -625,8 +632,42 @@ namespace Quill.Core.Completion
                         _items.Add(new CompletionItem { Label = v.Name, InsertText = insert, FilterText = v.Name, Kind = CompletionKind.Variable, Group = 1, Description = "table variable" });
                     }
                 }
-                AddObjects(_c.Filter == ObjectFilter.None ? ObjectFilter.Rowsets : _c.Filter, 2, alias: _c.AliasOnCommit);
+                AddObjects(_c.Filter == ObjectFilter.None ? ObjectFilter.Rowsets : _c.Filter, 2, alias: _c.AliasOnCommit, related: afterJoin ? RelatedTables() : null);
+                if (afterJoin && OnFollows()) ThenOnConditions(first);
                 if (!_c.HasQualifier && _c.Filter == ObjectFilter.Rowsets && _c.WordIndex < 0) AddKeywords(new[] { "select" }, 9);
+            }
+
+            /// <summary>After JOIN (not APPLY or CROSS JOIN): what is picked here gets an ON condition next.</summary>
+            private bool OnFollows()
+            {
+                int b = _c.Before;
+                return b >= 0 && _c.T[b].Is("JOIN") && !(b > 0 && _c.T[b - 1].Is("CROSS"));
+            }
+
+            /// <summary>
+            /// The rowsets offered after JOIN end with a space and open the list again once inserted, where their ON
+            /// conditions are first ("on c.CustomerID = soh.CustomerID"). Not a function whose caret goes inside ().
+            /// </summary>
+            private void ThenOnConditions(int first)
+            {
+                for (int i = first; i < _items.Count; i++)
+                {
+                    var item = _items[i];
+                    if (item.CaretOffset != null || item.ThenList) continue;
+                    switch (item.Kind)
+                    {
+                        case CompletionKind.Table:
+                        case CompletionKind.View:
+                        case CompletionKind.Synonym:
+                        case CompletionKind.TableFunction:
+                        case CompletionKind.Cte:
+                        case CompletionKind.TempTable:
+                        case CompletionKind.Variable:
+                            item.InsertText += " ";
+                            item.ThenList = true;
+                            break;
+                    }
+                }
             }
 
             private bool IsAfterJoinKeyword()
@@ -636,24 +677,26 @@ namespace Quill.Core.Completion
             }
 
             /// <summary>
-            /// "Customer as c on c.CustomerID = soh.CustomerID": tables related to one already in FROM by a foreign key,
-            /// then tables whose names say so (<see cref="JoinNaming"/>: a column named after the other table plus Id).
+            /// Tables related to one already in FROM, and how closely: by a foreign key (0), then by names (1 and up,
+            /// <see cref="JoinNaming"/>: a column named after the other table plus Id, against that table's key). After
+            /// JOIN they head the list; their ON conditions are offered once one is picked.
             /// </summary>
-            private void AddJoinSuggestions(int group)
+            private Dictionary<DbObject, int> RelatedTables()
             {
+                var related = new Dictionary<DbObject, int>();
                 var db = Db;
-                if (db == null) return;
-                var taken = TakenAliases();
-                var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (db == null || _c.HasQualifier) return related;
+                void Add(DbObject o, int rank)
+                {
+                    if (o != null && (!related.TryGetValue(o, out int was) || rank < was)) related[o] = rank;
+                }
                 var sources = _c.Sources.Where(s => s.StartTok < _c.Pos && s.Object != null && s.Object.Kind != DbObjectKind.TableType).ToList();
                 foreach (var src in sources)
                 {
                     foreach (var fk in db.ForeignKeysOf(src.Object))
                     {
-                        bool srcIsParent = Same(fk.ParentSchema, fk.ParentTable, src.Object);
-                        bool srcIsRef = Same(fk.ReferencedSchema, fk.ReferencedTable, src.Object);
-                        if (srcIsParent) AddJoinSuggestion(db, src, fk, otherIsParent: false, taken, group, added);
-                        if (srcIsRef) AddJoinSuggestion(db, src, fk, otherIsParent: true, taken, group, added);
+                        if (Same(fk.ParentSchema, fk.ParentTable, src.Object)) Add(db.Find(fk.ReferencedSchema, fk.ReferencedTable), 0);
+                        if (Same(fk.ReferencedSchema, fk.ReferencedTable, src.Object)) Add(db.Find(fk.ParentSchema, fk.ParentTable), 0);
                     }
                 }
                 foreach (var src in sources)
@@ -669,8 +712,7 @@ namespace Quill.Core.Completion
                             var m = JoinNaming.Match(oc.Name, src.Object.Name, allowPrefix: false);
                             if (!m.Found) continue;
                             var t = JoinNaming.Targets(src.Object.Name, srcShape, oc.Name, oc.DataType, m.Ending).FirstOrDefault();
-                            if (t.Column != null)
-                                AddJoinItem(db, src, other, new[] { (oc.Name, t.Column) }, taken, group, 1 + t.Rank, Named(oc.Name, src.Object.Name, t.Column), added);
+                            if (t.Column != null) Add(other, 1 + t.Rank);
                         }
                         // src has a column named after other: other.Id = src.CustomerId
                         List<(string, string, bool)> otherShape = null;
@@ -680,51 +722,15 @@ namespace Quill.Core.Completion
                             if (!m.Found) continue;
                             otherShape = otherShape ?? other.Columns.Select(c => (c.Name, c.DataType, c.IsPrimaryKey)).ToList();
                             var t = JoinNaming.Targets(other.Name, otherShape, sc.Name, sc.DataType, m.Ending).FirstOrDefault();
-                            if (t.Column != null)
-                                AddJoinItem(db, src, other, new[] { (t.Column, sc.Name) }, taken, group, 1 + t.Rank, Named(sc.Name, other.Name, t.Column), added);
+                            if (t.Column != null) Add(other, 1 + t.Rank);
                         }
                     }
                 }
+                return related;
             }
 
             private static string Named(string column, string table, string key) =>
                 "join by naming: " + column + " looks like a reference to " + table + "." + key + " (no foreign key)";
-
-            private void AddJoinSuggestion(DatabaseModel db, Source src, DbForeignKey fk, bool otherIsParent, HashSet<string> taken, int group, HashSet<string> added)
-            {
-                var other = otherIsParent ? db.Find(fk.ParentSchema, fk.ParentTable) : db.Find(fk.ReferencedSchema, fk.ReferencedTable);
-                if (other == null) return;
-                var pairs = fk.Columns.Select(p => otherIsParent ? (p.Key, p.Value) : (p.Value, p.Key));
-                AddJoinItem(db, src, other, pairs, taken, group, 0, "join on foreign key " + fk.Name, added);
-            }
-
-            /// <summary>"Other as o on o.otherCol = src.srcCol": one join suggestion, skipped when the same text was offered.</summary>
-            private void AddJoinItem(DatabaseModel db, Source src, DbObject other, IEnumerable<(string otherCol, string srcCol)> pairs, HashSet<string> taken, int group, int order, string why, HashSet<string> added)
-            {
-                bool showSchema = S.IncludeDefaultSchema || !string.Equals(other.Schema, db.DefaultSchema, StringComparison.OrdinalIgnoreCase) || db.IsAmbiguous(other.Name);
-                string name = (showSchema ? _e.Id(other.Schema) + "." : "") + _e.Id(other.Name);
-                string alias = AliasGenerator.Generate(other.Name, S.Aliases, taken, other.Schema);
-                string srcRef = _e.Id(src.RefName);
-                var parts = pairs.Select(p =>
-                {
-                    string left = alias + "." + _e.Id(p.otherCol);
-                    string right = srcRef + "." + _e.Id(p.srcCol);
-                    return S.ReverseJoinCondition ? left + " = " + right : right + " = " + left;
-                });
-                string condition = string.Join(" " + _e.Kw("and") + " ", parts);
-                string insert = name + (S.Aliases.UseAsKeyword ? " " + _e.Kw("as") + " " : " ") + alias + " " + _e.Kw("on") + " " + condition;
-                if (!added.Add(insert)) return;
-                _items.Add(new CompletionItem
-                {
-                    Label = insert,
-                    InsertText = insert,
-                    FilterText = other.Name,
-                    Kind = CompletionKind.Join,
-                    Group = group,
-                    Order = order,
-                    Description = why,
-                });
-            }
 
             private static bool Same(string schema, string table, DbObject o) =>
                 string.Equals(schema, o.Schema, StringComparison.OrdinalIgnoreCase) && string.Equals(table, o.Name, StringComparison.OrdinalIgnoreCase);

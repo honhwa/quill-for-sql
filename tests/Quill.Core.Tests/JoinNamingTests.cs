@@ -66,6 +66,10 @@ namespace Quill.Core.Tests
         private static List<string> Joins(CompletionList list) =>
             list.Items.Where(i => i.Kind == CompletionKind.Join).Select(i => i.InsertText).ToList();
 
+        /// <summary>The tables put first after JOIN (related to one already in FROM), closest first as the list sorts them.</summary>
+        private static List<string> Related(CompletionList list) =>
+            list.Items.Where(i => i.Group == 0 && i.Kind == CompletionKind.Table).OrderBy(i => i.Order).Select(i => i.Label).ToList();
+
         [Theory]
         [InlineData("OrderId", "Order", true)]
         [InlineData("OrderID", "Order", true)]
@@ -164,9 +168,11 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
-        public void Join_PrefixedReferencesAreNotOfferedAsTables()
+        public void Join_PrefixedReferencesAreNotRelatedTables()
         {
-            Assert.DoesNotContain(Joins(At("select * from Shipment as s join |")), j => j.StartsWith("Transfer"));
+            var related = Related(At("select * from Shipment as s join |"));
+            Assert.NotEmpty(related);
+            Assert.DoesNotContain("Transfer", related);
         }
 
         [Fact]
@@ -179,9 +185,12 @@ namespace Quill.Core.Tests
         [Fact]
         public void Join_GuidChildIsOfferedOnItsGuid()
         {
-            var joins = Joins(At("select * from [Order] as o join |"));
-            Assert.Contains("OrderNote as [on] on [on].OrderId = o.OrderId", joins); // "on" is reserved
-            Assert.Contains("OrderLine as ol on ol.OrderId = o.Id", joins);
+            var list = At("select * from [Order] as o join |");
+            Assert.Contains("OrderNote", Related(list));
+            Assert.Contains("OrderLine", Related(list));
+            Assert.Contains("OrderNote as [on] ", list.Items.Select(i => i.InsertText)); // "on" is reserved
+            Assert.Equal("on [on].OrderId = o.OrderId", At("select * from [Order] as o join OrderNote as [on] |").Items[0].InsertText);
+            Assert.Equal("on ol.OrderId = o.Id", At("select * from [Order] as o join OrderLine as ol |").Items[0].InsertText);
         }
 
         [Fact]
@@ -215,24 +224,25 @@ namespace Quill.Core.Tests
         }
 
         [Fact]
-        public void Join_OffersTablesRelatedByNames()
+        public void Join_PutsTablesRelatedByNamesFirst()
         {
-            var joins = Joins(At("select * from Shipment as s join |"));
-            Assert.Contains("Shipment_Leg as sl on sl.ShipmentId = s.Id", joins);
-            Assert.Contains("Shipment_Note as sn on sn.Shipment_Id = s.Id", joins);
-            Assert.Contains("Carriers as c on c.Id = s.CarrierId", joins);
-            Assert.Contains("tblInvoice as i on i.ShipmentId = s.Id", joins);
-            Assert.DoesNotContain(joins, j => j.StartsWith("Leg_Container"));
+            var related = Related(At("select * from Shipment as s join |"));
+            Assert.Contains("Shipment_Leg", related);
+            Assert.Contains("Shipment_Note", related);
+            Assert.Contains("Carriers", related);
+            Assert.Contains("tblInvoice", related);
+            Assert.DoesNotContain("Leg_Container", related);
         }
 
         [Fact]
         public void Join_ForeignKeysFirstAndNoRepeats()
         {
             var list = At("select * from Shipment_Leg as sl join |");
-            var joins = Joins(list);
-            Assert.Equal("Leg_Container as lc on lc.Id = sl.Leg_ContainerId", joins[0]);
-            Assert.Contains("Shipment as s on s.Id = sl.ShipmentId", joins);
-            Assert.Equal(joins.Count, joins.Distinct().Count());
+            var related = Related(list);
+            Assert.Equal("Leg_Container", related[0]);
+            Assert.Contains("Shipment", related);
+            var tables = list.Items.Where(i => i.Kind == CompletionKind.Table).Select(i => i.Label).ToList();
+            Assert.Equal(tables.Count, tables.Distinct().Count());
         }
 
         [Fact]
