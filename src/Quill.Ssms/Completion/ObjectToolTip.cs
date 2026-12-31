@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.ComponentModel.Composition;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -87,6 +89,7 @@ namespace Quill.Ssms.CodeCompletion
             var header = Header(o, kind, colors);
             if (copyable && o.Columns.Count > 0)
             {
+                LetClicksIn(root);
                 var bar = new DockPanel();
                 var button = CopyButton(o, colors);
                 DockPanel.SetDock(button, Dock.Right);
@@ -240,6 +243,37 @@ namespace Quill.Ssms.CodeCompletion
                 done.Start();
             };
             return button;
+        }
+
+        private const int GWL_EXSTYLE = -20;
+        private const int WS_EX_TRANSPARENT = 0x20;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern int GetWindowLong(IntPtr hwnd, int index);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+
+        /// <summary>
+        /// A WPF ToolTip that stays open gives its window WS_EX_TRANSPARENT, so the mouse goes through it: the copy
+        /// button in the list's tooltip could not be clicked. Once the panel is in its window the flag comes off
+        /// (only that tooltip's window; Quick Info's is clickable already).
+        /// </summary>
+        private static void LetClicksIn(FrameworkElement root)
+        {
+            root.Loaded += (s, e) =>
+            {
+                try
+                {
+                    if (!(PresentationSource.FromVisual(root) is HwndSource source) || source.Handle == IntPtr.Zero) return;
+                    int style = GetWindowLong(source.Handle, GWL_EXSTYLE);
+                    if ((style & WS_EX_TRANSPARENT) != 0) SetWindowLong(source.Handle, GWL_EXSTYLE, style & ~WS_EX_TRANSPARENT);
+                }
+                catch (Exception ex)
+                {
+                    QuillHost.LogOnce("object-tooltip-clicks", "Object tooltip: could not let clicks in: " + ex.Message);
+                }
+            };
         }
 
         private static bool CopyColumns(DbObject o)
