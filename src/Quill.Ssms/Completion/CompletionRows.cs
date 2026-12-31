@@ -61,9 +61,10 @@ namespace Quill.Ssms.CodeCompletion
     }
 
     /// <summary>
-    /// One click on an item in the completion list chooses it, as Tab does; the editor's list only selects it
-    /// (a double-click inserts it without Quill's handling of snippets and brackets). Watches the presenter's surface
-    /// like <see cref="CompletionHoverPreview"/>, and unhooks itself when the session is dismissed.
+    /// A double-click on an item in the completion list chooses it, as Tab does; a single click is the editor's, which
+    /// selects it and shows its details. (The editor's own double-click inserts it without Quill's handling of
+    /// snippets and brackets.) Watches the presenter's surface like <see cref="CompletionHoverPreview"/>, and
+    /// unhooks itself when the session is dismissed.
     /// </summary>
     internal sealed class CompletionClicks
     {
@@ -121,10 +122,10 @@ namespace Quill.Ssms.CodeCompletion
             HookPresenter(null);
         }
 
-        /// <summary>A click on a row (not the scroll bar or the tabs under the list): that item, chosen.</summary>
+        /// <summary>A double-click on a row (not the scroll bar or the tabs under the list): that item, chosen.</summary>
         private void OnMouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => Guard(() =>
         {
-            if (_session.IsDismissed) return;
+            if (_session.IsDismissed || e.ClickCount < 2) return;
             var row = CompletionRows.RowAt(e.OriginalSource as DependencyObject, _surface);
             var completion = row == null ? null : CompletionRows.CompletionOf(row);
             if (completion == null) return;

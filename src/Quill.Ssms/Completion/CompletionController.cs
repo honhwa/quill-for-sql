@@ -224,6 +224,7 @@ namespace Quill.Ssms.CodeCompletion
             var set = _set;
             var model = _setModel;
             bool pending = _setWasPending;
+            int before = set.Completions.Count;
             _filtering = true;
             try
             {
@@ -236,6 +237,9 @@ namespace Quill.Ssms.CodeCompletion
             if (!session.IsDismissed && set.Completions.Count > 0)
             {
                 set.SelectBestMatch();
+                // The popup only fits itself to the list when the list's size changes, and a list held to the popup's
+                // size by its scroll bar never does: with more items it stayed a row or two tall. Measure it again.
+                if (set.Completions.Count != before) _view.QueueSpaceReservationStackRefresh();
                 return;
             }
             Dismiss();
@@ -440,7 +444,7 @@ namespace Quill.Ssms.CodeCompletion
 
         // ---------------------------------------------------------------- commit and expand
 
-        /// <summary>An item clicked in the list: selected and inserted, as Tab inserts it.</summary>
+        /// <summary>An item double-clicked in the list: selected and inserted, as Tab inserts it.</summary>
         private void Choose(Completion completion)
         {
             var set = _set;
