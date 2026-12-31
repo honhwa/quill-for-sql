@@ -433,6 +433,51 @@ namespace Quill.Core.Tests
         [InlineData("|")]
         public void NoNameUnderCaret(string text) => Assert.Null(NameAt(text));
 
+        [Theory]
+        [InlineData("select * from Sales.Cust|omer c", "Sales.Customer", 14, 14)]
+        [InlineData("select * from S|ales.Customer", "Sales.Customer", 14, 14)]
+        [InlineData("select * from [Shop].[dbo].[Or|der]", "Shop.dbo.Order", 14, 20)]
+        [InlineData("|Customer", "Customer", 0, 8)]
+        public void NameUnderMouse(string textWithMouse, string expected, int start, int length)
+        {
+            int at = textWithMouse.IndexOf('|');
+            var name = CrudTarget.NameAt(textWithMouse.Remove(at, 1), at, out int s, out int l);
+            Assert.NotNull(name);
+            Assert.Equal(expected, name.ToString());
+            Assert.Equal(start, s);
+            Assert.Equal(length, l);
+        }
+
+        [Theory]
+        [InlineData("select * from Customer| c")] // just after the name is not on it
+        [InlineData("select * fr|om Customer")]
+        [InlineData("select '|Customer'")]
+        [InlineData("select 1|")]
+        public void NoNameUnderMouse(string textWithMouse)
+        {
+            int at = textWithMouse.IndexOf('|');
+            Assert.Null(CrudTarget.NameAt(textWithMouse.Remove(at, 1), at, out _, out _));
+        }
+
+        [Fact]
+        public void ColumnDefinitions_DeclareATableShapedLikeIt()
+        {
+            var engine = new QuillEngine(new QuillSettings(), new FormatProfile());
+            var invoice = new DbObject
+            {
+                Schema = "Sales", Name = "Invoice", Kind = DbObjectKind.Table, Columns =
+                {
+                    new DbColumn { Name = "InvoiceID", DataType = "int", IsIdentity = true, IsPrimaryKey = true },
+                    new DbColumn { Name = "Total", DataType = "decimal(18, 2)" },
+                    new DbColumn { Name = "Note", DataType = "nvarchar(max)", Nullable = true },
+                    new DbColumn { Name = "Order", DataType = "int", Nullable = true },
+                },
+            };
+            Assert.Equal("InvoiceID INT NOT NULL,\nTotal DECIMAL(18, 2) NOT NULL,\nNote NVARCHAR(MAX) NULL,\n[Order] INT NULL",
+                engine.ColumnDefinitions(invoice).Replace(Environment.NewLine, "\n"));
+            Assert.Null(engine.ColumnDefinitions(new DbObject { Name = "NoColumns" }));
+        }
+
         [Fact]
         public void SelectionAndTypedNames()
         {

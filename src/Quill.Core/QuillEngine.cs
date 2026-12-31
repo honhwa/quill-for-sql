@@ -322,6 +322,25 @@ namespace Quill.Core
             }
         }
 
+        /// <summary>
+        /// An object's columns as T-SQL column definitions, one per line ("Id BIGINT NOT NULL,"), with names bracketed
+        /// and keywords and types cased as the settings say: to declare a temp table or a table variable shaped like it.
+        /// Identity and computed columns come as plain columns of their type. Null when it has no columns.
+        /// </summary>
+        public string ColumnDefinitions(DbObject o)
+        {
+            if (o?.Columns == null || o.Columns.Count == 0) return null;
+            var textCase = Profile.TextCase ?? new TextCaseOptions();
+            var lines = o.Columns.Select(c =>
+            {
+                var line = new System.Text.StringBuilder(Identifiers.Format(c.Name, Settings.Completion.Bracketing));
+                if (!string.IsNullOrEmpty(c.DataType)) line.Append(' ').Append(BatchAnalysis.ApplyCase(textCase.DataType, c.DataType));
+                line.Append(' ').Append(BatchAnalysis.ApplyCase(textCase.Keyword, c.Nullable && !c.IsIdentity ? "NULL" : "NOT NULL"));
+                return line.ToString();
+            });
+            return string.Join("," + Environment.NewLine, lines);
+        }
+
         private static string CaseOf(string word, CaseStyle style)
         {
             switch (style)

@@ -41,6 +41,8 @@ recording ([how](tools/demo)).</sub>
 - Tab after `*` or `c.*` replaces it with the column list.
 - Tab after `ALTER PROCEDURE name` (or a function, view or trigger) brings in its current definition.
 - Tab after `EXEC ProcName` fills in every parameter, with its default value.
+- In SSMS, rest the mouse on a table, view, procedure or function name to see its columns, keys and
+  row count. The copy button at the top right copies the columns as definitions for a temp table.
 - Completion works beyond queries too: GRANT, DENY and REVOKE (objects, schemas, users and roles), DROP,
   ALTER TABLE, CREATE INDEX, triggers and synonyms, and names inside `OBJECT_ID('...')` and `sp_help '...'`.
 - Parameter info for procedures, functions and about 150 built-in functions (Ctrl+Shift+Space).

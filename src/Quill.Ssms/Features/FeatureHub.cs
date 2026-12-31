@@ -39,6 +39,7 @@ namespace Quill.Ssms.Features
             // Before keyword case: it takes Tab only while its hint shows, and then nothing else should see that Tab.
             Run("alias rename hint", () => Refactor.AliasRenameHint.Attach(view, filter));
             Run("parameter info", () => SignatureHelp.SignatureHelpFeature.Attach(view, filter));
+            Run("hover details", () => CodeCompletion.SsmsTipGate.Attach(view));
             Run("keyword case while typing", () => TypingCase.TypingCaseFeature.Attach(view, filter));
             Run("execution monitor (view)", () => Execution.ExecutionFeature.AttachView(view, adapter, file, filter));
             if (!CodeCompletion.LocalCacheLink.Active) Run("IntelliSense refresh link (view)", CodeCompletion.LocalCacheLink.TryHook);

@@ -176,6 +176,11 @@ namespace Quill.Core.Settings
         /// shows (without selecting it); 0 turns the hover preview off.
         /// </summary>
         public int HoverPreviewDelayMs { get; set; } = 400;
+        /// <summary>
+        /// SSMS only: the mouse resting on the name of a table, view, procedure or function in a query shows its
+        /// details (columns, keys, row count) in place of SSMS's one-line tooltip.
+        /// </summary>
+        public bool HoverDetails { get; set; } = true;
         public bool QualifyColumnsWithAlias { get; set; } = true;
         public bool IncludeDefaultSchema { get; set; }
         public bool ReverseJoinCondition { get; set; } = true;

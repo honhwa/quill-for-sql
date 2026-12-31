@@ -251,6 +251,14 @@ System.Text.Json and Newtonsoft.Json and a second version in-process fails to bi
   the presenter's `SurfaceElement` (`IPopupIntellisensePresenter`). It maps the `ListBoxItem` to its
   `Completion` through the presenter's internal `CompletionView.Completion`, the same in the SSMS 19 and 22
   shells. It shows a WPF `Popup` beside the list.
+  `ObjectHover` gives the same panel as Quick Info for the object name the mouse rests on
+  (`completion.hoverDetails`): an `IAsyncQuickInfoSource` in the SSMS 21/22 build (those shells ignore
+  legacy sources) and an `IQuickInfoSource` in the SSMS 17-20 one. The name comes from
+  `CrudTarget.NameAt` on the hovered line, the object from the window's metadata. SSMS's own one-line
+  tooltip is its MPF language service answering `GetDataTipText`, which it does only while
+  `Preferences.EnableQuickInfo` is true; `SsmsTipGate` sets that flag false (in memory) while the mouse is
+  on an object's name and back as soon as it leaves, so columns and variables keep SSMS's tooltip. The
+  panel's copy button (also in the list's tooltip) puts `QuillEngine.ColumnDefinitions` on the clipboard.
 - Editor features hang off the MEF text view listener: `Features/FeatureHub` starts global features once
   and attaches per-view ones. Global features start with SSMS (`QuillStartup`, once the shell is idle):
   SSMS 17-20 auto-load `QuillPackage` (Autoload.Ssms17.pkgdef, synchronous, which those shells allow);

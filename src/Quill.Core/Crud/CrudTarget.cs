@@ -42,6 +42,28 @@ namespace Quill.Core.Crud
 
             caret = Math.Max(0, Math.Min(caret, text.Length));
             var tokens = SqlScript.Lex(text, sqlVersion);
+            return NameAround(tokens, TokenAt(tokens, caret, inside: false), out _, out _);
+        }
+
+        /// <summary>
+        /// The multi-part name <paramref name="position"/> is in (not one just before it), and where that name starts
+        /// and how long it is: what the mouse rests on. Null when the position is not in a name.
+        /// </summary>
+        public static CrudTableName NameAt(string text, int position, out int start, out int length, int sqlVersion = 170)
+        {
+            start = length = 0;
+            text = text ?? "";
+            if (position < 0 || position >= text.Length) return null;
+            var tokens = SqlScript.Lex(text, sqlVersion);
+            return NameAround(tokens, TokenAt(tokens, position, inside: true), out start, out length);
+        }
+
+        /// <summary>
+        /// The name part token at the caret: the one it is in, or (unless <paramref name="inside"/>) the one it is right
+        /// after. -1 when there is none.
+        /// </summary>
+        private static int TokenAt(IList<TSqlParserToken> tokens, int caret, bool inside)
+        {
             int at = -1;
             for (int i = 0; i < tokens.Count; i++)
             {
@@ -51,14 +73,22 @@ namespace Quill.Core.Crud
                 if (t.Offset > caret) break;
                 // A keyword is a name part only next to a dot (dbo.Set), not on its own (from).
                 if (!IsPart(t) && !(IsWord(t) && (IsDot(tokens, i - 1) || IsDot(tokens, i + 1)))) continue;
-                if (caret < end) { at = i; break; }
-                if (caret == end) at = i; // caret right after the word (a later token may still contain it)
+                if (caret < end) return i;
+                if (caret == end && !inside) at = i; // caret right after the word (a later token may still contain it)
             }
-            if (at < 0) return null;
+            return at;
+        }
 
+        /// <summary>The whole dotted name around token <paramref name="at"/>, and its span in the text.</summary>
+        private static CrudTableName NameAround(IList<TSqlParserToken> tokens, int at, out int start, out int length)
+        {
+            start = length = 0;
+            if (at < 0) return null;
             int first = at, last = at;
             while (first - 1 >= 0 && (IsWord(tokens[first - 1]) || IsDot(tokens, first - 1))) first--;
             while (last + 1 < tokens.Count && (IsWord(tokens[last + 1]) || IsDot(tokens, last + 1))) last++;
+            start = tokens[first].Offset;
+            length = tokens[last].Offset + (tokens[last].Text?.Length ?? 0) - start;
             return FromTokens(tokens.Skip(first).Take(last - first + 1).ToList());
         }
 
