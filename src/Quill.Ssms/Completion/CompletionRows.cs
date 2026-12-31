@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
+using System.Windows.Threading;
 using Microsoft.VisualStudio.Language.Intellisense;
 
 namespace Quill.Ssms.CodeCompletion
@@ -62,12 +63,15 @@ namespace Quill.Ssms.CodeCompletion
 
     /// <summary>
     /// A double-click on an item in the completion list chooses it, as Tab does; a single click is the editor's, which
-    /// selects it and shows its details. (The editor's own double-click inserts it without Quill's handling of
-    /// snippets and brackets.) Watches the presenter's surface like <see cref="CompletionHoverPreview"/>, and
-    /// unhooks itself when the session is dismissed.
+    /// selects it, and its details then open at once. (The editor's own double-click inserts it without Quill's
+    /// handling of snippets and brackets.) Watches the presenter's surface like <see cref="CompletionHoverPreview"/>,
+    /// and unhooks itself when the session is dismissed.
     /// </summary>
     internal sealed class CompletionClicks
     {
+        /// <summary>Per list type: its details timer field and the method that opens the details, or null without them.</summary>
+        private static readonly Dictionary<Type, Tuple<FieldInfo, MethodInfo>> DetailsShortcuts = new Dictionary<Type, Tuple<FieldInfo, MethodInfo>>();
+
         private readonly ICompletionSession _session;
         private readonly Action<Completion> _choose;
         private IPopupIntellisensePresenter _presenter;
@@ -122,16 +126,55 @@ namespace Quill.Ssms.CodeCompletion
             HookPresenter(null);
         }
 
-        /// <summary>A double-click on a row (not the scroll bar or the tabs under the list): that item, chosen.</summary>
+        /// <summary>
+        /// A click on a row (not the scroll bar or the tabs under the list): the list selects it, and its details open
+        /// once it has. A double-click: that item, chosen.
+        /// </summary>
         private void OnMouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => Guard(() =>
         {
-            if (_session.IsDismissed || e.ClickCount < 2) return;
+            if (_session.IsDismissed) return;
             var row = CompletionRows.RowAt(e.OriginalSource as DependencyObject, _surface);
             var completion = row == null ? null : CompletionRows.CompletionOf(row);
             if (completion == null) return;
+            if (e.ClickCount < 2)
+            {
+                row.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => Guard(() => ShowDetailsNow(row))));
+                return;
+            }
             e.Handled = true;
             _choose(completion);
         });
+
+        /// <summary>
+        /// Opens the selected item's details now. The editor's list (DefaultCompletionSetPresenter) opens them when a
+        /// 700 ms timer runs out, restarted on every change of selection; fine for the arrow keys, slow after a click.
+        /// With no such timer or method (another editor version) the details come at the list's own pace.
+        /// </summary>
+        private void ShowDetailsNow(ListBoxItem row)
+        {
+            if (_session.IsDismissed || PresentationSource.FromVisual(row) == null) return;
+            DependencyObject node = row;
+            for (int depth = 0; node is Visual && depth < 64; depth++, node = VisualTreeHelper.GetParent(node))
+            {
+                var type = node.GetType();
+                if (type.Name != "DefaultCompletionSetPresenter") continue;
+                if (!DetailsShortcuts.TryGetValue(type, out var shortcut))
+                {
+                    const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+                    var field = type.GetField("_showTooltipTimer", flags);
+                    var method = type.GetMethod("ShowToolTip", flags, null, Type.EmptyTypes, null);
+                    shortcut = field != null && method != null ? Tuple.Create(field, method) : null;
+                    DetailsShortcuts[type] = shortcut;
+                    if (shortcut == null)
+                        QuillHost.LogOnce("completion-details-now", "Completion list: " + type.FullName + " has no details timer to skip; a click shows them at the list's pace");
+                }
+                // Not running: the details are already open, or the click did not change the selection.
+                if (shortcut == null || !(shortcut.Item1.GetValue(node) is DispatcherTimer timer) || !timer.IsEnabled) return;
+                timer.Stop();
+                shortcut.Item2.Invoke(node, null);
+                return;
+            }
+        }
 
         private static void Guard(Action action)
         {
